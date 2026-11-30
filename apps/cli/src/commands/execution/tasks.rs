@@ -2943,22 +2943,66 @@ mod waiting_tests {
         let now = at("2026-11-28T00:00:00Z");
         let none = board_sync(&tasks, last_reconcile_record(&[]), &now);
         assert_eq!(none.code, Some("board_sync.stale"));
-        assert_eq!(none.age_seconds, Some(8 * 86_400), "age from the open slice");
+        assert_eq!(
+            none.age_seconds,
+            Some(8 * 86_400),
+            "age from the open slice"
+        );
         assert_eq!(none.open_pr_slices, 1);
 
-        let old = vec![signal(1, "lane-alpha", None, "tasks.reconciled", "2026-11-07T00:00:00Z")];
+        let old = vec![signal(
+            1,
+            "lane-alpha",
+            None,
+            "tasks.reconciled",
+            "2026-11-07T00:00:00Z",
+        )];
         let judged = board_sync(&tasks, last_reconcile_record(&old), &now);
         assert_eq!(judged.code, Some("board_sync.stale"));
-        assert_eq!(judged.age_seconds, Some(21 * 86_400), "age from the last record");
+        assert_eq!(
+            judged.age_seconds,
+            Some(21 * 86_400),
+            "age from the last record"
+        );
 
         let fresh = vec![
-            signal(1, "lane-alpha", None, "tasks.reconciled", "2026-11-07T00:00:00Z"),
-            signal(2, "lane-alpha", None, "tasks.reconciled", "2026-11-27T12:00:00Z"),
+            signal(
+                1,
+                "lane-alpha",
+                None,
+                "tasks.reconciled",
+                "2026-11-07T00:00:00Z",
+            ),
+            signal(
+                2,
+                "lane-alpha",
+                None,
+                "tasks.reconciled",
+                "2026-11-27T12:00:00Z",
+            ),
         ];
-        assert_eq!(board_sync(&tasks, last_reconcile_record(&fresh), &now).code, None);
-        let merged = vec![signal(1, "graphhelm", None, "task.merged", "2026-11-27T23:00:00Z")];
-        assert_eq!(board_sync(&tasks, last_reconcile_record(&merged), &now).code, None);
-        let lane_merge = vec![signal(1, "lane-alpha", None, "task.merged", "2026-11-27T23:00:00Z")];
+        assert_eq!(
+            board_sync(&tasks, last_reconcile_record(&fresh), &now).code,
+            None
+        );
+        let merged = vec![signal(
+            1,
+            "graphhelm",
+            None,
+            "task.merged",
+            "2026-11-27T23:00:00Z",
+        )];
+        assert_eq!(
+            board_sync(&tasks, last_reconcile_record(&merged), &now).code,
+            None
+        );
+        let lane_merge = vec![signal(
+            1,
+            "lane-alpha",
+            None,
+            "task.merged",
+            "2026-11-27T23:00:00Z",
+        )];
         assert_eq!(
             board_sync(&tasks, last_reconcile_record(&lane_merge), &now).code,
             Some("board_sync.stale"),

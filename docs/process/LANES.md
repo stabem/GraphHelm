@@ -103,7 +103,14 @@ ode_modules`) can be a junction into the
   stops again, and an open PR whose `Closes #N` names an open claim gets the `task.pr_opened` its
   lane forgot (signed with that lane's own credential file; a lane without one is reported under
   `adopted.refused`). It is a scheduled job, not a serve-side poller, so the Runtime and the Policy
-  Engine stay network-free and the same reconciler code runs on Stop and on the timer. `pythonw`
+  Engine stay network-free and the same reconciler code runs on Stop and on the timer. The sync is
+  per execution: each project's Runtime execution needs its own job, with that execution's id, URL,
+  repository and credential file. The tasks reply carries `boardSync` for every execution: the
+  newest reconcile record in the journal (`tasks.reconciled`, or `task.merged` / `task.closed`
+  signed by `graphhelm`) and `code: "board_sync.stale"` with `ageSeconds` when a slice is open past
+  `task.pr_opened` and the journal holds no such record for longer than `boundSeconds` (24 hours).
+  A sync that finds nothing to change records nothing, so a flag means "no reconcile record", and
+  the fix is to register the job below for that execution. `pythonw`
   has no console, so `--log` appends each reply. The orchestrator registers it once, using the
   execution from the project `team.json` or the Studio briefing (shown below as `<execution>`),
   and mints the `graphhelm` credential first: `graphhelm tasks credential --lane graphhelm --execution <execution> --token-file F:/github/GraphHelm/.graphhelm/events.token`, which mints `.graphhelm/events.agent.graphhelm.token`. `--runtime-timeout 60` lets a run wait for a loaded Runtime (#1632); the Stop hook keeps its 2 s / 3 s defaults. One run on a loaded Runtime took 566 s (2026-10-19), so the limit is 15 minutes. The interval must never be shorter than the limit: with `IgnoreNew`, a shorter interval restarts the job as soon as the last run ends, a near-continuous load on a saturated Runtime. It is 30 minutes until the Runtime latency (#1649) lands, then 15:

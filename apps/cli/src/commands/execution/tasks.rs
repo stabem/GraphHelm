@@ -746,6 +746,9 @@ pub struct TasksView {
     /// #1235: every open PR slice with no task record for `STALL_SECONDS`, judged at `now`, with
     /// who owes the next step. A dead fixer behind a BLOCK reads here instead of sitting silent.
     pub stalls: Vec<TaskStall>,
+    /// #3041: when the journal last holds a reconcile record, and whether open PR slices have gone
+    /// longer than `BOARD_SYNC_BOUND_SECONDS` without one. Read from the journal only.
+    pub board_sync: BoardSync,
     /// #1234 (plan A7): lane liveness judged once, here, from the declared budgets and the
     /// Runtime's own event times at `now`; the Studio reads it instead of keeping thresholds.
     pub liveness: Liveness,
@@ -2123,6 +2126,7 @@ fn fold_signals(
         }
     }
     let stalls = stalled_tasks(&fold.tasks, &now);
+    let board_sync = board_sync(&fold.tasks, last_reconcile_record(history), &now);
     let backlog = backlog(&records, &fold.tasks);
     let waiting = open_questions(history, &hidden_lanes, |event, record| {
         let envelope_id = format!("signal-{}", record.signal_id.as_str());
@@ -2158,6 +2162,7 @@ fn fold_signals(
         leases,
         liveness,
         stalls,
+        board_sync,
         backlog,
         retired_lanes: fold.retired_lanes,
         waiting,
@@ -2325,6 +2330,81 @@ pub fn stalled_tasks(tasks: &[TaskState], now: &PersistedTimestamp) -> Vec<TaskS
             })
         })
         .collect()
+}
+
+/// How long open PR slices may go with no reconcile record in the journal before the tasks reply
+/// flags them. The scheduled sync runs every 30 minutes, so a day of silence is a sync that is not
+/// running, not a slow one.
+pub const BOARD_SYNC_BOUND_SECONDS: i64 = 86_400;
+/// The stable diagnostic code of an execution whose board has no reconcile record inside the bound.
+pub const BOARD_SYNC_STALE_CODE: &str = "board_sync.stale";
+
+/// The actor the board reconciler signs its merges and closes as.
+const RECONCILER_ACTOR: &str = "graphhelm";
+
+/// #3041: the last reconcile record of an execution, as the board reads it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BoardSync {
+    /// The newest `tasks.reconciled` signal, or `task.merged` / `task.closed` signed by
+    /// `graphhelm`. A sync run that finds nothing to change records nothing, so this is the last
+    /// record, not the last run.
+    pub last_record_at: Option<PersistedTimestamp>,
+    /// Open slices that hold a PR: past `task.pr_opened`, not merged, not released.
+    pub open_pr_slices: usize,
+    pub bound_seconds: i64,
+    /// Seconds since the last record, or since the oldest open PR slice when there is none; `None`
+    /// when there is nothing to measure from.
+    pub age_seconds: Option<i64>,
+    /// `BOARD_SYNC_STALE_CODE` when open PR slices have no record inside the bound.
+    pub code: Option<&'static str>,
+}
+
+/// #3041: the newest reconcile record in `history`, from plaintext only (no envelope is opened).
+pub fn last_reconcile_record(
+    history: &[graphhelm_protocols::EventEnvelope],
+) -> Option<PersistedTimestamp> {
+    history
+        .iter()
+        .filter_map(|event| match &event.kind {
+            EventKind::SignalRecorded(record)
+                if record.kind == "tasks.reconciled"
+                    || (matches!(record.kind.as_str(), "task.merged" | "task.closed")
+                        && event.actor.id().as_str() == RECONCILER_ACTOR) =>
+            {
+                Some(&event.occurred_at)
+            }
+            _ => None,
+        })
+        .max()
+        .cloned()
+}
+
+/// #3041: judge the board at `now`. Flagged only when a slice is open past `task.pr_opened` and
+/// the age passes the bound; an execution with none is never flagged, however old its last record.
+pub fn board_sync(
+    tasks: &[TaskState],
+    last_record_at: Option<PersistedTimestamp>,
+    now: &PersistedTimestamp,
+) -> BoardSync {
+    let open: Vec<&TaskState> = tasks
+        .iter()
+        .filter(|state| state.is_open() && state.pr.is_some())
+        .collect();
+    let oldest_open = open
+        .iter()
+        .filter_map(|state| state.clock.since.as_ref())
+        .min();
+    let from = last_record_at.as_ref().or(oldest_open);
+    let age_seconds = from.map(|at| (*now.as_datetime() - *at.as_datetime()).num_seconds());
+    let stale = !open.is_empty() && age_seconds.is_some_and(|age| age > BOARD_SYNC_BOUND_SECONDS);
+    BoardSync {
+        last_record_at,
+        open_pr_slices: open.len(),
+        bound_seconds: BOARD_SYNC_BOUND_SECONDS,
+        age_seconds,
+        code: stale.then_some(BOARD_SYNC_STALE_CODE),
+    }
 }
 
 #[cfg(test)]
@@ -2836,6 +2916,58 @@ mod waiting_tests {
 
     fn ask(sequence: u64, lane: &str, reply_to: Option<&str>) -> EventEnvelope {
         signal(sequence, lane, reply_to, "question", "2026-10-21T00:00:00Z")
+    }
+
+    fn open_pr_slice() -> Vec<TaskState> {
+        let head = "a".repeat(40);
+        let opened = record(
+            "task.pr_opened",
+            "lane-alpha",
+            1,
+            "2026-11-20T00:00:00Z",
+            &format!(
+                r#""revision":2,"lane":"lane-alpha","branch":"issue-7-work","pr":9,"headSha":"{head}","journeys":[]"#
+            ),
+        );
+        graphhelm_execution::tasks::fold_task_events(&[opened])
+    }
+
+    /// #3041: a slice at `pr_opened` with no reconcile record in the journal is flagged with the
+    /// stable code and its age; a fresh `tasks.reconciled` or a `task.merged` by `graphhelm`
+    /// clears it, one by another actor does not; an execution with nothing open is never flagged.
+    /// Credible regression: the board stopping silently for eight days (14 unrecorded merges).
+    #[test]
+    fn open_pr_slices_with_no_recent_reconcile_record_are_flagged_with_their_age() {
+        let tasks = open_pr_slice();
+        assert_eq!(tasks.len(), 1, "HARNESS-BROKE: {tasks:?}");
+        let now = at("2026-11-28T00:00:00Z");
+        let none = board_sync(&tasks, last_reconcile_record(&[]), &now);
+        assert_eq!(none.code, Some("board_sync.stale"));
+        assert_eq!(none.age_seconds, Some(8 * 86_400), "age from the open slice");
+        assert_eq!(none.open_pr_slices, 1);
+
+        let old = vec![signal(1, "lane-alpha", None, "tasks.reconciled", "2026-11-07T00:00:00Z")];
+        let judged = board_sync(&tasks, last_reconcile_record(&old), &now);
+        assert_eq!(judged.code, Some("board_sync.stale"));
+        assert_eq!(judged.age_seconds, Some(21 * 86_400), "age from the last record");
+
+        let fresh = vec![
+            signal(1, "lane-alpha", None, "tasks.reconciled", "2026-11-07T00:00:00Z"),
+            signal(2, "lane-alpha", None, "tasks.reconciled", "2026-11-27T12:00:00Z"),
+        ];
+        assert_eq!(board_sync(&tasks, last_reconcile_record(&fresh), &now).code, None);
+        let merged = vec![signal(1, "graphhelm", None, "task.merged", "2026-11-27T23:00:00Z")];
+        assert_eq!(board_sync(&tasks, last_reconcile_record(&merged), &now).code, None);
+        let lane_merge = vec![signal(1, "lane-alpha", None, "task.merged", "2026-11-27T23:00:00Z")];
+        assert_eq!(
+            board_sync(&tasks, last_reconcile_record(&lane_merge), &now).code,
+            Some("board_sync.stale"),
+            "only the reconciler's merge counts"
+        );
+
+        let idle = board_sync(&[], last_reconcile_record(&old), &now);
+        assert_eq!((idle.code, idle.open_pr_slices), (None, 0));
+        assert_eq!(board_sync(&[], None, &now).age_seconds, None);
     }
 
     fn signal(

@@ -4704,6 +4704,9 @@ fn the_tasks_route_reports_each_open_claims_lease() {
     );
     // #1235: a fresh claim has no PR, so nothing is stalled; the field is always served.
     assert_eq!(data["stalls"], serde_json::json!([]), "{data}");
+    // #3041: the board sync verdict is always served; a fresh claim has no open PR slice.
+    assert_eq!(data["boardSync"]["code"], serde_json::Value::Null, "{data}");
+    assert_eq!(data["boardSync"]["boundSeconds"], 86_400, "{data}");
     let leases = data["leases"]
         .as_array()
         .unwrap_or_else(|| panic!("no leases array: {data}"));
@@ -4972,6 +4975,10 @@ fn the_tasks_route_folds_the_runs_task_records_into_slices() {
     }
     assert!(open["leases"].is_array(), "{open}");
     assert!(open["stalls"].is_array(), "{open}");
+    assert_eq!(
+        open["boardSync"]["openPrSlices"], 0,
+        "the open view serves it too: {open}"
+    );
     assert!(open["liveness"]["lanes"].is_array(), "{open}");
     assert_eq!(
         open["headSequence"], third["data"]["headSequence"],

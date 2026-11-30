@@ -932,6 +932,7 @@ pub struct OpenTasksView {
     pub now: PersistedTimestamp,
     pub leases: Vec<ClaimLease>,
     pub stalls: Vec<TaskStall>,
+    pub board_sync: BoardSync,
     pub liveness: Liveness,
     /// #1469: small, and the one list a reader of the open board cannot rebuild from `tasks`.
     pub backlog: Vec<QueuedIssue>,
@@ -1131,6 +1132,7 @@ impl TasksView {
                     now: self.now,
                     leases: self.leases,
                     stalls: self.stalls,
+                    board_sync: self.board_sync,
                     liveness: self.liveness,
                     backlog: self.backlog,
                     durations,

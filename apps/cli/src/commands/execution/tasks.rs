@@ -2918,17 +2918,23 @@ mod waiting_tests {
         signal(sequence, lane, reply_to, "question", "2026-10-21T00:00:00Z")
     }
 
+    fn at(value: &str) -> PersistedTimestamp {
+        PersistedTimestamp::parse(value).unwrap()
+    }
+
     fn open_pr_slice() -> Vec<TaskState> {
         let head = "a".repeat(40);
-        let opened = record(
+        let document = format!(
+            r#"{{"schema":"graphhelm-task-event-v1","taskId":"issue-7","at":"2026-11-20T00:00:00Z","issue":7,"revision":2,"lane":"lane-alpha","branch":"issue-7-work","pr":9,"headSha":"{head}","journeys":[]}}"#
+        );
+        let opened = graphhelm_execution::tasks::parse_task_event(
             "task.pr_opened",
             "lane-alpha",
+            &document,
             1,
-            "2026-11-20T00:00:00Z",
-            &format!(
-                r#""revision":2,"lane":"lane-alpha","branch":"issue-7-work","pr":9,"headSha":"{head}","journeys":[]"#
-            ),
-        );
+            Some(at("2026-11-20T00:00:00Z")),
+        )
+        .expect("a valid task.pr_opened");
         graphhelm_execution::tasks::fold_task_events(&[opened])
     }
 

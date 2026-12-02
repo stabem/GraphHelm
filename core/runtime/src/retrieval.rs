@@ -231,6 +231,12 @@ mod memory_source_tests {
     }
 }
 
+/// The source execution's current graph snapshot identity, or `None` when it cannot be shown.
+///
+/// `None` deliberately folds a missing source, a store or decode error and a digest mismatch into
+/// one answer: the only caller withholds every memory item whose source is not provably current,
+/// so a failure here can hide an item (fail closed) but never serve a stale or unverified one.
+/// The caller has no channel to report which of those it was, so none is carried.
 async fn current_memory_source(
     scope: &RepositoryScope,
     execution_id: &str,

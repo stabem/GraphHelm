@@ -38,6 +38,7 @@ use graphhelm_tool_broker::lease::{Capability, ToolLease};
 use graphhelm_gateway::manifest::{ModelRoute, RouteManifest, Transport};
 use graphhelm_model_gateway::systemone::TYPESAFE_PROVIDER;
 
+use super::SOURCE;
 use super::ports::{
     ModelWiring, RuntimeWiring, ServeModelPort, ServeToolPort, WorkspaceRelease, build_opener,
     build_sealer, find_route,
@@ -70,7 +71,6 @@ const CANCEL_COMMAND: &str = "execution.cancel";
 const SWEEP_COMMAND: &str = "execution.sweep";
 const CLAIM_COMMAND: &str = "execution.claim";
 const CLEAR_COMMAND: &str = "execution.clear";
-const SOURCE: &str = "serve-cli";
 
 /// The events tail's default page size when `limit` is absent.
 const DEFAULT_EVENTS_LIMIT: usize = 100;

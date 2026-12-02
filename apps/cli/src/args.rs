@@ -2,6 +2,25 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 
+/// The execution every delivery command addresses when `--execution` is absent.
+pub(crate) const DEFAULT_EXECUTION: &str = "gh-team";
+/// Where `graphhelm serve` listens by default; `DEFAULT_RUNTIME_URL` is the same address as a URL.
+pub(crate) const DEFAULT_RUNTIME_BIND: &str = "127.0.0.1:8791";
+pub(crate) const DEFAULT_RUNTIME_URL: &str = "http://127.0.0.1:8791";
+
+#[cfg(test)]
+mod default_address_tests {
+    use super::{DEFAULT_RUNTIME_BIND, DEFAULT_RUNTIME_URL};
+
+    #[test]
+    fn default_url_is_the_default_bind_as_http() {
+        assert_eq!(
+            DEFAULT_RUNTIME_URL,
+            format!("http://{DEFAULT_RUNTIME_BIND}")
+        );
+    }
+}
+
 // #1308 (plan D6): the required `--events <EVENTS>` store directory, shared by every command
 // that declared it bare. A plain comment, not `///`: a doc here would reach the help text.
 #[derive(Debug, Args, Clone)]
@@ -137,7 +156,7 @@ pub enum TasksCommand {
         token_file: Option<PathBuf>,
     },
     RunEnded {
-        #[arg(long, default_value = "gh-team")]
+        #[arg(long, default_value = DEFAULT_EXECUTION)]
         execution: String,
         #[arg(long)]
         lane: String,
@@ -156,7 +175,7 @@ pub enum TasksCommand {
     Reconcile {
         #[arg(long)]
         execution: String,
-        #[arg(long, default_value = "http://127.0.0.1:8791")]
+        #[arg(long, default_value = DEFAULT_RUNTIME_URL)]
         url: String,
         #[arg(long)]
         token_file: PathBuf,
@@ -168,7 +187,7 @@ pub enum TasksCommand {
     /// How long each delivery step lasts (#1516): per-step median and p90 over the slices merged
     /// since `--since`, read from the Runtime's `GET /v1/executions/{id}/tasks` `durations`.
     Durations {
-        #[arg(long, default_value = "gh-team")]
+        #[arg(long, default_value = DEFAULT_EXECUTION)]
         execution: String,
         /// Only slices merged at or after this RFC 3339 instant, e.g. 2026-10-15T00:00:00Z.
         #[arg(long)]
@@ -186,7 +205,7 @@ pub enum TasksCommand {
         /// The lane: its `X-GraphHelm-Actor` and the `lane` its task records name.
         #[arg(long)]
         lane: String,
-        #[arg(long, default_value = "gh-team")]
+        #[arg(long, default_value = DEFAULT_EXECUTION)]
         execution: String,
         /// The Runtime's OWNER token (`<events>.token`), never the agent session token.
         #[arg(long)]
@@ -770,7 +789,7 @@ pub struct StudioStartArgs {
     #[arg(long)]
     pub source: Option<PathBuf>,
     /// The loopback address of the Runtime.
-    #[arg(long, default_value = "127.0.0.1:8791")]
+    #[arg(long, default_value = DEFAULT_RUNTIME_BIND)]
     pub bind: String,
     /// The sealing key's id inside the project's keyring.
     #[arg(long = "key-id", default_value = "studio")]
@@ -1027,7 +1046,7 @@ pub struct InitArgs {
     pub project: Option<PathBuf>,
     /// The loopback address the Runtime will bind; written into every harness registration and
     /// every printed command, so one number is used everywhere (`install.sh` uses 8080 on a VPS).
-    #[arg(long, default_value = "127.0.0.1:8791")]
+    #[arg(long, default_value = DEFAULT_RUNTIME_BIND)]
     pub bind: String,
     /// The sealing key's id inside the keyring.
     #[arg(long = "key-id", default_value = "studio")]

@@ -70,7 +70,7 @@ impl Failure {
     }
 }
 
-const SOURCE: &str = "serve-cli";
+pub(super) const SOURCE: &str = "serve-cli";
 /// Reused from `events`/`execution`'s identical vocabulary for malformed CLI arguments.
 const ARGUMENT_CODE: &str = crate::error_codes::GHCLI001_ARGUMENT_INVALID;
 /// A `--bind` that parses but is not loopback, or whose listener/token setup cannot proceed —

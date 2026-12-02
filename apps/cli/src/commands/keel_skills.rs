@@ -18,7 +18,6 @@ const DEADLINE: Duration = Duration::from_secs(20);
 const EVENTS_PAGE: u64 = 1000;
 const MAX_PAGES: u32 = 200;
 const EVIDENCE_BATCH: usize = 64;
-const DEFAULT_URL: &str = "http://127.0.0.1:8791";
 
 /// `--runtime-url`, `--runtime-token-file`, `--runtime-execution`; each falls back to the variable
 /// the hooks read (`GRAPHHELM_RUNTIME_URL`, `GRAPHHELM_TOKEN_FILE`, `GRAPHHELM_EXECUTION_ID`).
@@ -55,7 +54,7 @@ pub(super) fn loaded_skills(binding: &RuntimeBinding) -> LoadedSkills {
         .url
         .clone()
         .or_else(|| std::env::var("GRAPHHELM_RUNTIME_URL").ok())
-        .unwrap_or_else(|| DEFAULT_URL.to_owned());
+        .unwrap_or_else(|| crate::args::DEFAULT_RUNTIME_URL.to_owned());
     let valid_id = execution.len() <= 128
         && execution
             .bytes()

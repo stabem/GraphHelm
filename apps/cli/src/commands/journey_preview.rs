@@ -1443,7 +1443,13 @@ fn watch_budget(
         state["current"] = Value::Null;
         state["ranAt"] = chrono::Utc::now().to_rfc3339().into();
         save_state(&dir, &state);
-        if let Some(stop) = launched.lock().ok().and_then(|mut slot| slot.take()) {
+        // A poisoned lock still holds the stop handle intact (a holder panicked, the `Option`
+        // was not half-written): recover it, because skipping `stop` would leave the app running.
+        let stop = launched
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        if let Some(stop) = stop {
             stop.stop();
         }
         end();

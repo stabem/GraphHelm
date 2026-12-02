@@ -1223,10 +1223,7 @@ async fn sweep_tick(events: Arc<Path>, seconds: u64) {
 /// A failed tick step goes to stderr, as `workspace_sweep_tick` reports, and the loop retries on
 /// the next beat: a store that cannot be swept must be visible, not read as "nothing to sweep".
 fn report_sweep_tick(step: &str, error: &dyn std::fmt::Display) {
-    let _ = writeln!(
-        std::io::stderr().lock(),
-        "background.sweep_tick failed to {step}: {error}"
-    );
+    eprintln!("background.sweep_tick failed to {step}: {error}");
 }
 
 /// One attempt after each sleep; a slow sweep never creates overlapping ticks. The period

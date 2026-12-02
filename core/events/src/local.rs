@@ -4903,12 +4903,17 @@ fn unlock_root(_root: &File) -> Result<(), EventRepositoryError> {
 
 /// Releases the root lock on a path that is already returning an earlier error.
 ///
-/// The release error is dropped on purpose: the caller's failure is the one a reader can act on,
-/// and replacing it with a secondary unlock failure would hide the cause. A handle dropped on the
-/// way out releases the OS lock regardless; for the repository's own long-lived handle there is
-/// nothing further to do, since an unlock the OS refused on an open handle cannot be retried.
+/// The release error is reported on stderr and not returned: the caller's failure is the one a
+/// reader can act on, and replacing it with a secondary unlock failure would hide the cause. A
+/// handle dropped on the way out releases the OS lock regardless; for the repository's own
+/// long-lived handle there is nothing further to do, since an unlock the OS refused on an open
+/// handle cannot be retried.
 fn unlock_root_after_failure(root: &File) {
-    let _ = unlock_root(root);
+    if let Err(release_error) = unlock_root(root) {
+        eprintln!(
+            "graphhelm-events: root lock release failed after an earlier error: {release_error}"
+        );
+    }
 }
 
 /// The entry that carries the turnstile. It exists in every Complete layout and is never

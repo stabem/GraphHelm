@@ -50,6 +50,19 @@ describe("a run read from an older Runtime (#1899)", () => {
   });
 });
 
+describe("the owner's writes", () => {
+  it("sign every owner POST, including start, as the studio operator with the idempotency key", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: { headers: Record<string, string> }) => new Response(JSON.stringify({ ok: true, data: {} }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const runtime = new Runtime();
+    await runtime.startRun("gh-team", {});
+    await runtime.recordRequest("gh-team", "req-1", {});
+    const [start, request] = fetchMock.mock.calls.map(([, init]) => init.headers);
+    expect(start).toMatchObject({ "X-GraphHelm-Actor": "studio-operator", "X-GraphHelm-Actor-Type": "owner", "Idempotency-Key": "start-gh-team", "If-Match": "0" });
+    expect(request).toMatchObject({ "X-GraphHelm-Actor": "studio-operator", "X-GraphHelm-Actor-Type": "owner", "Idempotency-Key": "req-1" });
+  });
+});
+
 describe("a Runtime that refuses the token (#1897)", () => {
   it("tells a refusal (401, 403) from a Runtime that does not answer", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ ok: false, data: null, diagnostics: [{ message: "bad token" }] }), { status: 401 })));

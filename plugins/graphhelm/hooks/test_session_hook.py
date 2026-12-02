@@ -951,6 +951,25 @@ class SessionHookTests(unittest.TestCase):
             (companion / "hooks" / "run_team.py").read_bytes(),
         )
         self.assertEqual(
+            (SCRIPT.parent / "lane_stop_hook.py").read_bytes(),
+            (companion / "hooks" / "lane_stop_hook.py").read_bytes(),
+        )
+        self.assertEqual(
+            (SCRIPT.parent / "handoff_stop_hook.py").read_bytes(),
+            (companion / "hooks" / "handoff_stop_hook.py").read_bytes(),
+        )
+        self.assertEqual(
+            (SCRIPT.parent / "keel_codex_route_card.py").read_bytes(),
+            (companion / "hooks" / "keel_codex_route_card.py").read_bytes(),
+        )
+        # A module added to the companion must join the byte-equal list above; its own tests
+        # (test_*.py) are the only copies allowed to differ.
+        self.assertEqual(
+            sorted(p.name for p in (companion / "hooks").glob("*.py") if not p.name.startswith("test_")),
+            ["handoff_stop_hook.py", "keel_codex_route_card.py", "lane_stop_hook.py",
+             "run_team.py", "session_hook.py", "subagent_hook.py", "task_handoff.py"],
+        )
+        self.assertEqual(
             (SCRIPT.parent / "codex-hooks.json").read_bytes(),
             (companion / "hooks" / "codex-hooks.json").read_bytes(),
         )

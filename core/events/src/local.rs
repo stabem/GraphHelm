@@ -642,7 +642,7 @@ pub fn with_repository_read_lock<T>(
     lock_root_exclusive(&root_handle)?;
     let lock =
         open_child_file(&root_handle, root, "repository.lock", true, false).inspect_err(|_| {
-            let _ = unlock_root(&root_handle);
+            unlock_root_after_failure(&root_handle);
         })?;
     // The same order `with_lock` takes: root directory first, then the lock file, shared. A
     // reader that reversed them would serialise against a different thing than every writer.
@@ -652,7 +652,7 @@ pub fn with_repository_read_lock<T>(
             os: error.raw_os_error(),
         })
         .inspect_err(|_| {
-            let _ = unlock_root(&root_handle);
+            unlock_root_after_failure(&root_handle);
         })?;
     drop(turnstile);
     let value = operation();
@@ -948,12 +948,12 @@ impl LocalEventRepository {
             {
                 Ok(lock) => (lock, false),
                 Err(error) => {
-                    let _ = unlock_root(&root_handle);
+                    unlock_root_after_failure(&root_handle);
                     return Err(error);
                 }
             },
             Err(error) => {
-                let _ = unlock_root(&root_handle);
+                unlock_root_after_failure(&root_handle);
                 return Err(error);
             }
         };
@@ -1578,14 +1578,14 @@ impl LocalEventRepository {
                 os: None,
             })
             .inspect_err(|_| {
-                let _ = unlock_root(&self.root_handle);
+                unlock_root_after_failure(&self.root_handle);
             })?;
         let taken = match exclusivity {
             Exclusivity::Exclusive => file.lock_exclusive(),
             Exclusivity::Shared => FileExt::lock_shared(&*file),
         };
         if let Err(error) = taken {
-            let _ = unlock_root(&self.root_handle);
+            unlock_root_after_failure(&self.root_handle);
             // The error was not even BOUND here before (#824): a lock refused by a sharing
             // violation and one refused by a denial left through the same nameless value.
             return Err(EventRepositoryError::StorageAt {
@@ -4899,6 +4899,16 @@ fn relock_root_exclusive(_root: &File) -> Result<(), EventRepositoryError> {
 #[cfg(windows)]
 fn unlock_root(_root: &File) -> Result<(), EventRepositoryError> {
     Ok(())
+}
+
+/// Releases the root lock on a path that is already returning an earlier error.
+///
+/// The release error is dropped on purpose: the caller's failure is the one a reader can act on,
+/// and replacing it with a secondary unlock failure would hide the cause. A handle dropped on the
+/// way out releases the OS lock regardless; for the repository's own long-lived handle there is
+/// nothing further to do, since an unlock the OS refused on an open handle cannot be retried.
+fn unlock_root_after_failure(root: &File) {
+    let _ = unlock_root(root);
 }
 
 /// The entry that carries the turnstile. It exists in every Complete layout and is never

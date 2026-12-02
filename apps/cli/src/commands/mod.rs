@@ -863,6 +863,8 @@ pub(super) fn enable_shared_prefix_cache() {
 }
 
 fn shared_prefix_cache(path: &std::path::Path) -> Option<graphhelm_events::PrefixCache> {
+    // `None` is "no shared cache", also when a holder panicked and poisoned the map: the cache
+    // only saves work, so the caller replays from the store and the answer is the same, slower.
     let mut caches = SHARED_PREFIX_CACHES.get()?.lock().ok()?;
     Some(
         caches

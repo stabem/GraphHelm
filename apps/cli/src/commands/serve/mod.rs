@@ -1179,23 +1179,27 @@ async fn sweep_tick(events: Arc<Path>, seconds: u64) {
     loop {
         tokio::time::sleep(period).await;
         let events = Arc::clone(&events);
-        let _ = tokio::task::spawn_blocking(move || {
+        let joined = tokio::task::spawn_blocking(move || {
             execution::timing::request("background.sweep_tick", || {
-                let Ok(store) = crate::commands::event_store(&events) else {
-                    return;
+                let store = match crate::commands::event_store(&events) {
+                    Ok(store) => store,
+                    Err(error) => return report_sweep_tick("open the event store", &error),
                 };
-                let Ok(streams) = store.list_streams() else {
-                    return;
+                let streams = match store.list_streams() {
+                    Ok(streams) => streams,
+                    Err(error) => return report_sweep_tick("list streams", &error),
                 };
-                let Ok(now) = store.now() else {
-                    return;
+                let now = match store.now() {
+                    Ok(now) => now,
+                    Err(error) => return report_sweep_tick("read the clock", &error),
                 };
                 let actor = PersistedActor::new(
                     PersistedActorType::System,
                     ActorId::parse("system-sweep-tick").expect("constant actor id is valid"),
                 );
                 for stream in streams {
-                    let _ = graphhelm_events::sweep(
+                    // One stream failing must not stop the others: report it and go on.
+                    if let Err(error) = graphhelm_events::sweep(
                         &store,
                         &stream.scope,
                         stream.stream_id.as_str(),
@@ -1203,12 +1207,23 @@ async fn sweep_tick(events: Arc<Path>, seconds: u64) {
                         &actor,
                         SweepCaller::Tick,
                         None,
-                    );
+                    ) {
+                        report_sweep_tick("sweep a stream", &error);
+                    }
                 }
             })
         })
         .await;
+        if joined.is_err() {
+            report_sweep_tick("run the sweep task", &"the task panicked or was cancelled");
+        }
     }
+}
+
+/// A failed tick step goes to stderr, as `workspace_sweep_tick` reports, and the loop retries on
+/// the next beat: a store that cannot be swept must be visible, not read as "nothing to sweep".
+fn report_sweep_tick(step: &str, error: &dyn std::fmt::Display) {
+    eprintln!("background.sweep_tick failed to {step}: {error}");
 }
 
 /// One attempt after each sleep; a slow sweep never creates overlapping ticks. The period

@@ -23,8 +23,8 @@ pub use budget::{READ_BUDGET_CHECK_INTERVAL, ReadBudget, ReadBudgetExceeded};
 pub use customs::{ClaimError, ClaimOutcome, ClaimRequest, ClearError, claim, clear, refusal};
 pub use dreams::{DreamShadowAppend, prepare_dream_shadow};
 pub use evidence::{
-    EvidenceError, EvidenceInput, EvidenceOpener, EvidenceProtector, EvidenceSealer,
-    MAX_EVIDENCE_ITEMS_PER_BATCH, SealedEvidence, SecretBytes,
+    EVIDENCE_ALGORITHM, EvidenceError, EvidenceInput, EvidenceOpener, EvidenceProtector,
+    EvidenceSealer, MAX_EVIDENCE_ITEMS_PER_BATCH, SealedEvidence, SecretBytes,
 };
 pub use integrity::{
     ActiveGraphIdentity, CommittedArtifact, compute_event_hash, is_graph_successor,

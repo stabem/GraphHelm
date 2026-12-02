@@ -52,6 +52,7 @@ pub const MAX_JOURNAL_BYTES: u64 = 256 * 1024 * 1024;
 pub const MAX_BATCH_EVENTS: usize = 10_000;
 pub const MAX_EVIDENCE_ITEMS: usize = 10_000;
 pub const MAX_EVIDENCE_BATCH_BYTES: usize = 64 * 1024 * 1024;
+pub use graphhelm_protocols::MAX_SAFE_INTEGER;
 pub const MAX_ARTIFACTS: usize = 64;
 pub const MAX_READ_PAGE: usize = 1_000;
 /// #1721 stopgap: raised from 100,000 so the live store (54,830 events on 2026-10-19, ~5k a day)
@@ -59,7 +60,6 @@ pub const MAX_READ_PAGE: usize = 1_000;
 /// and RAM on a store copy; the numbers are in the PR that raised it.
 pub const MAX_READ_ALL: usize = 250_000;
 pub const MAX_CURSOR_BYTES: usize = 4 * 1024;
-pub const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 /// Wall-clock budget for ONE status read, in milliseconds (#750).
 ///

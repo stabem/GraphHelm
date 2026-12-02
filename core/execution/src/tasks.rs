@@ -2624,7 +2624,7 @@ fn issue_from_task_id(task_id: &str) -> Option<u64> {
     digits
         .parse::<u64>()
         .ok()
-        .filter(|n| *n > 0 && *n <= 9_007_199_254_740_991)
+        .filter(|n| *n > 0 && *n <= graphhelm_protocols::MAX_SAFE_INTEGER)
 }
 
 /// Rebuilt only after ordinary lifecycle writes, whose existing slice routing already scans the

@@ -9,6 +9,8 @@ use crate::{
     valid_safe_integer,
 };
 
+/// The wire `apiVersion` of an execution graph (provisional `p50.dev` identifier, kept until a compatibility ADR migrates it).
+pub const GRAPH_API_VERSION: &str = "p50.dev/graph/v1";
 const MAX_MAP_ITEMS: usize = 128;
 
 /// Immutable predecessor identity for a persisted graph version.
@@ -673,7 +675,7 @@ impl PersistedTopology {
             return Err(PersistenceError::new("topology"));
         }
         Ok(Self {
-            api_version: "p50.dev/graph/v1",
+            api_version: GRAPH_API_VERSION,
             kind: "ExecutionGraph",
             graph_id,
             execution_id,
@@ -747,7 +749,7 @@ impl TryFrom<RawPersistedTopology> for PersistedTopology {
     type Error = PersistenceError;
 
     fn try_from(raw: RawPersistedTopology) -> Result<Self, Self::Error> {
-        if raw.api_version != "p50.dev/graph/v1" || raw.kind != "ExecutionGraph" {
+        if raw.api_version != GRAPH_API_VERSION || raw.kind != "ExecutionGraph" {
             return Err(PersistenceError::new("topology discriminator"));
         }
         Self::new(

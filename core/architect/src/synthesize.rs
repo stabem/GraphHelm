@@ -33,7 +33,7 @@ use crate::template::{RepairContext, Stance, assemble_prompt, prompt_sha256, tem
 /// are repairs; a third invalid draft is the refusal.
 pub const MAX_REPAIR_ROUNDS: u8 = 2;
 /// The wire `apiVersion` the compiler writes (the only one `graph.schema.json` accepts).
-pub const API_VERSION: &str = "p50.dev/graph/v1";
+pub const API_VERSION: &str = graphhelm_protocols::GRAPH_API_VERSION;
 /// The wire `kind` the compiler writes.
 pub const KIND: &str = "ExecutionGraph";
 /// The `source` every diagnostic of a draft carries: a draft has no path, and a path in a

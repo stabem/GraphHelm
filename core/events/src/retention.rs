@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use graphhelm_protocols::{
-    Clock, EvidenceId, OpaqueId, PersistedTimestamp, RawSha256, RepositoryScope, SafeCode,
-    SemanticVersion, Sensitivity,
+    Clock, EvidenceId, MAX_SAFE_INTEGER, OpaqueId, PersistedTimestamp, RawSha256, RepositoryScope,
+    SafeCode, SemanticVersion, Sensitivity,
 };
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -13,7 +13,6 @@ use crate::{
 };
 
 const MAX_RETENTION_TARGETS: usize = 10_000;
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 #[derive(Clone, Copy, Debug, Error, PartialEq, Eq)]
 pub enum RetentionError {

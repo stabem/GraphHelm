@@ -310,7 +310,6 @@ pub const ACCOUNTING_RECEIPT_SCHEMA_VERSION: &str = "1.0.0";
 pub const ACCOUNTING_RECEIPT_MEDIA_TYPE: &str =
     "application/vnd.graphhelm.execution-accounting+json";
 
-const MAX_JSON_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const UNAVAILABLE_NOTE: &str = "not measured by this runtime slice";
 const PROVIDER_REPORTED_INPUT_NOTE: &str = "raw WorkSummary.input_tokens reported by the provider boundary; may exclude cache read and cache creation tokens";
 const PROVIDER_REPORTED_INPUT_UNAVAILABLE_NOTE: &str =
@@ -476,7 +475,7 @@ impl ExecutionAccountingReceipt {
             .input_tokens
             .into_iter()
             .chain(summary.output_tokens)
-            .any(|value| value > MAX_JSON_SAFE_INTEGER)
+            .any(|value| value > graphhelm_protocols::MAX_SAFE_INTEGER)
         {
             return Err(AccountingReceiptError::UnsafeTokenCount);
         }
@@ -621,7 +620,7 @@ impl ExecutionAccountingReceipt {
                 .chain(usage.output_tokens)
                 .chain(usage.cache_read_tokens)
                 .chain(usage.cache_write_tokens)
-                .any(|value| value > MAX_JSON_SAFE_INTEGER)
+                .any(|value| value > graphhelm_protocols::MAX_SAFE_INTEGER)
             {
                 return Err(AccountingReceiptError::UnsafeTokenCount);
             }
@@ -642,7 +641,7 @@ impl ExecutionAccountingReceipt {
             if name != expected_name
                 || field
                     .value
-                    .is_some_and(|value| value > MAX_JSON_SAFE_INTEGER)
+                    .is_some_and(|value| value > graphhelm_protocols::MAX_SAFE_INTEGER)
                 || field.note.chars().count() > 2048
             {
                 return Err(AccountingReceiptError::InvalidWireContract);

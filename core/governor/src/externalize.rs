@@ -596,12 +596,12 @@ fn validate_sealed_evidence(
         || sealed.media_type().as_str() != "application/json"
         || sealed.sensitivity() != sensitivity
         || sealed.retention_class() != "standard"
-        || sealed.algorithm() != "xchacha20poly1305"
+        || sealed.algorithm() != graphhelm_events::EVIDENCE_ALGORITHM
         || sealed.plaintext_byte_length() != plaintext_byte_length
         || sealed.reference().content_sha256() != content_sha256
         || sealed.reference().ciphertext_sha256() != &ciphertext_sha256
         || sealed.wrapped_key().handle() != evidence_id.as_str()
-        || sealed.wrapped_key().algorithm() != "xchacha20poly1305"
+        || sealed.wrapped_key().algorithm() != graphhelm_events::EVIDENCE_ALGORITHM
         || sealed.wrapped_key().aad_sha256() != &aad_sha256
     {
         return Err(GovernorError::InvalidProjection);
@@ -1914,7 +1914,7 @@ impl ControlBuilder {
 
     fn integer(&mut self, key: &str, value: &Value) -> Result<(), GovernorError> {
         let value = value.as_u64().ok_or(GovernorError::InvalidAuthoring)?;
-        if value > 9_007_199_254_740_991 {
+        if value > graphhelm_protocols::MAX_SAFE_INTEGER {
             return Err(GovernorError::LimitExceeded);
         }
         self.integers.insert(
@@ -1933,7 +1933,7 @@ impl ControlBuilder {
     }
 
     fn count(&mut self, key: &str, value: usize) -> Result<(), GovernorError> {
-        if value > 9_007_199_254_740_991 {
+        if value as u64 > graphhelm_protocols::MAX_SAFE_INTEGER {
             return Err(GovernorError::LimitExceeded);
         }
         self.integers.insert(

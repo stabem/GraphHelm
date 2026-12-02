@@ -23,7 +23,6 @@ use graphhelm_protocols::{
 use graphhelm_tool_broker::record::{ToolCallRecord, ToolDisposition};
 use sha2::Digest as _;
 
-const MAX_JSON_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const MAX_RECEIPT_WIRE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RECEIPT_TARGETS: usize = 512;
 const MAX_RECEIPT_PAGES: usize = 1024;
@@ -820,7 +819,7 @@ fn validate_response(
 }
 
 fn validate_request_targets(request: &StructuralIndexRequest) -> Result<(), RetrievalReceiptError> {
-    if request.limits.max_bytes > MAX_JSON_SAFE_INTEGER {
+    if request.limits.max_bytes > graphhelm_protocols::MAX_SAFE_INTEGER {
         return Err(RetrievalReceiptError::LimitExceeded);
     }
     if request.plan_binding.schema_id != DEVELOPMENT_ENVELOPE_SCHEMA_ID
@@ -976,8 +975,8 @@ fn validate_coverage_entries(
             || entry.gap_ranges.len() > MAX_RECEIPT_TEXT_BYTES
             || entry.gap_ranges.iter().any(|range| {
                 range.start == 0
-                    || range.start > MAX_JSON_SAFE_INTEGER
-                    || range.end > MAX_JSON_SAFE_INTEGER
+                    || range.start > graphhelm_protocols::MAX_SAFE_INTEGER
+                    || range.end > graphhelm_protocols::MAX_SAFE_INTEGER
                     || range.end < range.start
             })
             || (entry.coverage == CoverageState::Complete && !entry.gap_ranges.is_empty())
@@ -1061,8 +1060,8 @@ fn broker_binding(
         )
         || record.truncated
         || record.stdout_bytes != received_bytes
-        || record.stdout_bytes > MAX_JSON_SAFE_INTEGER
-        || record.stderr_bytes > MAX_JSON_SAFE_INTEGER
+        || record.stdout_bytes > graphhelm_protocols::MAX_SAFE_INTEGER
+        || record.stderr_bytes > graphhelm_protocols::MAX_SAFE_INTEGER
         || record.actor.is_empty()
         || record.actor.len() > 128
         || !is_raw_sha256(&record.stdout_sha256)

@@ -1,6 +1,6 @@
 use std::{future::Future, pin::Pin};
 
-use graphhelm_protocols::{OpaqueId, RawSha256};
+use graphhelm_protocols::{MAX_SAFE_INTEGER, OpaqueId, RawSha256};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -10,7 +10,6 @@ const MAX_KEY_AAD_BYTES: usize = 4 * 1024;
 const MAX_AUTHENTICATED_BYTES: usize = 1024 * 1024;
 const MAX_PURPOSE_BYTES: usize = 64;
 const MAX_PROVIDER_METADATA_TOKEN_BYTES: usize = 64;
-const MAX_WIRE_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 /// Heap-owned future used by adapter-neutral repository boundaries.
 pub type RepositoryFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -70,7 +69,7 @@ impl KeyProviderMetadata {
         let version = version.into();
         if !valid_provider_metadata_token(&algorithm)
             || !valid_provider_metadata_token(&version)
-            || current_revocation_epoch > MAX_WIRE_SAFE_INTEGER
+            || current_revocation_epoch > MAX_SAFE_INTEGER
         {
             return Err(KeyError::Invalid);
         }
@@ -137,13 +136,13 @@ impl WrappedKey {
         ciphertext: Vec<u8>,
         aad_sha256: RawSha256,
     ) -> Result<Self, KeyError> {
-        if algorithm != "xchacha20poly1305" || nonce.len() != 24 || ciphertext.len() != 48 {
+        if algorithm != crate::EVIDENCE_ALGORITHM || nonce.len() != 24 || ciphertext.len() != 48 {
             return Err(KeyError::Invalid);
         }
         Ok(Self {
             key_id: OpaqueId::parse(key_id.into()).map_err(|_| KeyError::Invalid)?,
             handle: OpaqueId::parse(handle.into()).map_err(|_| KeyError::Invalid)?,
-            algorithm: "xchacha20poly1305",
+            algorithm: crate::EVIDENCE_ALGORITHM,
             nonce,
             ciphertext,
             aad_sha256,
@@ -295,7 +294,7 @@ impl RevocationReceipt {
         epoch: u64,
         authentication_tag: AuthenticationTag,
     ) -> Result<Self, KeyError> {
-        if epoch == 0 || epoch > MAX_WIRE_SAFE_INTEGER {
+        if epoch == 0 || epoch > MAX_SAFE_INTEGER {
             return Err(KeyError::Invalid);
         }
         Ok(Self {

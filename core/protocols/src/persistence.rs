@@ -4,7 +4,8 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
-const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+/// The largest integer a JSON number carries exactly (2^53 - 1); every wire limit that says "safe integer" is this one.
+pub const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
 /// Validation failure at the durable wire boundary.
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
@@ -575,7 +576,7 @@ pub(crate) fn valid_positive_safe_integer(value: u64) -> bool {
 }
 
 pub(crate) fn valid_safe_integer(value: i64) -> bool {
-    (-9_007_199_254_740_991..=9_007_199_254_740_991).contains(&value)
+    (-(MAX_SAFE_INTEGER as i64)..=MAX_SAFE_INTEGER as i64).contains(&value)
 }
 
 pub(crate) fn valid_bounded_text(value: &str, min: usize, max: usize) -> bool {

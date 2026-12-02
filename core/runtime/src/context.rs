@@ -127,7 +127,7 @@ pub const DEFAULT_BUDGET_BYTES: usize = 32 * 1024;
 /// counter — JSON's exactly-representable ceiling). A candidate whose declared length would
 /// carry `eligibleCandidateBytes` past it is refused before the record is built, so the sealed
 /// document never holds a number its own schema rejects.
-pub const MAX_RECORDED_INTEGER: u64 = 9_007_199_254_740_991;
+pub const MAX_RECORDED_INTEGER: u64 = graphhelm_protocols::MAX_SAFE_INTEGER;
 
 /// The shortest trailing hex run a CLIPPED excerpt is refused for. At the cut nothing says how
 /// long the run really is: 32 is half a 64-hex key, well above a short git sha (7–20), and a

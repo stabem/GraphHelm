@@ -16,7 +16,8 @@ const MAX_EVIDENCE_BATCH_BYTES: usize = 64 * 1024 * 1024;
 /// Matches the repository append ceiling so item count is rejected before batch work.
 pub const MAX_EVIDENCE_ITEMS_PER_BATCH: usize = 10_000;
 const EVIDENCE_SCHEMA_VERSION: &str = "1.0.0";
-const EVIDENCE_ALGORITHM: &str = "xchacha20poly1305";
+/// Wire name of the sealing and key-wrapping algorithm; the sealed-evidence record carries it as-is.
+pub const EVIDENCE_ALGORITHM: &str = "xchacha20poly1305";
 
 /// A secret byte buffer that zeroizes its allocation and permits only callback-scoped access.
 pub struct SecretBytes(Zeroizing<Vec<u8>>);

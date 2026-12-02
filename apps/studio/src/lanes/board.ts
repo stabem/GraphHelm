@@ -1,11 +1,11 @@
-import type { BoardTask, LaneWaiting, TaskStepName, TasksBoard } from "../runtime/client";
+import { OWNER, type BoardTask, type LaneWaiting, type TaskStepName, type TasksBoard } from "../runtime/client";
 
 /** The board's columns, in the design's order (docs/design/studio/Lanes.dc.html). */
 export const COLUMNS = ["backlog", "implement", "review", "blocked", "silent", "merge"] as const;
 export type Column = (typeof COLUMNS)[number];
 
 /** The owner's address on a run (apps/cli `OWNER_ADDRESS`): a question to it waits on "you". */
-export const OWNER_ADDRESS = "studio-operator";
+export const OWNER_ADDRESS = OWNER.id;
 
 /** The design's idle colours: grey under 10 minutes, orange from 10, red from 30. */
 type IdleTone = "ok" | "slow" | "late";

@@ -552,10 +552,8 @@ export class Runtime {
    * the same start is reconciled by the Runtime instead of starting a second run. */
   async startRun(executionId: string, graph: Record<string, unknown>): Promise<void> {
     await this.#request("POST", `/v1/executions/${encodeURIComponent(executionId)}/start`, { graph, mode: "autopilot" }, {
-      "Idempotency-Key": `start-${executionId}`,
+      ...this.#owner(`start-${executionId}`),
       "If-Match": "0",
-      "X-GraphHelm-Actor": OWNER.id,
-      "X-GraphHelm-Actor-Type": OWNER.type,
     });
   }
 }

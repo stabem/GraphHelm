@@ -312,6 +312,7 @@ impl Drop for Scratch {
         for worktree in &self.worktrees {
             remove_worktree_record(&self.repo, worktree);
         }
+        // Best effort from `Drop`: a directory left behind is scratch under this run's own root.
         let _ = std::fs::remove_dir_all(&self.dir);
         // A remove that failed while the directory still existed (a locked file on Windows) leaves
         // the record behind; with the directory now gone, the same exact-path remove clears it.
@@ -326,6 +327,10 @@ impl Drop for Scratch {
 
 /// `git worktree remove --force <path>`, which also clears the record of a directory that is gone.
 /// Always one exact path: never `git worktree prune`, which would touch records this run did not make.
+///
+/// The result is dropped on purpose: this runs from `Drop` (nothing can propagate) and a record
+/// that survives is retried by the caller's second pass and is harmless, since it names a scratch
+/// path under this run's own directory.
 fn remove_worktree_record(repo: &Path, worktree: &Path) {
     let _ = graphhelm_process::command("git")
         .arg("-C")
@@ -612,6 +617,9 @@ fn prove_with_command(
     Ok(proofs)
 }
 
+// A link that fails (no privilege, a race) is not an error to report here: the tree then has no
+// `node_modules`, the test command cannot import its dependencies, and the run reads as not
+// passing, never as a false pass.
 #[cfg(unix)]
 fn link_dependencies(repo: &Path, tree: &Path) {
     let source = repo.join("node_modules");
@@ -754,15 +762,28 @@ fn graft_onto_parent(
     parent: &Path,
     head: &Path,
 ) -> BTreeMap<String, Result<(), String>> {
+    let mut placed_files: BTreeMap<String, Result<(), String>> = BTreeMap::new();
     for changed in changed_paths(diff) {
         if changed.is_deleted || !changed.plain || !is_test_path(&changed.path) {
             continue;
         }
         let to = parent.join(&changed.path);
-        if let Some(dir) = to.parent() {
-            let _ = std::fs::create_dir_all(dir);
+        // A file that did not land leaves the parent's older copy (or none) to be run as if it
+        // were the head's test, which could prove the wrong thing: report it per path instead.
+        let copied = match to.parent() {
+            Some(dir) => std::fs::create_dir_all(dir),
+            None => Ok(()),
         }
-        let _ = std::fs::copy(head.join(&changed.path), to);
+        .and_then(|()| std::fs::copy(head.join(&changed.path), &to).map(drop));
+        if let Err(error) = copied {
+            placed_files.insert(
+                changed.path.clone(),
+                Err(format!(
+                    "{} not copied to the parent: {error}",
+                    changed.path
+                )),
+            );
+        }
     }
     let mut by_file: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for test in tests.iter().filter(|test| test.inline) {
@@ -771,7 +792,7 @@ fn graft_onto_parent(
             .or_default()
             .push(test.name.as_str());
     }
-    by_file
+    let inline_grafts: Vec<(String, Result<(), String>)> = by_file
         .into_iter()
         .map(|(path, names)| {
             let target = parent.join(&path);
@@ -791,7 +812,12 @@ fn graft_onto_parent(
             };
             (path, placed)
         })
-        .collect()
+        .collect();
+    // A failed whole-file copy outranks an inline graft onto the same path.
+    for (path, placed) in inline_grafts {
+        placed_files.entry(path).or_insert(placed);
+    }
+    placed_files
 }
 
 /// A `#[cfg(test)]` module holding the named test functions from `source`, with the `use` lines of
@@ -1173,6 +1199,27 @@ mod tests {
             cargo_target(&repo, &test.path).unwrap().1,
             vec!["--test", "keel_check"]
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_test_file_that_cannot_be_copied_to_the_parent_is_reported_not_proven_stale() {
+        let root = temp_repo("graft-copy");
+        let (parent, head) = (root.join("parent"), root.join("head"));
+        std::fs::create_dir_all(parent.join("tests")).unwrap();
+        // The head tree has no tests/stale.rs, so the copy fails while the parent keeps an old one.
+        std::fs::create_dir_all(&head).unwrap();
+        std::fs::write(parent.join("tests/stale.rs"), "// old parent copy").unwrap();
+        let diff = "diff --git a/tests/stale.rs b/tests/stale.rs\n--- a/tests/stale.rs\n+++ b/tests/stale.rs\n@@ -1 +1 @@\n-// old parent copy\n+#[test]\n";
+        let test = NewTest {
+            name: "stale".into(),
+            path: "tests/stale.rs".into(),
+            line: 1,
+            inline: false,
+        };
+        let grafted = graft_onto_parent(diff, &[test], &parent, &head);
+        let reason = grafted["tests/stale.rs"].as_ref().unwrap_err();
+        assert!(reason.contains("not copied to the parent"), "{reason}");
         std::fs::remove_dir_all(root).unwrap();
     }
 

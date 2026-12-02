@@ -418,7 +418,14 @@ pub async fn measured_bound(
         .await
         .expect("the reader task is never cancelled")?
     };
-    let receipts = receipts.ok();
+    // A refused store read is the same failure as the stream read above and travels up the same
+    // way. Receipts that are missing or unopenable are the unmeasurable case this function
+    // documents: `used` becomes `None` and reuse is refused, never estimated.
+    let receipts = match receipts {
+        Ok(receipts) => Some(receipts),
+        Err(SessionReplayError::Repository(error)) => return Err(error),
+        Err(_) => None,
+    };
     for subagent in taken.values() {
         bound.used.entry(subagent.clone()).or_insert(Some(0));
     }
@@ -434,6 +441,8 @@ pub async fn measured_bound(
         let Some(subagent) = taken.get(&node) else {
             continue;
         };
+        // An unopenable or undecodable receipt is `None` (not measured) on purpose: the doc above
+        // says so, and `None` makes the caller refuse reuse rather than guess a size.
         let measured = match open_bytes(opener.as_ref(), scope, &sealed).await {
             Ok(bytes) => ExecutionAccountingReceipt::from_stable_bytes(&bytes, &start)
                 .ok()

@@ -21,10 +21,22 @@ graphhelm --json init --harness claude-code --project .
 graphhelm --json journey compile quickstart --fmt --include-draft --project .
 git add -A && git commit -qm "app and draft journey"
 
-# A draft never runs its cli act: validation exits 2 (reason cli_needs_approval).
+# Validation never runs a draft's cli act: it exits 2 (reasons execution_failed, flow_not_approved).
 graphhelm --json keel test validation --repo .
 
-# Review the argv and expectations, then approve as the owner and commit the approval.
+# Approval needs a passing preview. A preview runs in the background; read its result with --read.
+# If it says data.state == "running", read again.
+graphhelm --json journey preview quickstart --project .
+graphhelm --json journey preview quickstart --project . --read
+# data.result == "held": the draft stopped before its command, and data.cliConfirm shows the
+# command (argv) and the digest of the flow you are looking at.
+
+# Review that command, then let it run as the owner. Replace <digest> with the one shown above.
+graphhelm --json journey preview quickstart --project . --confirm --confirm-digest <digest> --token-file .graphhelm/events.token
+graphhelm --json journey preview quickstart --project . --read
+# data.result == "pass"
+
+# Review the requests and expectations, then approve as the owner and commit the approval.
 graphhelm --json journey approve quickstart --token-file .graphhelm/events.token --project .
 git add -A && git commit -qm "approve quickstart"
 

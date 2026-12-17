@@ -192,7 +192,10 @@ a missing module, the report says `baselineCause: dependencies_missing`; `baseli
 2. **Write one promise as a journey.** Pick the one behavior a user would notice first, write
    `.graphhelm/journeys/<id>.journey.yaml`, add a launcher if it sends requests, and run
    `journey compile <id> --fmt --include-draft`. Commit.
-3. **Approve it as the owner.** Read the argv and requests, run `journey approve`, commit.
+3. **Approve it as the owner.** Run `journey preview <id>` and read it with `--read` until it passes;
+   approval is refused (`flow.preview_not_passed`) without a passing preview. A draft with a `cli`
+   act is first `held`: read the argv it shows, then rerun with `--confirm --confirm-digest <digest>
+   --token-file .graphhelm/events.token`. Then run `journey approve` and commit.
 4. **Prove it holds.** `keel test validation --repo .` must exit 0.
 5. **Prove it catches a break.** Write a small patch that breaks the promise in product code and
    run `keel test sabotage --patch`; it must say `caught`. A `missed` means the journey does not

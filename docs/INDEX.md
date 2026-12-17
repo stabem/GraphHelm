@@ -9,6 +9,7 @@ Start with the [repository README](../README.md) for the current product boundar
 | I want to… | Read |
 | --- | --- |
 | Run something without an account or model key | [Offline quickstart](../QUICKSTART.md) |
+| Understand how a request becomes evidence | [How GraphHelm works](guides/how-graphhelm-works.md) |
 | Install the CLI, Runtime, and Studio for a project | [Getting started](install/GETTING_STARTED.md) |
 | Understand the current Studio | [Studio app README](../apps/studio/README.md) (Graph, Lanes, Proof) · [Studio MVP](ux/STUDIO_MVP.md) (first slice, historical) |
 | Write or validate a graph | [Graph Engineer guide](graph-engineer/GRAPH_ENGINEER_GUIDE.md) · [Graph DSL](graph-engineer/GRAPH_DSL_SPEC.md) · [examples](../examples/) |

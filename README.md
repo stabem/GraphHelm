@@ -1,180 +1,105 @@
-<p align="center"><img src="docs/assets/graphhelm-logo.png" alt="GraphHelm logo" width="160"></p>
+<p align="center"><img src="docs/assets/graphhelm-logo.png" alt="GraphHelm logo" width="140"></p>
 
 # GraphHelm
 
-**Orchestrate coding agents around the user journeys a change affects, and see the evidence that those journeys still work.**
+**GraphHelm runs on your machine, tracks the work you give to AI coding agents, and checks the result by using your app the way a user would.**
 
-GraphHelm is for developers who hand software work to AI coding agents (Claude Code, Codex) and need to know whether the result actually works for a user. It links three things that usually live in different places: the request you made, the issues and pull requests agents produce for it, and the journey runs that show the affected flows working, step by step, with captured screens and history.
+Instead of trusting an agent that says "done", you replay the user flows the change affects, in a real browser or against your API and command line, and see what happened at each step.
 
-A merge, a green build or an agent saying "done" is not treated as proof. A request reads as proven only when its journeys passed their last run.
+> **Experimental and unfinished.** There is no stable release. Setup is for developers, and commands and interfaces still change. See [what works today](#what-works-today).
 
-[Quick start](#quick-start) · [Install in your project](INSTALL.md) · [Studio](apps/studio/README.md) · [Journeys guide](docs/guides/journeys.md) · [Documentation](docs/INDEX.md)
+![GraphHelm Studio: a three-step checkout run whose last step failed, with that page before and after the change side by side](docs/assets/studio-proof.png)
 
-**Experimental · runs on your machine · MIT licensed.** There is no stable release yet; expect a developer-oriented setup and changing interfaces. See [status and limitations](#status-and-limitations).
+*A real run on a small demo shop. A commit changed "Your 3 books" to "Your 2 books". The page still loads, but step 3 no longer matches what the flow promises. The flow is an unapproved draft, so the Studio labels the run "Preview — not proof".*
 
-<!-- No checked-in screenshot of the current Proof view exists yet. Add one under docs/assets/
-     from a real run before linking it here; do not use design mock-ups as evidence. -->
+[Try it](#quick-start) · [Install in your project](INSTALL.md) · [How it works](docs/guides/how-graphhelm-works.md) · [All documentation](docs/INDEX.md)
 
-## The problem
+## Why
 
-Delegating a multi-step change to agents raises questions a chat transcript does not answer:
+Coding agents can open several pull requests while you do something else. Afterwards it is hard to answer simple questions:
 
-- Which issues and PRs belong to my request, and what is still open or blocked?
-- Which agent is doing what, and which one is waiting on me?
-- Does the flow the user actually goes through still work, at this commit, and how do I know?
-- If it broke, at which step, and what changed compared to the last time it worked?
+- Which changes belong to what I asked for, and what is blocked or waiting for me?
+- Does the flow my users go through still work at this commit?
+- If it broke, at which step, and what did it look like before?
 
-GraphHelm answers them from recorded events and journey runs, not from what an agent reports.
+A merge, a green build or an agent's own report does not answer these. GraphHelm answers them from recorded events and replayed flows.
 
-## How a change flows
+## How it works
 
-Using GraphHelm in your own project:
+1. **You ask for a change** in Claude Code or Codex. The request is recorded and linked to the issues and pull requests agents open for it.
+2. **The promise is written as a journey**: a small YAML file with the steps a user takes and what must be true on each screen. It counts only after you, or someone you delegate to, approve it.
+3. **The journey is replayed** at the committed code, without calling a model.
+4. **You look at the evidence** in the Studio, a local web page: each step's checks, its screenshot, and an earlier run next to it.
 
-1. **Request.** You ask for a change in your agent host (for example "let users reset their password"). The work is recorded as one request.
-2. **Agents work.** Agents open issues and pull requests for it. Each runs as a lane you can follow; a question an agent asks waits for your answer instead of being guessed.
-3. **Journeys define the promise.** The user-visible promise is written as a journey: `.graphhelm/journeys/<id>.journey.yaml`, a small graph of screens (observable states) and edges (the acts between them), with explicit checks on each screen. A journey is a draft until it passes a preview and you, the owner, approve it.
-4. **Journeys run.** An approved journey is replayed at the committed head without a model call: in a real browser through the Playwright observer, or as `cli`/`http` acts for backends.
-5. **You inspect the evidence.** Each step shows its result, the checks it made, the captured frame (browser journeys) and how it compares with an earlier run.
-6. **You review the result.** For a PR, the review screen compares the journey's frames on `main` with the PR head's. The request moves to Proven only when its journeys passed.
-
-Contributing **to GraphHelm itself** follows the same idea with this repository's own rules: issue first, a [Keel](KEEL.md) card sized to the change, one independent review, merge by the reviewer. See [Contributing](#contributing).
-
-## The Studio: Graph, Lanes, Proof
-
-The Studio is a local web page connected to your project's Runtime. It uses only the public Runtime API, so everything it does can also be done from the CLI or MCP. Details: [apps/studio/README.md](apps/studio/README.md).
-
-**Graph: what was asked, and where it stands.** Each request you made, with the issues opened for it, their pull requests, and the result, as a graph or as Kanban columns. This is where you see dependencies and what is left. "Merged" is not "done": a card reads Proven only when its journeys passed their last replay. A card in review opens a large review screen with the journey's frames on `main` (Before) and on the PR head (Now).
-
-**Lanes: who is working, and who needs you.** One card per agent with its request, progress, last action and idle time. Questions agents ask appear here with your reply. You can Wake, Reassign or Stop an agent, and a Needs action list collects what is blocked on you. The run's capacity is shown too.
-
-**Proof: does it work, and what changed.** The project's journeys, grouped by feature. Run one and watch the browser being prepared and its log; then read the step cards: each step's status, its checks and its captured frame. A failed step names its cause. Compare a frame with an earlier run (see below), and Approve or Reject a draft journey as the owner.
-
-## Journey-Proven Development (JPD)
-
-JPD is the rule behind Proof: **a promise is done only when an observer has watched it hold.** Full guide: [docs/jpd/README.md](docs/jpd/README.md); design: [JOURNEY_PROVEN_DEVELOPMENT.md](docs/harness/JOURNEY_PROVEN_DEVELOPMENT.md).
-
-A journey has:
-
-- **An observable goal**: what the user should be able to do, in their terms.
-- **Steps**: screens connected by edges; each edge has 1 to 8 acts (click, type, navigate, an HTTP request, a CLI command).
-- **Explicit checks**: every screen lists what must be true there, such as a visible element with a role and name, an HTTP status, a JSON field, a CLI exit code or a line on stdout.
-- **Evidence**: per-step results, captured frames for browser journeys, and the run kept in history.
-
-Journeys can be browser flows (accessible roles and names, run by the Playwright observer) or backend flows (`http` and `cli` acts). One flow is either browser or backend, not both.
-
-Results are kept distinct:
-
-| Result | Meaning |
-| --- | --- |
-| passed | The step ran and every check held. |
-| failed / drift | An act could not run (failed), or it ran and a check did not hold (drift). |
-| not run / skipped | The step was not reached, so nothing was observed. |
-| `OBSERVER_MISSING` | Nothing installed can observe the promise (for example no browser observer). This is never counted as a pass. |
-
-A screenshot on its own proves only that a screen was seen at a revision, not that the promise holds; the checks are what decide a step. A later green run does not erase an earlier failure. To show a journey really observes the code, `graphhelm keel test sabotage` applies a breaking patch and expects the journey to come back `caught`.
-
-## Before/after and history
-
-What Proof and the review screen compare, exactly:
-
-- **Proof:** the selected step's frame in the run on screen is compared with the **newest earlier finished run that kept a frame for that same screen**. Past runs are listed as history (pass or fail, and when they ran), but you cannot pick two arbitrary runs to compare.
-- **PR review (Graph):** Before is the journey's frame from the run on `main`; Now is the PR head's frame.
-- **Modes:** Frame (one image), Side by side, Overlay, and Changes (changed pixels in red with the share of the screen that changed). Changes refuses frames of different sizes instead of stretching them.
-
-Limits to keep in mind:
-
-- A pixel difference is not automatically a regression, and an unchanged screen is not proof that behavior is right: the step's checks decide.
-- Mobile frames come from an emulated mobile viewport in the browser, not from a physical device.
-- Frames exist only for browser journeys; backend journeys show results and output, not pictures.
-- A capture becomes `stale` when files in its screen's scope changed after it was taken.
+If nothing installed can observe a flow, the result is `OBSERVER_MISSING`, never a pass. [How GraphHelm works](docs/guides/how-graphhelm-works.md) has the details and the limits.
 
 ## Quick start
 
-Prerequisites: Git, Rust **1.97.1** (pinned) and Node **22+** for the Studio. See [prerequisites](docs/install/GETTING_STARTED.md#prerequisites).
+### See a run in the terminal
 
-**1. Install in your project.** Follow [INSTALL.md](INSTALL.md) top to bottom (or hand it to your agent). It builds the CLI (`cargo +1.97.1 install --locked --path apps/cli`), runs `graphhelm init`, starts the Runtime, installs the plugin and registers MCP, with a verify step for each. Installing the plugin alone is not enough.
-
-**2. Install the browser observer** (for browser journeys):
-
-```bash
-graphhelm setup --project . --home <home> --install-observer playwright
-```
-
-**3. Open the Studio** from the project directory:
-
-```bash
-graphhelm studio start   # starts the Runtime and the Studio for this project
-graphhelm studio open    # opens it in the browser, already logged in
-```
-
-**4. Write and run your first journey.** Write `.graphhelm/journeys/<id>.journey.yaml` (the format and a full example are in [docs/jpd/README.md](docs/jpd/README.md); a runnable backend example is [examples/jpd-quickstart](examples/jpd-quickstart/README.md)), then:
-
-```bash
-graphhelm journey compile <id> --fmt --include-draft --project .   # check and format
-graphhelm journey preview <id> --project .          # play the draft in the background (never proof)
-graphhelm journey preview <id> --project . --read   # read the result; it must pass
-graphhelm journey approve <id> --token-file .graphhelm/events.token --project .   # owner approves
-graphhelm keel test validation --repo .   # runs every journey path at committed HEAD
-```
-
-Approval is refused with `flow.preview_not_passed` until a preview of that exact flow, at its scope commit, has passed. A draft's `cli` acts wait at `confirm_needed` until the owner confirms them (see [docs/jpd/README.md](docs/jpd/README.md#safety-drafts-approval-and-destructive-acts)). In the Studio, Proof runs the preview and shows Approve once it passed. Step-by-step with real output: [docs/guides/journeys.md](docs/guides/journeys.md).
-
-<a id="try-it-locally"></a>
-<a id="try-a-local-run"></a>
-### Optional: see the Runtime with a fixture run
-
-This demo deliberately fails one step so you can see how GraphHelm asks for intervention. It uses fixture outcomes: no model call, no repository edit, no deploy.
+<a id="try-it-locally"></a><a id="try-a-local-run"></a>This needs Git and [Rust](https://rustup.rs) (the repository pins 1.97.1), and no account or model key. The steps have preset results, and one is set to fail so you can see GraphHelm ask for help. On Windows, use Git Bash.
 
 ```bash
 git clone https://github.com/stabem/GraphHelm.git && cd GraphHelm
 DEMO_DIR="$(mktemp -d)"
-printf '%s\n' '{"nodeOutcomes":{"implementation":"failure"}}' > "$DEMO_DIR/fixtures.json"
+echo '{"nodeOutcomes":{"implementation":"failure"}}' > "$DEMO_DIR/fixtures.json"
+
 cargo run --locked -p graphhelm-cli -- execution start \
   --file examples/graphs/manual-override-deploy.yaml \
   --events "$DEMO_DIR/events" --fixtures "$DEMO_DIR/fixtures.json" \
   --mode supervised --execution demo --pretty
-cargo run --locked -p graphhelm-cli -- execution status --events "$DEMO_DIR/events" --execution demo
 ```
 
-Look for `data.attention: "needs_you"` and a `blocked_node` reason naming `implementation`. The attention values:
+The first run compiles the project. In the JSON it prints, look for `attention` with the value `needs_you` and, under `attentionReasons`, a `blocked_node` named `implementation`: the run stopped and is waiting for a person.
 
-| Attention | What it tells you |
+The other `attention` values are `can_sleep`, `unknown` and `calmed_by_amendment`. The [offline quickstart](QUICKSTART.md) explains them and how to read the run again later.
+
+### Use it in your project
+
+Follow [INSTALL.md](INSTALL.md), or hand it to your agent. It installs the command line tool, the local server and the agent plugin, with a check after each step. The Studio also needs Node 22 or newer. Then, from your project:
+
+```bash
+graphhelm studio start   # start the local server and the Studio
+graphhelm studio open    # open it in your browser
+```
+
+To write and run your first journey, follow the [journeys guide](docs/guides/journeys.md).<a id="status-and-limitations"></a>
+
+## What works today
+
+| Status | What |
 | --- | --- |
-| `needs_you` | A named condition requires human attention |
-| `can_sleep` | Nothing needs attention, and in-flight work has been checked |
-| `unknown` | There is not enough information to judge in-flight silence |
-| `calmed_by_amendment` | An explicit silence-budget amendment accounts for the quiet |
+| **Usable, still changing** | Command line tool, local server, MCP server, plugins for Claude Code and Codex, the Studio, browser journeys (Playwright), API and command line journeys, owner approval, and a check that breaks your app on purpose to see whether a journey notices |
+| **Early experiments** | Drafting a journey by exploring an app, repairing a journey after the app changed, and agent-driven browser checks (these use a model) |
+| **Not built yet** | Visual graph editor, chat inside the Studio, and other [roadmap](docs/product/ROADMAP_AND_ACCEPTANCE.md) targets |
 
-A successful `execution status` can exit `0` while reporting `needs_you`, so automation should read the JSON field. More in the [offline quickstart](QUICKSTART.md).
+Good to know:
 
-<a id="what-works-today"></a>
-<a id="repository-map"></a>
-## Architecture
+- The published binaries ([0.1.1 preview](https://github.com/stabem/GraphHelm/releases/tag/v0.1.1), Windows and Ubuntu 24.04 on x86-64) are older than `main`. Build from source to match this page.
+- GraphHelm runs locally, but the agents and model providers you connect may receive your project's data.
+- The local event history is not encrypted on disk.
+- There is no hosted CI; checks run locally and are listed in each pull request.
 
-- **Runtime** (Rust, `core/`, `adapters/`): the source of truth. An append-only event store, typed execution graphs, deterministic policy and validation, and the journey runner. It binds to loopback and protects its API with a bearer token.
-- **Studio** (`apps/studio`): the local web view (Graph, Lanes, Proof). Talks only to the public Runtime API.
-- **CLI and MCP** (`apps/cli`): `graphhelm` for people and scripts (JSON envelope for machines, a readable summary in a terminal); the MCP server gives agents the same operations. Plugins for [Claude Code and Codex](plugins/graphhelm/README.md) bring them into agent sessions.
-- **JPD**: the journey format, approval, replay, validation and sabotage described above.
-- **Keel** ([KEEL.md](KEEL.md)): the method agents follow to build and review code (plan, execute, review, merge), with `graphhelm keel check` blocking the rules a machine can measure. Keel decides *how* code is written; journeys decide *whether it works*.
+## How the code is organised
 
-## Status and limitations
+<a id="repository-map"></a><a id="architecture"></a>The core is a Rust workspace and the Studio is a React app. Permissions, state changes and validation are enforced by ordinary code: a model can propose a change, but it cannot apply one by itself.
 
-**Available:** CLI, Runtime, MCP server, Claude Code and Codex plugins, the Studio (Graph, Lanes, Proof), browser journeys with the Playwright observer, backend (`http`/`cli`) journeys, owner approval, validation and sabotage tests, Keel checks. The [1.0.0 release](https://github.com/stabem/GraphHelm/releases/tag/v1.0.0) has Windows x86-64 and Ubuntu 24.04 x86-64 CLI binaries; otherwise build from source. `graphhelm update` reinstalls from `origin/main`.
+| Folder | What is in it |
+| --- | --- |
+| [`core/`](core) | The rules: work graphs, policy, the append-only event history and the execution logic |
+| [`adapters/`](adapters) | Connections to the outside: model gateway, Postgres event store, process and tool hosts |
+| [`apps/cli`](apps/cli) | The `graphhelm` command, which also starts the local server and the MCP server |
+| [`apps/studio`](apps/studio/README.md) | The Studio web page; it uses only the public API |
+| [`plugins/`](plugins) | Plugins for Claude Code and Codex |
+| [`schemas/`](schemas) | JSON Schemas for the file and message formats |
+| [`docs/`](docs/INDEX.md) | Guides, design documents and [decisions](docs/DECISION_REGISTER.md) |
 
-**Experimental:** journey explore, drift and heal ([journeys guide §10](docs/guides/journeys.md#10-explore-drift-and-heal-phase-3)); the optional agent-driven `e2e` observer (needs a model key); scoped agent review of draft journeys (an agent can record a blind review, but the journey stays a draft; approval is owner-only).
+Changes to this repository follow [Keel](KEEL.md), a set of rules for how agents plan, write and review code here.
 
-**Planned, not shipped:** a visual graph editor, embedded AI chat, the full Context Compiler and Dreams Engine. The [roadmap](docs/product/ROADMAP_AND_ACCEPTANCE.md) lists targets, not shipped features.
-
-**Trust notes:** runs on your machine, but connected model and tool providers may receive project data, so review routes before use. The local event store is not encrypted at rest. There is no automatic paid-provider fallback. There is no hosted CI; validation runs locally.
-
-<a id="contributing-and-trust"></a>
-<a id="development-method"></a>
 ## Contributing
 
-Try the quick start and report where it breaks: version, OS, host, command and observed result, with secrets removed.
+<a id="contributing-and-trust"></a><a id="development-method"></a>The most useful help is to try the quick start and [report where it breaks](https://github.com/stabem/GraphHelm/issues). To change code, start with the [contribution guide](CONTRIBUTING.md): an issue first, then a pull request with its test results and one independent review.
 
-Changes to GraphHelm follow [docs/process/DELIVERY.md](docs/process/DELIVERY.md): an issue first, branch `issue-<N>-<desc>`, a Keel card sized to the change, the tests the change reaches listed in the PR, one independent review, and merge by the approving reviewer. Repository rules for agents are in [AGENTS.md](AGENTS.md).
+[Support](.github/SUPPORT.md) · [Code of conduct](.github/CODE_OF_CONDUCT.md) · [Report a vulnerability privately](SECURITY.md)
 
-[Contribution guide](CONTRIBUTING.md) · [Issues](https://github.com/stabem/GraphHelm/issues) · [Support](.github/SUPPORT.md) · [Code of conduct](.github/CODE_OF_CONDUCT.md)
-
-Report vulnerabilities privately through [SECURITY.md](SECURITY.md). GraphHelm is [MIT licensed](LICENSE); bundled Studio fonts keep their [OFL notices](apps/studio/src/fonts/README.md).
+GraphHelm is [MIT licensed](LICENSE). Bundled Studio fonts keep their [OFL notices](apps/studio/src/fonts/README.md).

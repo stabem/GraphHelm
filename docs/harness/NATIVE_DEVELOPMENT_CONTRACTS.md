@@ -693,8 +693,8 @@ Every site below is **measured at `origin/main`**, with the ref inside the comma
 closed vocabulary, and refuses a COMPLETE claim the producer's own record contradicts:
 
 ```
-core/runtime/src/retrieval.rs:904   fn plan_coverage_is_a_closed_token
-core/runtime/src/retrieval.rs:728   return Err(RetrievalReceiptError::CoveragePromotion)
+core/runtime/src/retrieval.rs:909   fn plan_coverage_is_a_closed_token
+core/runtime/src/retrieval.rs:733   return Err(RetrievalReceiptError::CoveragePromotion)
 core/runtime/tests/retrieval.rs:3116
        a_plan_coverage_token_outside_the_closed_vocabulary_is_refused
 core/runtime/tests/retrieval.rs:3196

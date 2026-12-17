@@ -1,6 +1,6 @@
 //! #932: the portable JPD guide (`docs/jpd/README.md`) walks a reader through
 //! `examples/jpd-quickstart/`. This test runs that walk-through exactly: init, compile, commit,
-//! approve, `keel test validation` green, and the shipped sabotage patch `caught`. Credible
+//! preview, confirm, approve, `keel test validation` green, and the shipped sabotage patch `caught`. Credible
 //! defect: the example or the CLI drifts (a renamed act, a changed expectation role, an ignore
 //! rule that drops the journey from the commit) and the guide's documented commands stop working.
 //! Real CLI, Git and child processes; no browser, Node or provider. Cost: a few seconds after
@@ -55,6 +55,23 @@ fn copy(from: &Path, to: &Path) {
         } else {
             std::fs::copy(entry.path(), target).unwrap();
         }
+    }
+}
+
+/// Starts a preview and reads it until it ends, as the walk-through tells the reader to.
+fn preview(project: &Path, confirm: &[&str]) -> Value {
+    let base = ["journey", "preview", "quickstart", "--project", "."];
+    let (code, reply) = graphhelm(project, &[&base[..], confirm].concat());
+    assert_eq!(code, 0, "{reply}");
+    let deadline = std::time::Instant::now()
+        + support::time_scale::scaled(std::time::Duration::from_secs(120));
+    loop {
+        let (_, read) = graphhelm(project, &[&base[..], &["--read"]].concat());
+        if read["data"]["state"] != "running" {
+            return read["data"].clone();
+        }
+        assert!(std::time::Instant::now() < deadline, "never ended: {read}");
+        std::thread::sleep(std::time::Duration::from_millis(200));
     }
 }
 
@@ -117,7 +134,26 @@ fn the_quickstart_example_validates_green_and_its_sabotage_is_caught() {
         "{report}"
     );
 
-    support::passing_preview(root, "quickstart");
+    // A real preview, never a seeded record: the reader has only these commands to get a pass.
+    let held = preview(root, &[]);
+    assert_eq!(held["result"], "held", "{held}");
+    assert_eq!(
+        held["cliConfirm"]["argv"],
+        serde_json::json!(["sh hello.sh"]),
+        "{held}"
+    );
+    let digest = held["cliConfirm"]["digest"].as_str().unwrap();
+    let passed = preview(
+        root,
+        &[
+            "--confirm",
+            "--confirm-digest",
+            digest,
+            "--token-file",
+            ".graphhelm/events.token",
+        ],
+    );
+    assert_eq!(passed["result"], "pass", "{passed}");
     let (code, reply) = graphhelm(
         root,
         &[

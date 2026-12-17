@@ -321,6 +321,12 @@ fn run_step(
     }) {
         return Err(std::io::Error::other("unsafe npm cache target"));
     }
+    // npm installs into the nearest directory at or above this one that has a `package.json` or
+    // `node_modules`; without its own manifest the toolchain sends it to the project's (#3061).
+    let manifest = toolchain.join("package.json");
+    if !manifest.exists() {
+        super::atomic::atomic_write(&manifest, b"{\"private\":true}\n")?;
+    }
     let mut child = process
         .args(words)
         .current_dir(&toolchain)
@@ -881,6 +887,35 @@ mod tests {
             "{:?}",
             started.elapsed()
         );
+    }
+
+    /// #3061: npm edits the nearest `package.json` at or above its directory, so without one in the
+    /// toolchain the install landed in the project's own manifest. `npm pkg set` picks its manifest
+    /// the same way and needs no network.
+    #[test]
+    fn an_install_step_never_edits_the_projects_own_manifest() {
+        if !on_path("npm") {
+            eprintln!("OBSERVER_MISSING: npm is not on PATH");
+            return;
+        }
+        let (_root, project, _home) = fixture();
+        let own = r#"{"name":"my-app"}"#;
+        std::fs::write(project.join("package.json"), own).expect("own manifest");
+        let toolchain = project.join(TOOLCHAIN_DIR).join("package.json");
+        for mark in ["first", "second"] {
+            let step = run_step(&format!("npm pkg set {mark}=yes"), &project, None).expect("npm");
+            assert!(matches!(step, Step::Exited(Some(0), _)));
+        }
+        assert_eq!(
+            std::fs::read_to_string(project.join("package.json")).expect("own manifest"),
+            own
+        );
+        // The second step kept what the first one recorded.
+        let written: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(toolchain).expect("toolchain manifest"))
+                .expect("json");
+        assert_eq!(written["first"], "yes", "{written}");
+        assert_eq!(written["second"], "yes", "{written}");
     }
 
     #[test]

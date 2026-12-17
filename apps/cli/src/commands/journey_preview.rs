@@ -5744,9 +5744,11 @@ exec bash "$GRAPHHELM_PREVIEW_OBSERVER_REPO/tools/studio-journey-fixture/fixture
                 journey_state: None,
             };
             run.save();
+            // An `http` act needs the app but no browser, so the run installs no observer (#3061).
             let _ = super::play(
                 &project,
-                &json!({"base":"http://127.0.0.1:1","paths":{},"edges":[],"screens":[]}),
+                &json!({"base":"http://127.0.0.1:1","paths":{},"screens":[],
+                    "edges":[{"acts":[{"kind":"http","role":"GET","name":"/"}]}]}),
                 &mut run,
                 Instant::now() + Duration::from_secs(30),
                 &Arc::new(Mutex::new(None)),

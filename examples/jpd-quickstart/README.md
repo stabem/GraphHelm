@@ -21,7 +21,7 @@ graphhelm --json init --harness claude-code --project .
 graphhelm --json journey compile quickstart --fmt --include-draft --project .
 git add -A && git commit -qm "app and draft journey"
 
-# A draft never runs its cli act: validation exits 2 (reasons execution_failed, flow_not_approved).
+# Validation never runs a draft's cli act: it exits 2 (reasons execution_failed, flow_not_approved).
 graphhelm --json keel test validation --repo .
 
 # Approval needs a passing preview. A preview runs in the background; read its result with --read.

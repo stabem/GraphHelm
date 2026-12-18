@@ -172,6 +172,57 @@ class KeelAgentLock(unittest.TestCase):
         other_tool = json.dumps({**event, "agent_type": "keel:keel-author", "tool_name": "Read"}).encode()
         self.assertIsNone(lock.decide(other_tool))
 
+    def test_only_the_reviewer_may_merge(self):
+        merges = ["gh pr merge 12 --squash --match-head-commit abc",
+                  "cd x && gh pr merge 12",
+                  "gh api -X PUT repos/o/r/pulls/12/merge -f merge_method=squash",
+                  "gh api repos/o/r/pulls/12/merge -X PUT"]
+        for command in merges:
+            for agent in ("keel:keel-author", "graphhelm:keel-author", "keel:keel-scout"):
+                with self.subTest(command=command, agent=agent):
+                    raw = json.dumps({"agent_type": agent, "tool_name": "Bash",
+                                      "tool_input": {"command": command}}).encode()
+                    out = json.loads(lock.decide(raw))["hookSpecificOutput"]
+                    self.assertEqual(out["permissionDecision"], "deny")
+                    self.assertIn("reviewer", out["permissionDecisionReason"])
+            for agent in ("keel:keel-reviewer", "graphhelm:keel-reviewer", None):
+                with self.subTest(command=command, agent=agent):
+                    raw = json.dumps({"agent_type": agent, "tool_name": "Bash",
+                                      "tool_input": {"command": command}}).encode()
+                    self.assertIsNone(lock.decide(raw))
+        for command in ("gh pr view 12", "gh api repos/o/r/pulls/12", 'git commit -m "gh pr merge later"'):
+            with self.subTest(command=command):
+                self.assertIsNone(lock.refusal(command, "Bash", may_merge=False))
+
+    def test_no_keel_agent_edits_an_approved_journey(self):
+        journey = ".graphhelm/journeys/keel-card-accepted.journey.yaml"
+        for tool, key in (("Edit", "file_path"), ("Write", "file_path"), ("MultiEdit", "file_path"),
+                          ("NotebookEdit", "notebook_path")):
+            for path in (journey, "/repo/" + journey, "C:\\repo\\.graphhelm\\journeys\\a.json"):
+                for agent in ("keel:keel-author", "keel:keel-reviewer", "keel:keel-scout"):
+                    with self.subTest(tool=tool, path=path, agent=agent):
+                        raw = json.dumps({"agent_type": agent, "tool_name": tool,
+                                          "tool_input": {key: path}}).encode()
+                        out = json.loads(lock.decide(raw))["hookSpecificOutput"]
+                        self.assertEqual(out["permissionDecision"], "deny")
+                        self.assertIn("journeys", out["permissionDecisionReason"])
+            with self.subTest(tool=tool, caller="main session"):
+                self.assertIsNone(lock.decide(json.dumps({"tool_name": tool, "tool_input": {key: journey}}).encode()))
+        for path in ("core/graph/src/lib.rs", "docs/journeys/README.md", ".graphhelm/keel-card.json"):
+            with self.subTest(path=path):
+                raw = json.dumps({"agent_type": "keel:keel-author", "tool_name": "Edit",
+                                  "tool_input": {"file_path": path}}).encode()
+                self.assertIsNone(lock.decide(raw))
+
+    def test_both_hooks_json_send_edits_to_the_lock(self):
+        for plugin in ("keel", "graphhelm"):
+            hooks = json.loads((PLUGINS / plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+            matchers = [entry["matcher"] for entry in hooks["hooks"]["PreToolUse"]
+                        if any("keel_agent_lock.py" in " ".join(h.get("args", [])) for h in entry["hooks"])]
+            with self.subTest(plugin=plugin):
+                self.assertEqual(len(matchers), 1)
+                self.assertTrue({"Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"} <= set(matchers[0].split("|")))
+
     def test_a_brief_that_starts_a_keel_agent_needs_a_session_name_that_is_not_a_role(self):
         for agent in ("keel-author", "keel:keel-reviewer", "graphhelm:keel-scout", "keel-journey-qa"):
             for brief in BAD_BRIEFS:

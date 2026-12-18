@@ -190,29 +190,51 @@ class KeelAgentLock(unittest.TestCase):
                     raw = json.dumps({"agent_type": agent, "tool_name": "Bash",
                                       "tool_input": {"command": command}}).encode()
                     self.assertIsNone(lock.decide(raw))
-        for command in ("gh pr view 12", "gh api repos/o/r/pulls/12", 'git commit -m "gh pr merge later"'):
+        for command in ('bash -c "gh pr merge 12"', "sh -c 'gh pr merge 12 --squash'",
+                        "curl -X PUT https://api.github.com/repos/o/r/pulls/12/merge"):
+            with self.subTest(command=command):
+                self.assertEqual(lock.refusal(command, "Bash", may_merge=False)[0], "merge")
+                self.assertIsNone(lock.refusal(command, "Bash", may_merge=True))
+        for tool in ("mcp__github__merge_pull_request", "mcp__plugin_x__Merge_PR"):
+            with self.subTest(tool=tool):
+                raw = json.dumps({"agent_type": "keel:keel-author", "tool_name": tool, "tool_input": {}}).encode()
+                self.assertEqual(json.loads(lock.decide(raw))["hookSpecificOutput"]["permissionDecision"], "deny")
+                raw = json.dumps({"agent_type": "keel:keel-reviewer", "tool_name": tool, "tool_input": {}}).encode()
+                self.assertIsNone(lock.decide(raw))
+        for command in ("gh pr view 12", "gh api repos/o/r/pulls/12", "git commit -F msg.txt"):
             with self.subTest(command=command):
                 self.assertIsNone(lock.refusal(command, "Bash", may_merge=False))
 
-    def test_no_keel_agent_edits_an_approved_journey(self):
-        journey = ".graphhelm/journeys/keel-card-accepted.journey.yaml"
-        for tool, key in (("Edit", "file_path"), ("Write", "file_path"), ("MultiEdit", "file_path"),
-                          ("NotebookEdit", "notebook_path")):
-            for path in (journey, "/repo/" + journey, "C:\\repo\\.graphhelm\\journeys\\a.json"):
-                for agent in ("keel:keel-author", "keel:keel-reviewer", "keel:keel-scout"):
-                    with self.subTest(tool=tool, path=path, agent=agent):
-                        raw = json.dumps({"agent_type": agent, "tool_name": tool,
+    def test_no_keel_agent_edits_an_approved_journey_but_drafts_stay_open(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            jdir = Path(tmp) / ".graphhelm" / "journeys"
+            jdir.mkdir(parents=True)
+            (jdir / "ok.journey.yaml").write_text("id: ok\nstatus: approved\n", encoding="utf-8")
+            (jdir / "ok.json").write_text("{}", encoding="utf-8")
+            (jdir / "draft.journey.yaml").write_text("id: d\nstatus: draft\n", encoding="utf-8")
+            approved = [".graphhelm/journeys/ok.journey.yaml", ".graphhelm/journeys/ok.json",
+                        str(jdir / "ok.journey.yaml")]
+            open_ = [".graphhelm/journeys/draft.journey.yaml", ".graphhelm/journeys/new.journey.yaml",
+                     ".graphhelm/journeys/new.json", "core/graph/src/lib.rs"]
+            for tool, key in (("Edit", "file_path"), ("Write", "file_path"), ("MultiEdit", "file_path"),
+                              ("NotebookEdit", "notebook_path")):
+                for path in approved:
+                    for agent in ("keel:keel-author", "keel:keel-reviewer", "keel:keel-scout"):
+                        with self.subTest(tool=tool, path=path, agent=agent):
+                            raw = json.dumps({"agent_type": agent, "tool_name": tool, "cwd": tmp,
+                                              "tool_input": {key: path}}).encode()
+                            out = json.loads(lock.decide(raw))["hookSpecificOutput"]
+                            self.assertEqual(out["permissionDecision"], "deny")
+                            self.assertIn("approved", out["permissionDecisionReason"])
+                    with self.subTest(tool=tool, path=path, caller="main session"):
+                        self.assertIsNone(lock.decide(json.dumps({"tool_name": tool, "cwd": tmp,
+                                                                  "tool_input": {key: path}}).encode()))
+                for path in open_:
+                    with self.subTest(tool=tool, path=path):
+                        raw = json.dumps({"agent_type": "keel:keel-author", "tool_name": tool, "cwd": tmp,
                                           "tool_input": {key: path}}).encode()
-                        out = json.loads(lock.decide(raw))["hookSpecificOutput"]
-                        self.assertEqual(out["permissionDecision"], "deny")
-                        self.assertIn("journeys", out["permissionDecisionReason"])
-            with self.subTest(tool=tool, caller="main session"):
-                self.assertIsNone(lock.decide(json.dumps({"tool_name": tool, "tool_input": {key: journey}}).encode()))
-        for path in ("core/graph/src/lib.rs", "docs/journeys/README.md", ".graphhelm/keel-card.json"):
-            with self.subTest(path=path):
-                raw = json.dumps({"agent_type": "keel:keel-author", "tool_name": "Edit",
-                                  "tool_input": {"file_path": path}}).encode()
-                self.assertIsNone(lock.decide(raw))
+                        self.assertIsNone(lock.decide(raw))
 
     def test_both_hooks_json_send_edits_to_the_lock(self):
         for plugin in ("keel", "graphhelm"):
@@ -221,7 +243,7 @@ class KeelAgentLock(unittest.TestCase):
                         if any("keel_agent_lock.py" in " ".join(h.get("args", [])) for h in entry["hooks"])]
             with self.subTest(plugin=plugin):
                 self.assertEqual(len(matchers), 1)
-                self.assertTrue({"Edit", "Write", "MultiEdit", "NotebookEdit", "Bash"} <= set(matchers[0].split("|")))
+                self.assertTrue({"Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "mcp__.*merge.*"} <= set(matchers[0].split("|")))
 
     def test_a_brief_that_starts_a_keel_agent_needs_a_session_name_that_is_not_a_role(self):
         for agent in ("keel-author", "keel:keel-reviewer", "graphhelm:keel-scout", "keel-journey-qa"):

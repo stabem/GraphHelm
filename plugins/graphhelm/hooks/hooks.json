@@ -122,7 +122,7 @@
         ]
       },
       {
-        "matcher": "Bash|PowerShell|Agent|Edit|Write|MultiEdit|NotebookEdit",
+        "matcher": "Bash|PowerShell|Agent|Edit|Write|MultiEdit|NotebookEdit|mcp__.*merge.*",
         "hooks": [
           {
             "type": "command",

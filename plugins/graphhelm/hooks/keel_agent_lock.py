@@ -2,7 +2,8 @@
 
 It also refuses a merge (`gh pr merge`, or `gh api` on a pull's `/merge`) to every Keel agent but the
 reviewer, and an Edit, Write, MultiEdit or NotebookEdit of an approved journey under
-`.graphhelm/journeys/` to every Keel agent. A shell command that writes a journey is not seen: the
+`.graphhelm/journeys/` to every Keel agent; a new journey or a draft (no `status: approved`) stays writable. An MCP tool
+whose name holds "merge" is refused like the shell merge. A shell command that writes a journey is not seen: the
 lock reads command text, and the reviewer still checks the journey diff.
 
 The agent files say "no heredoc", "no sleep", "never git stash" and agents broke each of them. This
@@ -26,6 +27,7 @@ a sibling plugin's files); the test beside it keeps the two equal.
 """
 import json
 import os
+from pathlib import Path
 import re
 import sys
 
@@ -53,7 +55,7 @@ MESSAGES = {
                 "placeholder left in a Session line), then brief again."),
     "merge": ("Keel rule: only the approving reviewer merges. Push the branch, open the PR and send its number "
               "and head to the reviewer; never run gh pr merge or the merge API yourself."),
-    "proof": ("Keel rule: the journeys under .graphhelm/journeys/ prove the work, so the agent being proven "
+    "proof": ("Keel rule: an approved journey (status: approved) under .graphhelm/journeys/ proves the work, so the agent being proven "
               "never edits them. If a journey looks wrong, say why in the PR and leave the change to the owner."),
     "stash": ("Keel rule: never git stash (the stash list is shared across worktrees). Commit the work "
               "on its own branch, or copy it to a file; only `git stash list` and `git stash show` are allowed."),
@@ -200,11 +202,18 @@ def _git_subcommand(args):
 
 
 GH_MERGE_API = re.compile(r"pulls/[^\s'\"/]+/merge\b|/merge['\"]?(?:\s|$)")
+# Read on the raw text, quotes included, so `bash -c "gh pr merge 1"` or a curl PUT to the merge
+# endpoint is refused too. A commit message that quotes these words is refused as well: write it
+# with -F <file>.
+RAW_MERGE = re.compile(r"\bgh(?:\.exe)?\s+pr\s+merge\b|pulls/[^\s'\"/]+/merge\b", re.IGNORECASE)
+APPROVED = re.compile(r"^status:\s*['\"]?approved\b", re.MULTILINE)
 
 
 def refusal(command, tool="Bash", may_merge=True):
     """(rule, message) for a refused command, else None. Pure; the table test drives it."""
     code = code_text(command, tool)
+    if not may_merge and RAW_MERGE.search(command):
+        return "merge", MESSAGES["merge"]
     if tool == "Bash" and HEREDOC.search(code):
         return "heredoc", MESSAGES["heredoc"]
     for segment in SEPARATORS.split(code):
@@ -226,7 +235,22 @@ def refusal(command, tool="Bash", may_merge=True):
     return None
 
 
-def edit_refusal(tool_input):
+def _approved(path):
+    """True when the journey file, or the `.journey.yaml` a compiled `.json` comes from, says
+    `status: approved`. A new file or a draft is not approved."""
+    candidates = [path]
+    if path.suffix == ".json":
+        candidates.append(path.with_name(path.name[:-5] + ".journey.yaml"))
+    for candidate in candidates:
+        try:
+            if candidate.is_file() and APPROVED.search(candidate.read_text(encoding="utf-8", errors="replace")):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def edit_refusal(tool_input, cwd=None):
     """(rule, message) when an edit tool targets an approved journey, else None."""
     if not isinstance(tool_input, dict):
         return None
@@ -234,7 +258,12 @@ def edit_refusal(tool_input):
     if not isinstance(path, str):
         return None
     norm = "/" + path.replace("\\", "/").lstrip("/")
-    if any("/" + d in norm for d in PROOF_DIRS):
+    if not any("/" + d in norm for d in PROOF_DIRS):
+        return None
+    target = Path(path.replace("\\", "/"))
+    if not target.is_absolute() and isinstance(cwd, str):
+        target = Path(cwd) / target
+    if _approved(target):
         return "proof", MESSAGES["proof"]
     return None
 
@@ -275,7 +304,11 @@ def decide(raw):
             may_merge = event.get("agent_type") in MERGERS
             found = refusal(command, event["tool_name"], may_merge) if isinstance(command, str) else None
         elif is_keel_agent(event.get("agent_type")) and event.get("tool_name") in EDIT_TOOLS:
-            found = edit_refusal(tool_input)
+            found = edit_refusal(tool_input, event.get("cwd"))
+        elif (is_keel_agent(event.get("agent_type")) and isinstance(event.get("tool_name"), str)
+              and event["tool_name"].startswith("mcp__") and "merge" in event["tool_name"].lower()
+              and event.get("agent_type") not in MERGERS):
+            found = "merge", MESSAGES["merge"]
         else:
             return None
         if found is None:

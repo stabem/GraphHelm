@@ -1,5 +1,10 @@
 """Keel agent lock (#2987, #2989): a PreToolUse hook that refuses three shell forms for Keel agents, and a brief that starts a Keel agent with a bad identity line.
 
+It also refuses a merge (`gh pr merge`, or `gh api` on a pull's `/merge`) to every Keel agent but the
+reviewer, and an Edit, Write, MultiEdit or NotebookEdit of an approved journey under
+`.graphhelm/journeys/` to every Keel agent. A shell command that writes a journey is not seen: the
+lock reads command text, and the reviewer still checks the journey diff.
+
 The agent files say "no heredoc", "no sleep", "never git stash" and agents broke each of them. This
 is the machine side of those sentences. It reads the host's PreToolUse JSON on stdin; the caller is
 `agent_type` (absent in a main session, `<plugin>:<agent>` in a plugin subagent; observed on Claude
@@ -30,6 +35,11 @@ KEEL_AGENTS = frozenset({
 })
 SHELL_TOOLS = ("Bash", "PowerShell")
 AGENT_TOOLS = ("Agent",)
+EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+# Only the reviewer that approves merges (docs/process/DELIVERY.md section 5); an author or a scout never does.
+MERGERS = frozenset({"keel:keel-reviewer", "graphhelm:keel-reviewer"})
+# Approved journeys are what proves a change; the agent being proven may not rewrite them.
+PROOF_DIRS = (".graphhelm/journeys/",)
 ROLE_NAMES = ("keel-author", "keel-reviewer", "keel-scout", "keel-journey-qa")
 
 MESSAGES = {
@@ -41,6 +51,10 @@ MESSAGES = {
                 "(keel-author subagent)`. The session name comes first and is never a Keel role name; the role "
                 "goes in parentheses after it. Read the session name from the host, fill it in (no `<...>` "
                 "placeholder left in a Session line), then brief again."),
+    "merge": ("Keel rule: only the approving reviewer merges. Push the branch, open the PR and send its number "
+              "and head to the reviewer; never run gh pr merge or the merge API yourself."),
+    "proof": ("Keel rule: the journeys under .graphhelm/journeys/ prove the work, so the agent being proven "
+              "never edits them. If a journey looks wrong, say why in the PR and leave the change to the owner."),
     "stash": ("Keel rule: never git stash (the stash list is shared across worktrees). Commit the work "
               "on its own branch, or copy it to a file; only `git stash list` and `git stash show` are allowed."),
 }
@@ -185,7 +199,10 @@ def _git_subcommand(args):
     return args[i], args[i + 1:]
 
 
-def refusal(command, tool="Bash"):
+GH_MERGE_API = re.compile(r"pulls/[^\s'\"/]+/merge\b|/merge['\"]?(?:\s|$)")
+
+
+def refusal(command, tool="Bash", may_merge=True):
     """(rule, message) for a refused command, else None. Pure; the table test drives it."""
     code = code_text(command, tool)
     if tool == "Bash" and HEREDOC.search(code):
@@ -201,6 +218,24 @@ def refusal(command, tool="Bash"):
             sub, rest = _git_subcommand(words[1:])
             if sub == "stash" and not (rest and rest[0] in ("list", "show")):
                 return "stash", MESSAGES["stash"]
+        if not may_merge and name in ("gh", "gh.exe") and len(words) > 1:
+            if words[1:3] == ["pr", "merge"]:
+                return "merge", MESSAGES["merge"]
+            if words[1] == "api" and GH_MERGE_API.search(command):
+                return "merge", MESSAGES["merge"]
+    return None
+
+
+def edit_refusal(tool_input):
+    """(rule, message) when an edit tool targets an approved journey, else None."""
+    if not isinstance(tool_input, dict):
+        return None
+    path = tool_input.get("file_path") or tool_input.get("notebook_path")
+    if not isinstance(path, str):
+        return None
+    norm = "/" + path.replace("\\", "/").lstrip("/")
+    if any("/" + d in norm for d in PROOF_DIRS):
+        return "proof", MESSAGES["proof"]
     return None
 
 
@@ -237,7 +272,10 @@ def decide(raw):
             found = _agent_refusal(tool_input)
         elif is_keel_agent(event.get("agent_type")) and event.get("tool_name") in SHELL_TOOLS:
             command = tool_input.get("command") if isinstance(tool_input, dict) else None
-            found = refusal(command, event["tool_name"]) if isinstance(command, str) else None
+            may_merge = event.get("agent_type") in MERGERS
+            found = refusal(command, event["tool_name"], may_merge) if isinstance(command, str) else None
+        elif is_keel_agent(event.get("agent_type")) and event.get("tool_name") in EDIT_TOOLS:
+            found = edit_refusal(tool_input)
         else:
             return None
         if found is None:

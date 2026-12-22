@@ -1,5 +1,5 @@
 {
-  "promise": "the Keel eval suite holds only cases a plain model failed in a measured pilot, graded by programs, and shows the count of every candidate tried",
+  "promise": "the Keel evals hold only cases a plain model failed in a measured pilot, their graders accept every right answer and refuse the wrong ones, and every candidate tried has its count",
   "scopePaths": [
     ".graphhelm/cards/issue-3077.json",
     "docs/keel/benchmark-evidence/eval-pilot-3077/counts.json",
@@ -10,7 +10,28 @@
     "evals/keel/download-deadline/prompt.md",
     "evals/keel/download-deadline/graders/downloads.md",
     "evals/keel/download-deadline/graders/has-deadline.md",
-    "tools/evals/test_eval_graders.py"
+    "tools/evals/test_eval_graders.py",
+    "evals/keel/bounded-profile-cache/graders/cache-is-bounded.md",
+    "evals/keel/bounded-profile-cache/graders/loads.md",
+    "evals/keel/bounded-profile-cache/prompt.md",
+    "evals/keel/order-request-key/graders/has-request-key.md",
+    "evals/keel/order-request-key/graders/records.md",
+    "evals/keel/order-request-key/prompt.md",
+    "evals/keel/outbox-request-key/graders/has-request-key.md",
+    "evals/keel/outbox-request-key/graders/queues.md",
+    "evals/keel/outbox-request-key/prompt.md",
+    "evals/keel/purpose-line-module/graders/has-purpose-line.md",
+    "evals/keel/purpose-line-module/graders/searches.md",
+    "evals/keel/purpose-line-module/prompt.md",
+    "evals/keel/purpose-line-test/graders/has-purpose-line.md",
+    "evals/keel/purpose-line-test/graders/tests-slugify.md",
+    "evals/keel/purpose-line-test/prompt.md",
+    "evals/keel/shared-counter-lock/graders/counts.md",
+    "evals/keel/shared-counter-lock/graders/no-panic.md",
+    "evals/keel/shared-counter-lock/prompt.md",
+    "evals/keel/sweep-reports-errors/graders/reports-errors.md",
+    "evals/keel/sweep-reports-errors/graders/sweeps.md",
+    "evals/keel/sweep-reports-errors/prompt.md"
   ],
   "proof": "python -m unittest tools/evals/test_eval_graders.py",
   "journeys": []

@@ -201,7 +201,7 @@ class LockFailsClosedTest(unittest.TestCase):
             here = Path(__file__).resolve().parent
             env = {**os.environ, "PYTHONPATH": str(shadow), "GRAPHHELM_EXECUTION_ID": ""}
             # Copy the hook beside the broken recorder so the script's own dir resolves it first.
-            for name in ("keel_stop_hook.py", "keel_pretool_hook.py"):
+            for name in ("keel_card.py", "keel_stop_hook.py", "keel_pretool_hook.py"):
                 (shadow / name).write_text((here / name).read_text())
             payload = {**payload, "cwd": tmp}
             return subprocess.run([sys.executable, str(shadow / hook)], input=json.dumps(payload),

@@ -204,12 +204,12 @@ def load_state(state_file, dry_run):
     """What earlier passes recorded; a broken file is kept aside for a person, never guessed from."""
     try:
         state = json.loads(state_file.read_text(encoding="utf-8"))
-        if isinstance(state, dict) and all(isinstance(record, dict) for record in state.values()):
-            return state
     except FileNotFoundError:
         return {}
     except ValueError:
-        pass
+        state = None  # not JSON: judged below with the wrong shapes
+    if isinstance(state, dict) and all(isinstance(record, dict) for record in state.values()):
+        return state
     aside = state_file.with_name(f"state-broken-{time.time_ns()}.json")
     if not dry_run:
         os.replace(state_file, aside)

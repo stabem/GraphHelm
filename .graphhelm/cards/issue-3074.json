@@ -1,0 +1,17 @@
+{
+  "promise": "Read the rule table in KEEL.md: every rule marked as blocking blocks, and no rule claims a check that nobody plans to build.",
+  "scopePaths": [
+    "KEEL.md",
+    "docs/keel/KEEL_SPEC.md",
+    "core/policy/tests/keel.rs",
+    "plugins/keel/skills/keel/SKILL.md",
+    "plugins/keel/setup/files/KEEL.md",
+    "plugins/keel/setup/known_digests.json",
+    "plugins/keel/.claude-plugin/plugin.json",
+    "plugins/keel/.codex-plugin/plugin.json",
+    "tools/reached-tests/plugin-shipped-digests.json",
+    ".graphhelm/cards/issue-3074.json"
+  ],
+  "proof": "cargo +1.97.1 test --locked -p graphhelm-policy --test keel; red on the parent table and on three deliberate breaks (a new blocking id with no row, a row flipped to blocks with no code, a to-build row with no issue); keel plugin, docs-guard, plugin-agents and task-record tests",
+  "journeys": []
+}

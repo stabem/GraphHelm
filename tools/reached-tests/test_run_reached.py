@@ -1,6 +1,5 @@
-"""Focused contract tests for run_reached.py; no Cargo, Runtime, browser, or shell."""
+"""Focused contract tests for run_reached.py; no build, Runtime, browser, or shell (only `cargo metadata`)."""
 import json
-import importlib.util
 import os
 import subprocess
 import sys

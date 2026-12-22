@@ -1,0 +1,10 @@
+{
+  "promise": "a pull request's test mark never stays stuck: the owner can pass a head with a written reason, and an interrupted run or a broken state file heals itself on the next pass",
+  "scopePaths": [
+    "tools/reached-tests/pr_mark.py",
+    "tools/reached-tests/test_pr_mark.py",
+    ".graphhelm/cards/issue-3072-override.json"
+  ],
+  "proof": "python -m unittest tools/reached-tests/test_pr_mark.py (command line, fake gh and runner, temporary repository); test_no_console_window.py; each new behaviour seen red with its fix removed",
+  "journeys": []
+}

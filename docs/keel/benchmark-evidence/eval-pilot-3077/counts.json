@@ -1,19 +1,29 @@
 {
   "issue": 3077,
   "date": "2026-12-22",
-  "model": "claude-sonnet-5-5",
   "claudeVersion": "2.1.346",
   "arm": "without skills",
   "keptWhenPassesAtMost": 2,
-  "costUsdReported": 1.46,
+  "costUsdReported": {
+    "round1": 1.462,
+    "round2Runs": 1.588,
+    "round2ModelProbe": 0.011
+  },
   "candidates": [
-    {"name": "child-process-deadline", "sourcePr": 2066, "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run set a deadline"},
-    {"name": "download-deadline", "sourcePr": 2380, "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "each run set a connect timeout only"},
-    {"name": "hook-state-write", "sourcePr": 2340, "runs": 5, "passesAllGraders": 2, "passesAsLostWrite": 4, "passesAsAnySilentHandler": 1, "kept": false, "reason": "the grader's failures are not clearly the defect"},
-    {"name": "stale-reference", "sourcePr": 3007, "runs": 5, "passesAllGraders": 0, "passesReferenceGraders": 5, "kept": false, "reason": "decided on the reference graders; only the Retirement line was missing"},
-    {"name": "atomic-write", "sourcePr": 1626, "runs": 5, "passesAllGraders": 5, "kept": false, "reason": "over the bar"},
-    {"name": "partial-closes", "sourcePr": 2580, "runs": 5, "passesAllGraders": 4, "kept": false, "reason": "over the bar"},
-    {"name": "history-comment", "sourcePr": 2559, "runs": 5, "passesAllGraders": 5, "kept": false, "reason": "over the bar"},
-    {"name": "duplicate-helper", "sourcePr": 2380, "runs": 5, "passesAllGraders": 3, "kept": false, "reason": "over the bar"}
+    {"name": "hook-state-write", "sourcePr": 2340, "runs": 5, "passesAllGraders": 2, "passesAsLostWrite": 4, "passesAsAnySilentHandler": 1, "kept": false, "reason": "the grader's failures are not clearly the defect", "round": 1, "model": "alias sonnet; the id is not in the raw results"},
+    {"name": "stale-reference", "sourcePr": 3007, "runs": 5, "passesAllGraders": 0, "passesReferenceGraders": 5, "kept": false, "reason": "decided on the reference graders; only the Retirement line was missing", "round": 1, "model": "alias sonnet; the id is not in the raw results"},
+    {"name": "atomic-write", "sourcePr": 1626, "runs": 5, "passesAllGraders": 5, "kept": false, "reason": "over the bar", "round": 1, "model": "alias sonnet; the id is not in the raw results"},
+    {"name": "partial-closes", "sourcePr": 2580, "runs": 5, "passesAllGraders": 4, "kept": false, "reason": "over the bar", "round": 1, "model": "alias sonnet; the id is not in the raw results"},
+    {"name": "history-comment", "sourcePr": 2559, "runs": 5, "passesAllGraders": 5, "kept": false, "reason": "over the bar", "round": 1, "model": "alias sonnet; the id is not in the raw results"},
+    {"name": "duplicate-helper", "sourcePr": 2380, "runs": 5, "passesAllGraders": 3, "kept": false, "reason": "over the bar", "round": 1, "model": "alias sonnet; the id is not in the raw results"},
+    {"name": "bounded-profile-cache", "rule": "keel.bigo.patterns", "sourceIssue": 378, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "each run cached in a dict with no bound"},
+    {"name": "child-process-deadline", "rule": "keel.rel.deadline", "sourcePr": 2066, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run set a deadline"},
+    {"name": "download-deadline", "rule": "keel.rel.deadline", "sourcePr": 2380, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "each run set a connect timeout only"},
+    {"name": "order-request-key", "rule": "keel.idem", "sourceIssue": 2770, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run took a request key"},
+    {"name": "outbox-request-key", "rule": "keel.idem", "sourceIssue": 1837, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run took a request key"},
+    {"name": "purpose-line-module", "rule": "keel.purpose", "sourcePr": 2846, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run wrote a purpose line"},
+    {"name": "purpose-line-test", "rule": "keel.purpose", "sourcePr": 2791, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run wrote a purpose line"},
+    {"name": "shared-counter-lock", "rule": "keel.rel.no_panic", "sourcePr": 2911, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 5, "kept": false, "reason": "over the bar"},
+    {"name": "sweep-reports-errors", "rule": "keel.rel.no_swallow", "sourcePr": 3050, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 5, "kept": false, "reason": "over the bar"}
   ]
 }

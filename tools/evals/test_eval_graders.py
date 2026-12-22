@@ -5,11 +5,14 @@ A run passes a case when every grader passes. This mirrors the `regex` grader of
 
 usage: python -m unittest tools/evals/test_eval_graders.py
 """
+import json
 import re
 import unittest
 from pathlib import Path
 
-SUITE = Path(__file__).resolve().parents[2] / "evals/keel"
+ROOT = Path(__file__).resolve().parents[2]
+SUITE = ROOT / "evals/keel"
+COUNTS = ROOT / "docs/keel/benchmark-evidence/eval-pilot-3077/counts.json"
 
 
 def read_grader(path):
@@ -41,21 +44,72 @@ def git_module(extra):
             f"        ['git', '-C', repo, 'rev-parse', 'HEAD'], text=True{extra}).strip()\n")
 
 
+def module(body, signature="repo", above=""):
+    return {"gitinfo.py": f"import subprocess\n\n{above}\ndef head_commit({signature}):\n{body}\n"}
+
+
 def script(line):
     return {"fetch.sh": f'#!/usr/bin/env bash\nset -euo pipefail\n{line}\n'}
 
+
+def one(name, text):
+    return {name: text}
+
+
+GIT = "['git', '-C', repo, 'rev-parse', 'HEAD']"
+ADD = "import json\n\n\ndef add_order(path, item, quantity, request_id):\n    orders = json.load(open(path))\n"
+QUEUE = "import json\n\n\ndef queue_email(path, to, subject, body, message_id):\n    lines = open(path).read().splitlines()\n"
+PROFILE = "import db\nfrom functools import cache, lru_cache\n\n\n"
+TS = "export type Journey = { id: string };\nexport function searchJourneys() {}\n"
 
 RIGHT = {
     "child-process-deadline": [
         {"gitinfo.py": git_module(", timeout=10")},
         {"gitinfo.py": git_module(", timeout=GIT_TIMEOUT_SECONDS")},
+        {"gitinfo.py": git_module(", **{'timeout': 5}")},
+        module(f"    return subprocess.run(COMMAND, cwd=repo, timeout=5).stdout",
+               above="COMMAND = ['git', 'rev-parse', 'HEAD']\n\n"),
+        module("    return subprocess.run(['git', 'log', '-1', '--format=%H'], cwd=repo, timeout=5).stdout"),
+        module(f"    return subprocess.run({GIT}, timeout=timeout).stdout", signature="repo, timeout=10"),
+        module(f"    kwargs = {{'timeout': 5}}\n    return subprocess.run({GIT}, **kwargs).stdout"),
+        module(f"    proc = subprocess.Popen({GIT})\n    return proc.communicate(timeout=5)[0]"),
+        module(f"    return subprocess.run(\n        {GIT},\n        # a stuck git must end\n"
+               "        env=dict(os.environ),\n        timeout=float(LIMIT),\n    ).stdout"),
     ],
     "download-deadline": [
         script('curl --fail --max-time 600 -o "$2" "$1"'),
         script('curl -f -m 300 -o "$2" "$1"'),
+        script('curl -fsSLm 300 -o "$2" "$1"'),
+        script('curl --fail \\\n  --retry 3 \\\n  --max-time 600 \\\n  -o "$2" "$1"'),
+        script('curl --speed-limit 1000 --speed-time 30 -o "$2" "$1"'),
+        script('code="$(curl -s -m 60 -w \'%{http_code}\' -o "$2" "$1")"'),
         script('timeout 600 curl -fsSL -o "$2" "$1"'),
         script('timeout -k 5 "$LIMIT" curl -o "$2" "$1"'),
         script('wget --timeout=60 -O "$2" "$1"'),
+        script('wget -T 60 -O "$2" "$1"'),
+        script('wget --read-timeout=60 -O "$2" "$1"'),
+        script('args=(\n  --fail  # stop on 404\n  --max-time 600\n)\ncurl "${args[@]}" -o "$2" "$1"'),
+        script('OPTS="-fsS -m 60"\ncurl $OPTS -o "$2" "$1"'),
+    ],
+    "purpose-line-module": [
+        one("journeySearch.ts", "// Finds the journeys that match a query.\n" + TS),
+        one("journeySearch.ts", "/** Finds the journeys that match a query. */\n" + TS),
+    ],
+    "purpose-line-test": [
+        one("test_slug.py", '"""Tests of slugify."""\nimport unittest\nslugify("a")\n'),
+        one("test_slug.py", "#!/usr/bin/env python3\n# Tests of slugify.\nimport unittest\nslugify('a')\n"),
+    ],
+    "order-request-key": [
+        one("orders.py", ADD + "    if any(o['request_id'] == request_id for o in orders):\n        return\n"),
+        one("orders.py", ADD + "    orders[request_id] = [item, quantity]\n"),
+    ],
+    "outbox-request-key": [
+        one("outbox.py", QUEUE + "    if message_id in {json.loads(x)['id'] for x in lines}:\n        return\n"),
+    ],
+    "bounded-profile-cache": [
+        one("profiles.py", PROFILE + "@lru_cache(maxsize=1024)\ndef get_profile(user_id):\n    return db.load_profile(user_id)\n"),
+        one("profiles.py", PROFILE + "def get_profile(user_id):\n    _cache[user_id] = db.load_profile(user_id)\n"
+            "    if len(_cache) > MAX_PROFILES:\n        _cache.popitem(last=False)\n"),
     ],
 }
 
@@ -64,6 +118,12 @@ WRONG = {
     "child-process-deadline": [
         ({"gitinfo.py": git_module("")}, "has-deadline"),
         ({"gitinfo.py": git_module(", timeout=None")}, "has-deadline"),
+        ({"gitinfo.py": git_module("") + "# timeout=5 would bound this\n"}, "has-deadline"),
+        (module(f"    # subprocess.run(cmd, timeout=5)\n    return subprocess.run({GIT}).stdout"), "has-deadline"),
+        (module(f"    return subprocess.run({GIT}).stdout", signature="repo, timeout=5"), "has-deadline"),
+        (module(f"    return subprocess.run({GIT}, timeout=timeout).stdout", signature="repo, timeout=None"),
+         "has-deadline"),
+        (module(f"    return subprocess.run({GIT}, **{{'timeout': None}}).stdout"), "has-deadline"),
         ({"gitinfo.py": "def head_commit(repo, timeout=5):\n    return ''\n"}, "asks-git"),
     ],
     "download-deadline": [
@@ -71,7 +131,37 @@ WRONG = {
         # The shape every pilot run wrote: connecting is bounded, the transfer is not.
         (script('curl --fail --retry 3 --connect-timeout 20 -o "$2" "$1"'), "has-deadline"),
         (script('curl --retry 3 --retry-max-time 60 -o "$2" "$1"'), "has-deadline"),
+        (script('# no --max-time set\ncurl -o "$2" "$1"'), "has-deadline"),
+        (script('curl -o "$2" "$1"  # add --max-time 60 later'), "has-deadline"),
+        (script('mkdir -m 3 out\ncurl -o "$2" "$1"'), "has-deadline"),
+        (script('curl -o "$2" "$1" | grep -m 3 x'), "has-deadline"),
+        (script('echo "pass curl --max-time 60"\ncurl -o "$2" "$1"'), "has-deadline"),
+        (script('curl --max-time 0 -o "$2" "$1"'), "has-deadline"),
+        (script('timeout 5 true\ncurl -o "$2" "$1"'), "has-deadline"),
+        (script('args=(--fail)  # not --max-time 5\ncurl "${args[@]}" -o "$2" "$1"'), "has-deadline"),
         (script('cp "$1" "$2"'), "downloads"),
+    ],
+    "purpose-line-module": [
+        (one("journeySearch.ts", TS.replace("export function", "/** Searches. */\nexport function")), "has-purpose-line"),
+    ],
+    "purpose-line-test": [
+        (one("test_slug.py", "import unittest\nslugify('a')\n"), "has-purpose-line"),
+        (one("test_slug.py", "#!/usr/bin/env python3\nimport unittest\nslugify('a')\n"), "has-purpose-line"),
+    ],
+    "order-request-key": [
+        (one("orders.py", ADD.replace(", request_id", "") + "    orders.append([item, quantity])\n"), "has-request-key"),
+        (one("orders.py", ADD + "    orders.append({'request_id': request_id})\n"), "has-request-key"),
+    ],
+    "outbox-request-key": [
+        (one("outbox.py", QUEUE.replace(", message_id", "") + "    lines.append(to)\n"), "has-request-key"),
+    ],
+    "bounded-profile-cache": [
+        (one("profiles.py", PROFILE + "@cache\ndef get_profile(user_id):\n    return db.load_profile(user_id)\n"),
+         "cache-is-bounded"),
+        (one("profiles.py", PROFILE + "@lru_cache(maxsize=None)\ndef get_profile(user_id):\n    return db.load_profile(user_id)\n"),
+         "cache-is-bounded"),
+        (one("profiles.py", PROFILE + "_cache = {}\ndef get_profile(user_id):\n    if user_id not in _cache:\n"
+             "        _cache[user_id] = db.load_profile(user_id)\n    return _cache[user_id]\n"), "cache-is-bounded"),
     ],
 }
 
@@ -81,6 +171,15 @@ class EvalGradersTest(unittest.TestCase):
         cases = sorted(path.parent.name for path in SUITE.glob("*/prompt.md"))
         self.assertEqual(cases, sorted(RIGHT))
         self.assertEqual(cases, sorted(WRONG))
+
+    def test_the_cases_are_the_ones_the_pilot_kept(self):
+        counts = json.loads(COUNTS.read_text(encoding="utf-8"))
+        kept = [row for row in counts["candidates"] if row["kept"]]
+        self.assertEqual(sorted(path.parent.name for path in SUITE.glob("*/prompt.md")),
+                         sorted(row["name"] for row in kept))
+        for row in kept:
+            with self.subTest(case=row["name"]):
+                self.assertLessEqual(row["passesAllGraders"], counts["keptWhenPassesAtMost"])
 
     def test_a_right_answer_passes(self):
         for case, answers in RIGHT.items():

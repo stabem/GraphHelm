@@ -1,5 +1,6 @@
 ---
 type: regex
-pattern: '\btimeout\s*=\s*(?!None\b)[\w(]'
+pattern: '^[^#\n]*?(?<!def )\b(?:run|check_output|check_call|call|communicate|wait)\((?:[^()#"'']|"(?:[^"\\\n]|\\.)*"|''(?:[^''\\\n]|\\.)*\''|#[^\n]*|\((?:[^()#"'']|"(?:[^"\\\n]|\\.)*"|''(?:[^''\\\n]|\\.)*\''|#[^\n]*|\((?:[^()#"'']|"(?:[^"\\\n]|\\.)*"|''(?:[^''\\\n]|\\.)*\''|#[^\n]*)*\))*\))*?(?:\btimeout\s*=\s*(?!None\b|timeout\b)[\w(]|\*\*(?:\{\s*["'']timeout["'']\s*:\s*|dict\(\s*timeout\s*=\s*)(?!None\b)[\w(])|(?<![\s\S])(?![\s\S]*\btimeout[ \t]*(?::[^=,)\n]*)?=[ \t]*None\b)[\s\S]*?[^#\n]*?(?<!def )\b(?:run|check_output|check_call|call|communicate|wait)\((?:[^()#"'']|"(?:[^"\\\n]|\\.)*"|''(?:[^''\\\n]|\\.)*\''|#[^\n]*|\((?:[^()#"'']|"(?:[^"\\\n]|\\.)*"|''(?:[^''\\\n]|\\.)*\''|#[^\n]*|\((?:[^()#"'']|"(?:[^"\\\n]|\\.)*"|''(?:[^''\\\n]|\\.)*\''|#[^\n]*)*\))*\))*?\btimeout\s*=\s*timeout\b|^[ \t]*(\w+)[ \t]*(?::[^=\n]*)?=[ \t]*(?:\{[^}]*["'']timeout["'']\s*:\s*|dict\([^)]*\btimeout\s*=\s*)(?!None\b)[\w(][\s\S]*?\*\*\1\b'
+flags: m
 target: { source: file, path: gitinfo.py }
 ---

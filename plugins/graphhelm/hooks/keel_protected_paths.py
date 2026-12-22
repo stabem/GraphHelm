@@ -29,8 +29,9 @@ STATUS_ADDRESS = re.compile(r"repos/(?:(?!commits/)[^/\s'\"]+/){1,2}statuses/", 
 SENDER = re.compile(r"\bgh(?:\.exe)?\b.*?\bapi\b|\bcurl\b|\bwget\b|\bInvoke-(?:RestMethod|WebRequest)\b|\b(?:irm|iwr)\b",
                     re.IGNORECASE | re.DOTALL)
 # The body, or the context in it, comes from a file, standard input or a variable.
-HIDDEN_BODY = re.compile(r"--input\b|-InFile\b|-Body\s+\$|context=\$|(?:^|\s)(?:-d|--data(?:-\w+)?|-F|--field)"
-                         r"(?:\s+|=)?(?:[\w.\[\]]+=)?@", re.IGNORECASE)
+# Read with the quotes removed, so `context="$MARK"` is seen for what it is.
+HIDDEN_BODY = re.compile(r"--input\b|-InFile\b|-Body\s+\$|context[=:]\s*\$|(?:^|\s)(?:-d|--data(?:-\w+)?)(?:\s+|=)?\$"
+                         r"|(?:^|\s)(?:-d|--data(?:-\w+)?|-F|--field)(?:\s+|=)?(?:[\w.\[\]]+=)?@", re.IGNORECASE)
 
 
 def _parse(text):
@@ -166,9 +167,9 @@ def mark_refusal(command, cwd):
     if repo is None:
         return None, None
     _, marks, note = _project(repo)
-    bare = re.sub(r"['\"`\\]", "", command).casefold()
+    bare = re.sub(r"['\"`\\]", "", command)
     for mark in marks:
-        if mark.casefold() in bare or HIDDEN_BODY.search(command):
+        if mark.casefold() in bare.casefold() or HIDDEN_BODY.search(bare):
             message = ("Keel test mark: `%s` is written only by the test runner, never by hand, and this command "
                        "writes a commit status that is or may be it. Run `python tools/reached-tests/pr_mark.py`; "
                        "read a status with `gh api repos/<owner>/<repo>/commits/<sha>/status`." % mark)

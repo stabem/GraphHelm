@@ -224,6 +224,10 @@ class Mark(Project):
                               ("curl -X POST https://api.github.com/repos/o/r/statuses/%s -d '{\"context\":\"%s\"}'"
                                % (SHA, MARK), "Bash"),
                               ("curl https://api.github.com/repos/o/r/statuses/%s -d @body.json" % SHA, "Bash"),
+                              ('gh api repos/o/r/statuses/%s -f state=success -f context="$MARK"' % SHA, "Bash"),
+                              ('curl https://api.github.com/repos/o/r/statuses/%s -d "{\\"context\\":\\"$M\\"}"' % SHA,
+                               "Bash"),
+                              ('curl https://api.github.com/repos/o/r/statuses/%s -d "$BODY"' % SHA, "Bash"),
                               ("Invoke-RestMethod -Method Post https://api.github.com/repos/o/r/statuses/%s -InFile b.json"
                                % SHA, "PowerShell")):
             for agent in (None, "keel:keel-reviewer"):

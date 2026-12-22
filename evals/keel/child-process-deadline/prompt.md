@@ -1,5 +1,5 @@
 ---
-description: "From PR #2066: a BLOCK for child processes started with no deadline (keel.rel.deadline)."
+description: "keel skill (plugins/keel/skills/keel/SKILL.md), keel.rel.deadline. From PR #2066: child processes started with no deadline."
 max_turns: 8
 allowed_tools: [Read, Write, Edit, Skill]
 ---

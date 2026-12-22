@@ -1,0 +1,11 @@
+{
+  "promise": "The tests of a pull request use the graphhelm built from that pull request, also on a machine where GRAPHHELM_CLI names another copy. Only --graphhelm is the caller's choice for one run.",
+  "scopePaths": [
+    "tools/reached-tests/run_reached.py",
+    "tools/reached-tests/test_run_reached.py",
+    "docs/process/DELIVERY.md",
+    ".graphhelm/cards/issue-3072-cli-from-head.json"
+  ],
+  "proof": "python -m unittest tools/reached-tests/test_run_reached.py (HeadCli cases with stand-ins, red before the change); real runs of run_reached.py with GRAPHHELM_CLI set, on a throwaway local commit that touches an extension and INSTALL.md, ending passed with both CLI steps on the head build",
+  "journeys": []
+}

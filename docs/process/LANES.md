@@ -49,11 +49,12 @@ GitHub account. This page holds what that sharing adds to [DELIVERY.md](DELIVERY
 and it must start the CLI with `CREATE_NO_WINDOW`. Set `IgnoreNew`, and never an interval shorter
 than the time limit, or a slow run restarts back to back.
 
-- Machine sweep: `workspace sweep --all --apply` every two hours, limit two hours.
+- Machine sweep: `workspace sweep --all --apply --repo <checkout>` every two hours, limit two hours.
 - Board sync (#1628), one job per execution, so merges and closes are recorded when no lane stops
   again: `plugins/graphhelm/hooks/tasks_reconcile.py --execution <execution> --url <runtime url> --token-file <graphhelm lane token> --repo <owner/repo> --lane graphhelm --adopt-opened --runtime-timeout 60 --log <file>`.
-  Mint that token first with `graphhelm tasks credential --lane graphhelm`. Run it every 30
-  minutes, limit 15. `board_sync.stale` in the tasks reply means this job is missing.
+  Mint that token first with
+  `graphhelm tasks credential --lane graphhelm --execution <execution> --token-file <owner token>`.
+  Run it every 30 minutes, limit 15. `board_sync.stale` in the tasks reply means this job is missing.
 
 ## 3. Builds: one slot for the whole machine
 

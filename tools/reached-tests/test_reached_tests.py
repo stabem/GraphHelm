@@ -1430,6 +1430,8 @@ class RemovedObserver(unittest.TestCase):
         return json.loads(output.read_text(encoding="utf-8"))
 
     def assert_red_naming(self, report, path):
+        planned = [step["argv"][-1] for step in report.get("plan", {}).get("steps", [])]
+        self.assertTrue(any(arg.startswith(path + ": ") for arg in planned), report.get("error"))
         self.assertEqual(report["status"], "failed", report.get("error"))
         red = [entry for entry in report["completed"] if entry["returncode"] != 0]
         self.assertTrue(any(entry["argv"][-1].startswith(path + ": ") for entry in red), red)
@@ -1464,6 +1466,7 @@ class RemovedObserver(unittest.TestCase):
         self.delete_in_a_commit("keel/notes.md")
         report = self.finish()
         self.assertEqual(report["status"], "passed", report.get("error"))
+        self.assertEqual(report["plan"]["steps"], [])
         self.assertEqual(report["completed"], [])
 
     def test_every_named_observer_exists_in_this_repository(self):

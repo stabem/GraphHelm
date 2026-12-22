@@ -1384,7 +1384,7 @@ def steps(whole, single, studio, tools=(), validate=(), lint_packages=None, repo
     return out
 
 
-def removed_observer_step(path):
+def _removed_observer_step(path):
     """A step that always fails; it runs no file of the tree, so no copy of the tools can pass it."""
     message = (f"{path}: this diff removed or renamed a check the selector runs. Restore it. To retire it, "
                "first land the pull request that takes its rule out of the selector, then delete the file.")
@@ -1436,10 +1436,10 @@ def main(argv):
     # Three dots compare against the merge base, so a file the tree never had is not in this list.
     removed = run(["git", "diff", "--name-only", "--no-renames", "--diff-filter=D",
                    f"{args.base}...{args.head}"], repo).splitlines()
-    red = [removed_observer_step(path) for path in removed if path in NAMED_OBSERVERS]
-    if red:
-        other = []  # an unmapped or unsupported stop would end the run before the red step names the file
+    red = [_removed_observer_step(path) for path in removed if path in NAMED_OBSERVERS]
     package_plans, unsupported = expand_whole_packages(whole, packages)
+    if red:
+        other, unsupported = [], []  # either one would end the run before the red step names the file
     lint =lint_scope(changed, packages, embedded)
     unsupported_hook_observers = [item for item in other if isinstance(item, dict)]
     unmapped = [item for item in other if isinstance(item, str)]

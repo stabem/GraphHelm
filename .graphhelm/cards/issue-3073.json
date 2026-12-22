@@ -1,5 +1,5 @@
 {
-  "promise": "A pull request that deletes or renames a tool its own test plan runs can no longer lose that check in silence: the run ends red and names the missing file.",
+  "promise": "A pull request that deletes or renames a tool or test its own test plan runs can no longer lose that check in silence: the run ends red and names the missing file.",
   "scopePaths": [
     "tools/reached-tests/reached_tests.py",
     "tools/reached-tests/test_reached_tests.py",

@@ -103,16 +103,34 @@ JOURNEY_REVIEW_CHECK = "python tools/reached-tests/claude_plugin_check.py plugin
 STUDIO_VITEST = ["npx", "vitest", "run", "--maxWorkers=4"]
 # #1521: starts the Studio dev server the way the journey launcher does (`fixture.sh up`).
 STUDIO_START_SMOKE = "tools/studio-journey-fixture/test_studio_starts.py"
-# #3073: every file `reach` plans a step for only when the tree holds it. A diff that removes or
-# renames one would drop its own check, so it gets a step that fails instead.
+# #3073: every check a rule names. A diff that removes or renames one would drop its own check, so
+# the plan is then only a step that fails. test_reached_tests.py reads the rules and refuses a name
+# that is missing here.
 NAMED_OBSERVERS = (
     ".graphhelm/fixtures/install-first-use/test_run.py",
     ".graphhelm/fixtures/keel-proportional-rows/test_run.py",
     ".graphhelm/fixtures/keel-task-handoff/scenario.py",
     ".graphhelm/fixtures/keel-task-handoff/test_scenario.py",
     ".graphhelm/fixtures/keel-watchdog-routing/scenario.py",
+    "adapters/host-adoption/tests/release_packages.rs",
+    # The help golden and the browser modules are picked by a name filter, which passes on no match.
+    "apps/cli/src/args_help_golden.rs",
+    "apps/cli/tests/development_plugin.rs",
+    "apps/cli/tests/extension_cli.rs",
+    "apps/cli/tests/journey_backend_observer.rs",
+    "apps/cli/tests/journey_explore_browser.rs",
+    "apps/cli/tests/journey_live_browser.rs",
+    "apps/cli/tests/journey_preview_browser.rs",
+    "apps/cli/tests/journey_replay_browser.rs",
+    "apps/cli/tests/journey_scope_guard.rs",
+    "apps/cli/tests/jpd_plugin.rs",
+    "apps/cli/tests/mcp_stdio.rs",
+    "apps/cli/tests/workspace_cli.rs",
     "core/process/tests/no_console_window.rs",
+    "core/protocols/tests/canonical_golden.rs",
+    "core/schema-evolution/tests/baseline_origin.rs",
     "plugins/graphhelm/hooks/test_session_hook.py",
+    "plugins/keel/hooks/test_keel_merge_guard.py",
     "tools/docs-guard/test_docs_reachable.py",
     "tools/evals/test_skill_twins.py",
     "tools/keel-effect/test_plant_defects.py",
@@ -1441,10 +1459,13 @@ def main(argv):
     removed = run(["git", "diff", "--name-only", "--no-renames", "--diff-filter=D",
                    f"{args.base}...{args.head}"], repo).splitlines()
     red = [_removed_observer_step(path) for path in removed if path in NAMED_OBSERVERS]
-    package_plans, unsupported = expand_whole_packages(whole, packages)
+    lint = lint_scope(changed, packages, embedded)
     if red:
-        other, unsupported = [], []  # either one would end the run before the red step names the file
-    lint =lint_scope(changed, packages, embedded)
+        # Plan nothing else: a whole-package, unmapped or unsupported stop would end the run before
+        # the red step names the file.
+        whole, single, studio, tools, validate, other, lint = set(), set(), [], [], [], [], set()
+        plugin_version_refs = None
+    package_plans, unsupported = expand_whole_packages(whole, packages)
     unsupported_hook_observers = [item for item in other if isinstance(item, dict)]
     unmapped = [item for item in other if isinstance(item, str)]
     result = {"changed": changed, "packages": sorted(whole), "broadPackages": sorted(whole),

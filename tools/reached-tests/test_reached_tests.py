@@ -4,6 +4,7 @@ Most cells use a small fake workspace, no cargo and no git: policy <- execution 
 nobody depends on, a cli test bundle, and one embedded schema. The repository-bundle cell reads
 offline Cargo metadata. Each case is a real diff shape from this repository.
 """
+import ast
 import json
 import re
 import subprocess
@@ -1479,9 +1480,74 @@ class RemovedObserver(unittest.TestCase):
         self.assertEqual(report["plan"]["steps"], [])
         self.assertEqual(report["completed"], [])
 
+    def test_deleting_a_rust_test_a_rule_names_ends_the_run_red(self):
+        # Its package loses a target, so the plan would be whole-package and stop before naming it.
+        check = "core/schema-evolution/tests/baseline_origin.rs"
+        self.write("Cargo.toml", '[workspace]\nmembers = ["a", "core/schema-evolution"]\n')
+        self.write("core/schema-evolution/Cargo.toml",
+                   '[package]\nname = "graphhelm-schema-evolution"\nversion = "0.0.0"\nedition = "2021"\n')
+        self.write("core/schema-evolution/src/lib.rs", "")
+        self.delete_in_a_commit(check)
+        self.assert_red_naming(self.finish(), check)
+
     def test_every_named_observer_exists_in_this_repository(self):
         root = Path(__file__).resolve().parents[2]
-        self.assertEqual([path for path in rt.NAMED_OBSERVERS if not (root / path).is_file()], [])
+        # The merge guard rule (#3072) names a test that has not landed yet.
+        missing = [path for path in rt.NAMED_OBSERVERS if not (root / path).is_file()]
+        self.assertEqual([path for path in missing if path != "plugins/keel/hooks/test_keel_merge_guard.py"], [])
+
+    def test_every_check_a_rule_names_is_in_the_list(self):
+        """A rule names a check as `root / <path>` or `target_of(packages, <package>, <stem>)`.
+        Read both out of the selector's source, so a new rule cannot name a file the list lacks."""
+        tree = ast.parse(Path(rt.__file__).read_text(encoding="utf-8"))
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
+        shared = [node for node in tree.body if node not in functions]
+
+        def held(body):
+            """What each name may hold: assignments and `for`s over a literal; None is computed."""
+            values = {}
+            for node in (inner for outer in body for inner in ast.walk(outer)):
+                if isinstance(node, ast.Assign):
+                    pairs = [(target, [node.value]) for target in node.targets]
+                elif isinstance(node, ast.For) and isinstance(node.iter, ast.Tuple):
+                    pairs = [(node.target, node.iter.elts)]
+                else:
+                    continue
+                for target, found in pairs:
+                    if isinstance(target, ast.Name):
+                        values.setdefault(target.id, set()).update(
+                            item.value if isinstance(item, ast.Constant) else None for item in found)
+            return values
+
+        root = Path(__file__).resolve().parents[2]
+        dirs = {package["name"]: package["dir"] for package in rt.workspace(root)}
+        # Paths worked out from the diff or the tree, not named by a rule.
+        derived = {"p['dir']", "package['dir']", "cli['dir']", "path", "'/'.join(path.split('/')[:2])",
+                   "'apps/studio-next'", "hooks_dir", "observed_hook_prefix", "specific", "consumer_test"}
+        named, unreadable = set(), []
+        scoped = [(node, {**held(shared), **held([function])}) for function in functions for node in ast.walk(function)]
+        for node, values in scoped:
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and ast.unparse(node.left) == "root":
+                right, text = node.right, ast.unparse(node.right)
+                if text in derived:
+                    continue
+                found = {right.value} if isinstance(right, ast.Constant) else values.get(text, {None})
+                if None in found:
+                    unreadable.append(f"line {node.lineno}: root / {text}")
+                named |= found - {None}
+            elif isinstance(node, ast.Call) and ast.unparse(node.func) == "target_of":
+                package, stem = node.args[1], node.args[2]
+                if ast.unparse(stem) in {"f.stem", "stem"}:
+                    continue
+                if not isinstance(stem, ast.Constant):
+                    unreadable.append(f"line {node.lineno}: {ast.unparse(node)}")
+                    continue
+                # `cli_module` passes the CLI as `p["name"]`.
+                name = package.value if isinstance(package, ast.Constant) else rt.CLI
+                named.add(f"{dirs[name]}/tests/{stem.value}.rs")
+        named |= {f"{dirs[name]}/tests/{stem}.rs" for pairs in rt.RUNTIME_READERS.values() for name, stem in pairs}
+        self.assertEqual(unreadable, [], "name the check with a literal, so this test can read it")
+        self.assertEqual(sorted(named - set(rt.NAMED_OBSERVERS)), [], "add these to NAMED_OBSERVERS")
 
 
 class CliModules(unittest.TestCase):

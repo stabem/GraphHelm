@@ -68,16 +68,29 @@ def _tail(path: Path) -> str:
     return data[-MAX_CAPTURE:]
 
 
+def _absolute(value: str) -> Path:
+    candidate = Path(value).expanduser()
+    return candidate if candidate.is_absolute() else Path(os.path.join(os.getcwd(), str(candidate)))
+
+
+def _machine_env() -> dict[str, str]:
+    """The environment, without a GRAPHHELM_CLI that names no file: it is a default of the machine,
+    so a dead one is passed over instead of being handed on."""
+    env = os.environ.copy()
+    if env.get("GRAPHHELM_CLI") and not _absolute(env["GRAPHHELM_CLI"]).is_file():
+        del env["GRAPHHELM_CLI"]
+    return env
+
+
 def _resolve_graphhelm(args: argparse.Namespace) -> Path:
     """Select and resolve the GraphHelm executable once for this run."""
     explicit = getattr(args, "graphhelm", None)
-    configured = explicit or os.environ.get("GRAPHHELM_CLI")
+    configured = explicit or _machine_env().get("GRAPHHELM_CLI")
     if configured:
-        candidate = Path(configured).expanduser()
+        candidate = _absolute(configured)
         if not candidate.is_file():
-            source = "--graphhelm" if explicit else "GRAPHHELM_CLI"
-            raise RuntimeError(f"{source} does not name an existing executable: {configured}")
-        return candidate if candidate.is_absolute() else Path(os.path.join(os.getcwd(), str(candidate)))
+            raise RuntimeError(f"--graphhelm does not name an existing executable: {configured}")
+        return candidate
     found = shutil.which("graphhelm")
     if not found:
         raise RuntimeError("graphhelm executable was not found on PATH")
@@ -91,7 +104,7 @@ def _selector(repo: Path, base: str, head: str, log: Path, graphhelm: Path | Non
     selector = BESIDE / "reached_tests.py"
     if not selector.is_file():
         raise RuntimeError(f"selector missing beside the runner: {selector}")
-    env = os.environ.copy()
+    env = _machine_env()
     if graphhelm is not None:
         env["GRAPHHELM_CLI"] = str(graphhelm)
         env["PATH"] = str(graphhelm.parent) + os.pathsep + env.get("PATH", "")
@@ -1175,10 +1188,10 @@ def _preflight(repo: Path, output: Path, steps: list[dict[str, Any]],
             problems.append(f"disk: {label} ({place}) has {free:.1f} GB free, needs {floor:.1f} GB")
     if target and not Path(target).is_absolute():
         problems.append(f"env: CARGO_TARGET_DIR={target} is relative; each step's cwd would get its own target")
-    for name in ("GRAPHHELM_CLI", "GRAPHHELM_JOURNEY_TOOLCHAIN_PROJECT"):
+    for name, found in (("GRAPHHELM_CLI", warnings), ("GRAPHHELM_JOURNEY_TOOLCHAIN_PROJECT", problems)):
         value = os.environ.get(name)
         if value and not Path(value).exists():
-            problems.append(f"env: {name}={value} does not exist")
+            found.append(f"env: {name}={value} does not exist")
     for key in ("user.name", "user.email"):
         if subprocess.run(["git", "config", key], cwd=repo, capture_output=True, text=True,
                           stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=30).returncode != 0:
@@ -1213,6 +1226,8 @@ def _summary(report: dict[str, Any], output: Path) -> str:
         steps = report.get("plan", {}).get("steps", [])
         argv = ' '.join(steps[index]["argv"]) if index < len(steps) else "?"
         lines.append(f"  PENDING step {index}: {argv}")
+    for value in sorted({e["cli"]["passedOver"] for e in completed if "passedOver" in e.get("cli", {})}):
+        lines.append(f"  GRAPHHELM_CLI passed over, not a build of the head: {value}")
     if report.get("error"):
         lines.append(f"  error: {report['error']}")
     lines.append(f"  report: {output}")
@@ -1267,7 +1282,7 @@ def run(args: argparse.Namespace) -> int:
         report["untracked"] = [line for line in status.splitlines() if line.startswith("??")]
         if status:
             raise RuntimeError("worktree is not clean; tracked or untracked source could affect the proof")
-        configured_graphhelm = getattr(args, "graphhelm", None) or os.environ.get("GRAPHHELM_CLI")
+        configured_graphhelm = getattr(args, "graphhelm", None) or _machine_env().get("GRAPHHELM_CLI")
         selected_graphhelm = _resolve_graphhelm(args) if configured_graphhelm else None
         if args.plan:
             plan = _selector(repo, args.base, args.head, logs / "selector.log", selected_graphhelm)
@@ -1315,11 +1330,12 @@ def run(args: argparse.Namespace) -> int:
                                  for index in skip_browser]
             for index in skip_browser:
                 report["pending"].remove(index)
-            child_env = os.environ.copy()
+            child_env = _machine_env()
             child_env.update({"CARGO_BUILD_JOBS": jobs, "RUST_TEST_THREADS": "2"})
-            if configured_graphhelm and selected_graphhelm is not None:
+            if getattr(args, "graphhelm", None):
                 # #2276: the CLI the author named reaches every step, as it reaches the selector.
-                # Only a named CLI: a PATH lookup is never exported, so fail-closed observers stay so.
+                # Only --graphhelm: a PATH lookup is never exported, so fail-closed observers stay so,
+                # and GRAPHHELM_CLI is already in the environment the steps inherit.
                 child_env["GRAPHHELM_CLI"] = str(selected_graphhelm)
                 child_env["PATH"] = str(selected_graphhelm.parent) + os.pathsep + child_env.get("PATH", "")
                 report["stepGraphhelm"] = str(selected_graphhelm)
@@ -1380,14 +1396,22 @@ def run(args: argparse.Namespace) -> int:
                 cli: dict[str, Any] | None = None
                 if _needs_head_cli(entry["argv"]):
                     if head_cli is None:
-                        # A named CLI is the caller's choice; with none at all the step says so itself.
-                        at_hand = selected_graphhelm or shutil.which("graphhelm")
-                        if configured_graphhelm:
+                        # Only --graphhelm is the caller's choice; with no CLI at all the step says so
+                        # itself. GRAPHHELM_CLI is used only when it is shown to be a build of the head.
+                        variable = None if getattr(args, "graphhelm", None) else os.environ.get("GRAPHHELM_CLI")
+                        at_hand = (_absolute(variable) if variable
+                                   else selected_graphhelm or shutil.which("graphhelm"))
+                        if getattr(args, "graphhelm", None):
                             head_cli = {"path": str(selected_graphhelm), "source": "named"}
                         elif at_hand:
                             source = _cli_at_hand(repo, Path(at_hand), child_env, remaining_budget)
+                            if variable and source == "path":
+                                source = "GRAPHHELM_CLI"
                             head_cli = {"path": str(at_hand), "source": source}
-                            if source == "stale":
+                            if source == "stale" or (variable and source != "GRAPHHELM_CLI"):
+                                if variable:
+                                    _progress(f"[reached-tests] GRAPHHELM_CLI passed over, not shown to be a build "
+                                              f"of the head: {variable}", report)
                                 selected_graphhelm = selected_graphhelm or _resolve_graphhelm(args)
                                 log = logs / "head-cli-build.log"
                                 _progress("[reached-tests] building graphhelm-cli from the head", report)
@@ -1403,6 +1427,8 @@ def run(args: argparse.Namespace) -> int:
                                 elif queue is not None and held is not None:
                                     queue += q
                                     held += h
+                                if variable:
+                                    head_cli["passedOver"] = str(at_hand)
                                 if "status" in head_cli:
                                     report["error"] = head_cli["error"]
                                     if head_cli["status"] == "failed":
@@ -1486,9 +1512,10 @@ def run(args: argparse.Namespace) -> int:
                     payload = None
                 env = dict(child_env)
                 env.pop("GRAPHHELM_SLOT_BATCH", None)
+                if cli and cli["source"] in ("head-build", "GRAPHHELM_CLI"):
+                    env["GRAPHHELM_CLI"] = cli["path"]  # absolute: the step may run from another folder
                 if cli and cli["source"] == "head-build":
                     # Only this step: a PATH lookup is never exported to the others.
-                    env["GRAPHHELM_CLI"] = cli["path"]
                     env["PATH"] = str(Path(cli["path"]).parent) + os.pathsep + env.get("PATH", "")
                 if payload is not None:
                     env["GRAPHHELM_SLOT_BATCH"] = json.dumps(payload, separators=(",", ":"))

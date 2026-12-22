@@ -2006,8 +2006,10 @@ class ResumeAndPreflightContracts(unittest.TestCase):
 
     def test_preflight_flags_missing_cli_path_and_relative_target(self):
         with patch.dict(os.environ, {"GRAPHHELM_CLI": str(self.repo / "missing.exe"), "CARGO_TARGET_DIR": "rel"}):
-            problems, _ = rr._preflight(self.repo, self.output, [{"argv": ["cargo", "test", "-p", "x"]}], 0.0)
-        self.assertTrue(any("GRAPHHELM_CLI" in p for p in problems))
+            problems, warnings = rr._preflight(self.repo, self.output, [{"argv": ["cargo", "test", "-p", "x"]}], 0.0)
+        # The variable is a default of the machine: the run passes it over, so it does not block.
+        self.assertTrue(any("GRAPHHELM_CLI" in w for w in warnings))
+        self.assertFalse(any("GRAPHHELM_CLI" in p for p in problems))
         self.assertTrue(any("relative" in p for p in problems))
 
     def test_the_build_floor_is_checked_on_the_slot_root_not_the_checkout(self):
@@ -2515,6 +2517,7 @@ class HeadCli(unittest.TestCase):
     CHECK = ("import os\n"
              "def provenance_gap():\n"
              "    path = os.environ['GRAPHHELM_CLI']\n"
+             "    if not os.path.isfile(path): raise FileNotFoundError(path)\n"
              "    return None if 'good' in os.path.basename(path) else path + ' built from an older commit'\n")
 
     def setUp(self):
@@ -2526,14 +2529,15 @@ class HeadCli(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def drive(self, steps, installed="installed-graphhelm", named=None, build="ok", batch=True, keep_going=False):
+    def drive(self, steps, installed="installed-graphhelm", named=None, build="ok", batch=True, keep_going=False,
+              variable=None, absent=False):
         """Run the runner with a stand-in for cargo, the slot and the steps; the check runs for real."""
         temp = Path(self.enterContext(tempfile.TemporaryDirectory()))
         repo = temp / "repo"
         check = repo / rr.INSTALL_CHECK
         check.parent.mkdir(parents=True)
         check.write_text(self.CHECK, encoding="utf-8")
-        for name in (installed, named):
+        for name in (installed, named, None if absent else variable):
             if name:
                 (temp / name).write_text("fixture", encoding="utf-8")
         target = temp / "target"
@@ -2544,7 +2548,7 @@ class HeadCli(unittest.TestCase):
             if "-c" in command and command[-1] == str(check):
                 return real_run(command, **kwargs)
             env = dict(kwargs.get("env") or {})
-            if env.get("GRAPHHELM_CLI"):  # what the step was handed, read while it still exists
+            if Path(env.get("GRAPHHELM_CLI") or temp).is_file():  # what the step was handed, read while it still exists
                 env["SEEN"] = Path(env["GRAPHHELM_CLI"]).read_text(encoding="utf-8")
             calls.append((command, env))
             code = 0
@@ -2569,6 +2573,8 @@ class HeadCli(unittest.TestCase):
                                  "plan": False, "batch_slot": batch, "keep_going": keep_going,
                                  "graphhelm": str(temp / named) if named else None})()
         clean = {key: value for key, value in os.environ.items() if key != "GRAPHHELM_CLI"}
+        if variable:
+            clean["GRAPHHELM_CLI"] = str(temp / variable)
         with patch.dict(os.environ, clean, clear=True), patch.object(rr, "_selector", return_value=plan), \
                 patch.object(rr.shutil, "which", return_value=str(temp / installed)), \
                 patch.object(rr.subprocess, "run", side_effect=fake_run):
@@ -2610,6 +2616,42 @@ class HeadCli(unittest.TestCase):
         self.assertEqual(ran[1][0][0], named)
         self.assertEqual({(entry["cli"]["source"], entry["cli"]["path"]) for entry in report["completed"]},
                          {("named", named)})
+
+    def test_the_variable_is_used_only_when_it_is_a_build_of_the_head(self):
+        steps = [self.OBSERVE, self.VALIDATE, self.OTHER]
+        for absent in (False, True):
+            with self.subTest("passed over", absent=absent):
+                report, builds, ran, temp = self.drive(steps, variable="machine-graphhelm", absent=absent)
+                self.assertEqual((report["status"], len(builds)), ("passed", 1), report.get("error"))
+                machine = str(temp / "machine-graphhelm")
+                self.assertEqual(builds[0][0], str(temp / "installed-graphhelm") if absent else machine)
+                head = report["completed"][0]["cli"]["path"]
+                self.assertEqual((ran[0][1]["GRAPHHELM_CLI"], ran[0][1]["SEEN"], ran[1][0][0]),
+                                 (head, "head build", head))
+                self.assertEqual({(entry["cli"]["source"], entry["cli"]["passedOver"])
+                                  for entry in report["completed"][:2]}, {("head-build", machine)})
+                self.assertIn("GRAPHHELM_CLI", rr._summary(report, temp / "report.json"))
+                self.assertEqual(ran[2][1].get("GRAPHHELM_CLI"), None if absent else machine)
+                self.assertNotIn("stepGraphhelm", report)
+        with self.subTest("built from the head"):
+            report, builds, ran, temp = self.drive(steps, variable="good-machine-graphhelm")
+            self.assertEqual((report["status"], builds), ("passed", []), report.get("error"))
+            machine = str(temp / "good-machine-graphhelm")
+            self.assertEqual((ran[0][1]["GRAPHHELM_CLI"], ran[1][0][0]), (machine, machine))
+            self.assertEqual(report["completed"][0]["cli"], {"path": machine, "source": "GRAPHHELM_CLI"})
+        with self.subTest("--graphhelm wins"):
+            report, builds, _, temp = self.drive(steps, variable="machine-graphhelm", named="named-graphhelm")
+            self.assertEqual((report["status"], builds), ("passed", []), report.get("error"))
+            self.assertEqual(report["completed"][0]["cli"],
+                             {"path": str(temp / "named-graphhelm"), "source": "named"})
+
+    def test_a_variable_naming_no_file_is_not_handed_to_the_selector(self):
+        with tempfile.TemporaryDirectory() as temp, \
+                patch.dict(os.environ, {"GRAPHHELM_CLI": str(Path(temp) / "missing")}), \
+                patch.object(rr.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 0, "{}", "")) as ran:
+            rr._selector(Path(temp), "base", "head", Path(temp) / "log")
+        self.assertNotIn("GRAPHHELM_CLI", ran.call_args.kwargs["env"])
 
     def test_a_head_cli_that_does_not_compile_is_red_and_names_the_build(self):
         for keep_going in (False, True):

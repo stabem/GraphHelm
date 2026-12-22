@@ -72,7 +72,7 @@ def post(args, sha, state, description):
 
 
 def is_override(marks):
-    return bool(marks) and marks[0]["state"] == "success" and marks[0]["description"].startswith(OVERRIDE)
+    return bool(marks) and marks[0]["state"] == "success" and (marks[0]["description"] or "").startswith(OVERRIDE)
 
 
 def post_unless_overridden(args, sha, state, description):
@@ -167,8 +167,6 @@ def select(args, pulls, state):
         marks = marks_of(args.github, sha)
         if is_override(marks):
             record.pop("owed", None)  # a verdict from before the override must not paint over it
-            if not args.pr:
-                continue
         owed = record.get("owed")
         if owed and not args.dry_run:
             post(args, sha, *owed)

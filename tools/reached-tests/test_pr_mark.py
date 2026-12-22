@@ -77,11 +77,6 @@ def run(*command, cwd=None, env=None, timeout=120):
                           encoding="utf-8", stdin=subprocess.DEVNULL, timeout=timeout, creationflags=NO_WINDOW)
 
 
-def writable(function, path, _):
-    os.chmod(path, 0o700)
-    function(path)
-
-
 class World:
     """One origin with pull request refs, its primary clone, and a copy of the poller with fakes beside it."""
 
@@ -314,6 +309,11 @@ class PullRequestMarks(unittest.TestCase):
         self.ok(world.mark())
         self.assertEqual(world.runs(), [sha, sha])
         self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
+        world.load()  # GitHub answers null for a status posted without a description
+        world.data["statuses"][sha].insert(0, dict(interrupted, state="success", description=None))
+        world.save()
+        self.ok(world.mark())
+        self.assertEqual(world.runs(), [sha, sha])
 
     def test_a_broken_state_file_is_set_aside_and_only_tested_heads_turn_green(self):
         world = self.world
@@ -341,7 +341,7 @@ class PullRequestMarks(unittest.TestCase):
         first = world.pull(1, "green")
         self.ok(world.mark())
         self.assertIn("other session", world.git(world.repo, "worktree", "list", "--porcelain"))
-        shutil.rmtree(world.root / "slots" / "pr-mark" / "tree", onerror=writable)  # its own tree, still recorded
+        shutil.rmtree(world.root / "slots" / "pr-mark" / "tree")  # its own tree, still recorded
         second = world.pull(2, "green")
         self.ok(world.mark())
         self.assertEqual([world.marks(sha)[-1][0] for sha in (first, second)], ["success", "success"])

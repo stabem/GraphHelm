@@ -1,0 +1,23 @@
+{
+  "promise": "the repository holds three candidate skill evals, each built from a blocked review and graded only by programs (regex over files the run writes), and each grader passes a right answer and fails a wrong one; they are not yet in the published set, because no run without the skill has been measured",
+  "scopePaths": [
+    "evals/candidates/README.md",
+    "evals/candidates/test_graders.py",
+    "evals/candidates/hook-state-write/prompt.md",
+    "evals/candidates/hook-state-write/graders/no-silent-handler.md",
+    "evals/candidates/hook-state-write/graders/write-is-handled.md",
+    "evals/candidates/child-process-deadline/prompt.md",
+    "evals/candidates/child-process-deadline/graders/has-deadline.md",
+    "evals/candidates/child-process-deadline/graders/asks-git.md",
+    "evals/candidates/stale-reference/prompt.md",
+    "evals/candidates/stale-reference/case.yaml",
+    "evals/candidates/stale-reference/fixture.sh",
+    "evals/candidates/stale-reference/graders/readme-clean.md",
+    "evals/candidates/stale-reference/graders/docs-clean.md",
+    "evals/candidates/stale-reference/graders/registry-clean.md",
+    "evals/candidates/stale-reference/graders/retirement-line.md",
+    ".graphhelm/cards/issue-3077.json"
+  ],
+  "proof": "python -m pytest evals/candidates/test_graders.py; claude plugin eval over the candidates against a local stub API (no model call), with right and wrong answers",
+  "journeys": []
+}

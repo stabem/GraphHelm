@@ -1504,9 +1504,10 @@ class RemovedObserver(unittest.TestCase):
         shared = [node for node in tree.body if node not in functions]
 
         def held(body):
-            """What each name may hold: assignments and `for`s over a literal; None is computed."""
-            values = {}
-            for node in (inner for outer in body for inner in ast.walk(outer)):
+            """What each name may hold: assignments and `for`s over a literal; None is any other binding."""
+            values, read = {}, set()
+            inside = [inner for outer in body for inner in ast.walk(outer)]
+            for node in inside:
                 if isinstance(node, ast.Assign):
                     pairs = [(target, [node.value]) for target in node.targets]
                 elif isinstance(node, ast.For) and isinstance(node.iter, ast.Tuple):
@@ -1515,8 +1516,12 @@ class RemovedObserver(unittest.TestCase):
                     continue
                 for target, found in pairs:
                     if isinstance(target, ast.Name):
+                        read.add(target)
                         values.setdefault(target.id, set()).update(
                             item.value if isinstance(item, ast.Constant) else None for item in found)
+            for node in inside:
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node not in read:
+                    values.setdefault(node.id, set()).add(None)
             return values
 
         root = Path(__file__).resolve().parents[2]

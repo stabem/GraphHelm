@@ -6,10 +6,16 @@ reviewer, and an Edit, Write, MultiEdit or NotebookEdit of an approved journey u
 whose name holds "merge" is refused like the shell merge. A shell command that writes a journey is not seen: the
 lock reads command text, and the reviewer still checks the journey diff.
 
+Protected paths (#3073), for every caller: in a project whose guard file lists `protectedPaths`, an edit
+of a listed file needs the task's card to name it, and the required status is not written by hand.
+`keel_protected_paths.py` beside this file holds the rule; a failure of it lets the call through. Not
+seen: an edit made through the shell, a status written from a script file or from another folder, and a
+host that runs no hook from this file.
+
 The agent files say "no heredoc", "no sleep", "never git stash" and agents broke each of them. This
 is the machine side of those sentences. It reads the host's PreToolUse JSON on stdin; the caller is
 `agent_type` (absent in a main session, `<plugin>:<agent>` in a plugin subagent; observed on Claude
-Code 2.1.323). A caller that is not one of the names below is never touched.
+Code 2.1.323). The agent rules touch only the names below; the protected paths, anyone.
 
 The tool that starts an agent is `Agent`; its input carries `prompt` and
 `subagent_type` (host hooks documentation, PreToolUse tool input). Starting a Keel agent
@@ -19,8 +25,9 @@ with a Keel role name, and refused when a `Session:` line outside a code span st
 placeholder in the name position (the template quoted inside a code span is not refused). Any other agent type is never refused.
 
 A refusal is exit 0 with a `permissionDecision: deny` reply, never exit 2. Any failure of the hook
-itself lets the command through and says so in a `systemMessage`. It spawns nothing and imports no
-`subprocess`, so it opens no console window. Codex runs no hook from this file; that is unobserved.
+itself lets the command through and says so in a `systemMessage`. Only the protected paths start a process,
+hidden: `git`, a local read for an edit inside a checkout or for a status write, plus the card lookup on a
+refusal path. Codex runs no hook from this file; that is unobserved.
 
 The plugin ships this file and the graphhelm plugin ships a byte-identical copy (a plugin cannot read
 a sibling plugin's files); the test beside it keeps the two equal.
@@ -43,6 +50,12 @@ MERGERS = frozenset({"keel:keel-reviewer", "graphhelm:keel-reviewer"})
 # Approved journeys are what proves a change; the agent being proven may not rewrite them.
 PROOF_DIRS = (".graphhelm/journeys/",)
 ROLE_NAMES = ("keel-author", "keel-reviewer", "keel-scout", "keel-journey-qa")
+# Commands that only carry text: a status write quoted to one of these is not a write.
+INERT = frozenset({"git", "gh", "grep", "rg", "echo", "printf", "write-output", "write-host", "select-string",
+                   "cd", "set-location", "head", "tail", "cat", "wc", "ls", "findstr", "true",
+                   "sort", "uniq", "cut", "select-object"})
+# Other subcommands (`rebase -x`, `submodule foreach`, an alias) can run the text they are given.
+INERT_GIT = frozenset({"commit", "log", "grep", "show", "diff", "tag"})
 
 MESSAGES = {
     "heredoc": ("Keel rule: no heredoc in a shell command. Write the text to a file with the Write tool "
@@ -290,6 +303,41 @@ def _agent_refusal(tool_input):
     return None if good else ("session", MESSAGES["session"])
 
 
+def _only_quotes_it(command, tool):
+    if "$(" in command or (tool != "PowerShell" and "`" in command):
+        return False
+    for segment in SEPARATORS.split(code_text(command, tool)):
+        words = _first_words(segment)
+        if not words:
+            continue
+        name = _base(words[0]).removesuffix(".exe")
+        if name not in INERT or (name == "git" and _git_subcommand(words[1:])[0] not in INERT_GIT):
+            return False
+        if name == "gh" and words[1:2] not in (["pr"], ["issue"]):
+            return False
+    return True
+
+
+def _protected(event):
+    """(refusal, note) from the protected paths. Contained: its failure never stops the other rules."""
+    tool, tool_input, cwd = event.get("tool_name"), event.get("tool_input"), event.get("cwd")
+    if tool not in EDIT_TOOLS + SHELL_TOOLS:
+        return None, None
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        if sys.path[:1] != [here]:  # the host starts this file with runpy, which does not add its folder
+            sys.path.insert(0, here)
+        import keel_protected_paths
+        if tool in EDIT_TOOLS:
+            return keel_protected_paths.edit_refusal(tool_input, cwd)
+        command = tool_input.get("command") if isinstance(tool_input, dict) else None
+        if not isinstance(command, str) or _only_quotes_it(command, tool):
+            return None, None
+        return keel_protected_paths.mark_refusal(command, cwd)
+    except Exception as error:  # fail open, and say so
+        return None, "keel protected paths skipped: " + type(error).__name__
+
+
 def decide(raw):
     """The JSON line to print for this stdin (bytes), or None to say nothing. Never raises."""
     try:
@@ -310,9 +358,12 @@ def decide(raw):
               and event.get("agent_type") not in MERGERS):
             found = "merge", MESSAGES["merge"]
         else:
-            return None
+            found = None
+        note = None
         if found is None:
-            return None
+            found, note = _protected(event)
+        if found is None:
+            return json.dumps({"systemMessage": note}) if note else None
         return json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "deny",

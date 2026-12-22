@@ -31,6 +31,14 @@ LEADING_PATH = re.compile(r"^([^=]*=)?(?:[A-Za-z]:[\\/]|[\\/]).*[\\/]")
 # A drive root, or a `/` root that opens a quoted string; folder names may hold spaces and apostrophes.
 EMBEDDED_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|(?<=['\"(=])/)(?:[^\\/\"]*[\\/])*")
 FAILURES = (RuntimeError, OSError, ValueError, subprocess.SubprocessError)
+# Every field a pass reads from a head's record, and what it must hold; any other field is ignored.
+RECORD_FIELDS = {
+    "attempts": lambda value: type(value) is int and value >= 0,  # `type`: JSON true is not a count
+    "steps": lambda value: type(value) is int and value >= 0,
+    "red": lambda value: type(value) is bool,
+    "owed": lambda value: (isinstance(value, list) and len(value) == 2  # [state, description] to post
+                           and value[0] in ("success", "failure", "error") and isinstance(value[1], str)),
+}
 
 
 def clean_env(environment):
@@ -198,6 +206,11 @@ def open_pulls(args):
     return pulls
 
 
+def usable(record):
+    return isinstance(record, dict) and all(fits(record[name]) for name, fits in RECORD_FIELDS.items()
+                                            if name in record)
+
+
 def load_state(state_file, dry_run):
     """What earlier passes recorded; a broken file is kept aside for a person, never guessed from."""
     try:
@@ -206,7 +219,7 @@ def load_state(state_file, dry_run):
         return {}
     except ValueError:
         state = None  # not JSON: judged below with the wrong shapes
-    if isinstance(state, dict) and all(isinstance(record, dict) for record in state.values()):
+    if isinstance(state, dict) and all(map(usable, state.values())):
         return state
     aside = state_file.with_name(f"state-broken-{time.time_ns()}.json")
     if not dry_run:

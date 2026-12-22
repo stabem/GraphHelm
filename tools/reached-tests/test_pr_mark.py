@@ -333,6 +333,37 @@ class PullRequestMarks(unittest.TestCase):
         self.assertEqual(sorted(path.read_text(encoding="utf-8") for path in work.glob("state-broken-*")),
                          sorted(broken))
 
+    def test_a_record_with_a_wrong_field_sets_the_state_file_aside_and_every_head_runs(self):
+        records = [{"attempts": "x"}, {"owed": "x"}, {"owed": ["success"]}, {"steps": "many"}, {"red": "no"},
+                   {"owed": ["success", 3]}, {"owed": ["done", "x"]}]
+        for record in records:
+            with self.subTest(record=record):
+                self.setUp()
+                world = self.world
+                heads = [world.pull(1, "green"), world.pull(2, "green")]  # two plans, so the sort compares them
+                work = world.root / "slots" / "pr-mark"
+                work.mkdir(parents=True)
+                text = json.dumps({heads[0]: record})
+                (work / "state.json").write_text(text, encoding="utf-8")
+                done = self.ok(world.mark())
+                self.assertIn("state.json is broken", done.stdout)
+                self.assertEqual([world.marks(sha)[-1] for sha in heads], [("success", "passed: 1 steps")] * 2)
+                self.ok(world.mark())
+                self.assertEqual(sorted(world.runs()), sorted(heads))
+                self.assertEqual([path.read_text(encoding="utf-8") for path in work.glob("state-broken-*")], [text])
+
+    def test_an_unknown_field_in_a_record_is_ignored_and_the_record_still_counts(self):
+        world = self.world
+        sha = world.pull(1, "green")
+        work = world.root / "slots" / "pr-mark"
+        work.mkdir(parents=True)
+        record = {"attempts": 1, "steps": 7, "red": True, "added later": {"any": "shape"}}
+        (work / "state.json").write_text(json.dumps({sha: record}), encoding="utf-8")
+        done = self.ok(world.mark())
+        self.assertNotIn("state.json is broken", done.stdout)
+        self.assertEqual(world.marks(sha)[0], ("pending", "queued: 7 steps"))
+        self.assertEqual(world.marks(sha)[-1], ("success", "earlier attempt was red; passed: 1 steps"))
+
     def test_a_pass_touches_no_worktree_but_its_own(self):
         world = self.world
         other = world.root / "other session"

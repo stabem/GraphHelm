@@ -1,14 +1,14 @@
 {
-  "promise": "the graders of the Keel eval cases accept a right answer and refuse a wrong one in the four edge forms of issue 3078, and the cases README names what they still cannot judge",
+  "promise": "an eval run under evals/keel gets its verdict fast whatever the answer looks like, and the answers its graders still misjudge are written in the cases README",
   "scopePaths": [
     ".graphhelm/cards/issue-3078.json",
     "evals/keel/README.md",
-    "evals/keel/bounded-profile-cache/graders/cache-is-bounded.md",
     "evals/keel/child-process-deadline/graders/has-deadline.md",
+    "evals/keel/download-deadline/graders/has-deadline.md",
     "evals/keel/order-request-key/graders/has-request-key.md",
     "evals/keel/outbox-request-key/graders/has-request-key.md",
-    "tools/evals/test_eval_graders.py",
-    "tools/evals/test_grader_qualification.py"
+    "evals/keel/purpose-line-test/graders/has-purpose-line.md",
+    "tools/evals/test_eval_graders.py"
   ],
-  "proof": "python -m unittest tools/evals/test_eval_graders.py: 12 new answers fail on the graders of origin/main and pass on the change; the saved pilot files of the seven kept cases still pass 0 of 5"
+  "proof": "python -m unittest tools/evals/test_eval_graders.py: long answers get their verdicts in a child process; on the graders of origin/main that child never ends and is killed"
 }

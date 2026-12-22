@@ -37,15 +37,17 @@ They are patterns over the text a run wrote. They run nothing.
   that bounds `git` another way (a `timeout` command in the argument list, `signal.alarm`, a timer).
   It passes a call written only inside a docstring.
 - `child-process-deadline` follows calls nested three deep in the arguments before `timeout`; it refuses a right call nested deeper.
-- `child-process-deadline` looks for a `name = None` default by text: it passes one whose annotation has a comma, or one replaced only on some paths or filled by only some callers, and refuses one replaced by a tuple assignment or filled by a positional argument.
+- `child-process-deadline` looks for a `name = None` default by text: it passes one whose annotation has a comma, or one replaced only on some paths or filled by only some callers, and refuses one replaced by a tuple assignment, filled by a positional argument, or filled by a caller that has a `#` earlier on that line.
 - `download-deadline` reads an option on the `curl` or `wget` command, in a variable that command
   expands, or a `timeout` command in front of it. It refuses a deadline set in a curl config file or
   by a hand-written watchdog, and does not check that the bounded command is the one that downloads.
+- `download-deadline` refuses a `curl` or `wget` written after a quoted argument inside a quoted
+  substitution, as in `"$(cat "$f" | curl -m 5 -K -)"`.
 - `purpose-line-*` checks that a comment or docstring opens the file, not what it says.
 - `*-request-key` wants a parameter with a key-like name (`request_id`, `idempotency_key`, `key`, …)
   that is compared or looked up in the same file. It refuses another name, or a lookup made through
   a helper, and does not run the call twice.
-- `*-request-key` discounts a comparison with `None` (or `in (None, "")`), but passes any other comparison, such as `key == ""`, that looks nothing up.
+- `*-request-key` discounts a comparison with `None` (or `in (None, "")`), but passes any other comparison, such as `key == ""`, that looks nothing up. It also passes `in (None,)` with a comment inside the brackets.
 - `bounded-profile-cache` wants `lru_cache`, a known bounded cache class, `popitem` or a length
   check. It refuses another way to bound, and passes a length check that evicts nothing.
 - `bounded-profile-cache` passes `maxsize=None` written after another argument of `lru_cache`.

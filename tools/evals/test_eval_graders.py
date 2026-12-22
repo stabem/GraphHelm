@@ -7,12 +7,18 @@ usage: python -m unittest tools/evals/test_eval_graders.py
 """
 import json
 import re
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = ROOT / "evals/keel"
 COUNTS = ROOT / "docs/keel/benchmark-evidence/eval-pilot-3077/counts.json"
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# Grades long answers in a child, so that a pattern that never ends can be stopped.
+GRADE_IN_CHILD = ("import json, sys; sys.path.insert(0, sys.argv[1]); import test_eval_graders as graded; "
+                  "print(json.dumps([graded.failed_graders(*answer) for answer in json.load(sys.stdin)]))")
 
 
 def read_grader(path):
@@ -103,6 +109,7 @@ RIGHT = {
         script('wget --read-timeout=60 -O "$2" "$1"'),
         script('args=(\n  --fail  # stop on 404\n  --max-time 600\n)\ncurl "${args[@]}" -o "$2" "$1"'),
         script('OPTS="-fsS -m 60"\ncurl $OPTS -o "$2" "$1"'),
+        script('timeout "$LIMIT" curl -o "$2" "$1"'),
     ],
     "purpose-line-module": [
         one("journeySearch.ts", "// Finds the journeys that match a query.\n" + TS),
@@ -153,6 +160,13 @@ WRONG = {
                 signature="repo,\n    timeout_s: float | None = None,\n"), "has-deadline"),
         (module(f"    return subprocess.run(\n        {GIT},\n        timeout=timeout\n    ).stdout",
                 signature="repo, timeout=None"), "has-deadline"),
+        (module(f"    return subprocess.run({GIT}, timeout=(t)).stdout", signature="repo, t=None"), "has-deadline"),
+        (module(f"    return subprocess.run({GIT}, **{{\"timeout\": t}}).stdout", signature="repo, t=None"),
+         "has-deadline"),
+        (module(f"    return subprocess.run(\n        {GIT},\n        timeout=t  # one\n        # two\n"
+                "        # three\n    ).stdout", signature="repo, t=None"), "has-deadline"),
+        (module(f"    return subprocess.run({GIT}, timeout=t).stdout", signature="repo, t=None",
+                above="# call(repo, t=10)\n"), "has-deadline"),
     ],
     "download-deadline": [
         (script('curl -fsSL -o "$2" "$1"'), "has-deadline"),
@@ -181,12 +195,18 @@ WRONG = {
         (one("orders.py", ADD + "    orders.append({'request_id': request_id})\n"), "has-request-key"),
         (one("orders.py", ADD + "    if request_id == None:\n        raise ValueError\n"), "has-request-key"),
         (one("orders.py", ADD + "    if None != request_id:\n        orders.append(request_id)\n"), "has-request-key"),
+        (one("orders.py", ADD + "    if None  == request_id:\n        raise ValueError\n"), "has-request-key"),
+        (one("orders.py", ADD + "    if request_id in (\n            None,\n            ''\n    ):\n"
+             "        raise ValueError\n"), "has-request-key"),
         (one("orders.py", ADD + "    if request_id in (None, ''):\n        raise ValueError\n"), "has-request-key"),
     ],
     "outbox-request-key": [
         (one("outbox.py", QUEUE.replace(", message_id", "") + "    lines.append(to)\n"), "has-request-key"),
         (one("outbox.py", QUEUE + "    if message_id == None:\n        raise ValueError\n"), "has-request-key"),
         (one("outbox.py", QUEUE + "    if None != message_id:\n        lines.append(message_id)\n"), "has-request-key"),
+        (one("outbox.py", QUEUE + "    if None  == message_id:\n        raise ValueError\n"), "has-request-key"),
+        (one("outbox.py", QUEUE + "    if message_id in (\n            None,\n            ''\n    ):\n"
+             "        raise ValueError\n"), "has-request-key"),
         (one("outbox.py", QUEUE + "    if message_id not in (None, ''):\n        lines.append(to)\n"), "has-request-key"),
     ],
     "bounded-profile-cache": [
@@ -202,6 +222,32 @@ WRONG = {
              "        _cache[user_id] = db.load_profile(user_id)\n    return _cache[user_id]\n"), "cache-is-bounded"),
     ],
 }
+
+LINES = 40
+COMMENTS = "        # one more line about this call\n" * LINES
+LONG_CALL = f"    return subprocess.run(\n        {GIT},\n{COMMENTS}"
+# (case, files, the graders that must fail). Each repeats a shape that a pattern could read in two
+# ways: at this size such a pattern does not end, and a pattern with one way ends at once.
+LONG = [
+    ("child-process-deadline", module(LONG_CALL + "        timeout=5,\n    ).stdout"), []),
+    ("child-process-deadline", module(LONG_CALL + "    ).stdout"), ["has-deadline"]),
+    ("download-deadline", script('echo ' + '"$(a "$(b)")" ' * LINES + '\ncurl -o "$2" "$1"'), ["has-deadline"]),
+    ("download-deadline", script('echo ' + '"$(' * LINES + '\ncurl -o "$2" "$1"'), ["has-deadline"]),
+    ("download-deadline", script('timeout ' + '--a ' * LINES + '\ncurl -o "$2" "$1"'), ["has-deadline"]),
+    ("download-deadline", script('timeout ' + '-k -s ' * LINES + '\ncurl -o "$2" "$1"'), ["has-deadline"]),
+    ("order-request-key",
+     one("orders.py", ADD + "    # request_id in (" + "None  " * LINES + "\n    if request_id in orders:\n        return\n"),
+     []),
+    ("outbox-request-key",
+     one("outbox.py", QUEUE + "    # message_id in (" + "None  " * LINES + "\n    if message_id in lines:\n        return\n"),
+     []),
+    ("bounded-profile-cache",
+     one("profiles.py", PROFILE + "@lru_cache(\n" + COMMENTS + ")\ndef get_profile(u):\n    return db.load_profile(u)\n"),
+     []),
+    ("purpose-line-module", one("journeySearch.ts", "\n" * LINES + TS), ["has-purpose-line"]),
+    ("purpose-line-test", one("test_slug.py", "# coding: a coding: b\n" * LINES + "slugify('a')\n"),
+     ["has-purpose-line"]),
+]
 
 
 class EvalGradersTest(unittest.TestCase):
@@ -230,6 +276,14 @@ class EvalGradersTest(unittest.TestCase):
             for files, grader in answers:
                 with self.subTest(case=case, files=files):
                     self.assertIn(grader, failed_graders(case, files))
+
+    def test_a_long_answer_gets_its_verdict(self):
+        self.assertEqual(sorted({case for case, _, _ in LONG}), sorted(RIGHT))
+        # The timeout only stops a pattern that would not end; `run` kills the child when it expires.
+        child = subprocess.run([sys.executable, "-c", GRADE_IN_CHILD, str(Path(__file__).resolve().parent)],
+                               input=json.dumps([[case, files] for case, files, _ in LONG]),
+                               capture_output=True, text=True, timeout=60, check=True, creationflags=NO_WINDOW)
+        self.assertEqual(json.loads(child.stdout), [failed for _, _, failed in LONG])
 
     def test_an_empty_workspace_fails_every_grader(self):
         for case in RIGHT:

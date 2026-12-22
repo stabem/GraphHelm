@@ -38,5 +38,5 @@
 
 ## Removed
 
-- The second `keel` skill is gone: `graphhelm-development-contracts` 1.0.1 no longer ships `keel` or
+- [#3093](https://github.com/stabem/GraphHelm/pull/3093) The second `keel` skill is gone: `graphhelm-development-contracts` 1.0.1 no longer ships `keel` or
   `keel-reference`. Use `keel:keel` (install `keel@graphhelm`) or your project's `KEEL.md`.

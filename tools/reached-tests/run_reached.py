@@ -45,8 +45,8 @@ BESIDE = Path(__file__).resolve().parent
 JUDGES = {"claude_plugin_check.py": False, "plugin_shipped_digest.py": True,
           "plugin_version_guard.py": False, "test_no_console_window.py": True}
 SELECTOR_TIMEOUT = 900
-# #3072: the steps that run the GraphHelm program judge the head, so they need a build of it.
-INSTALL_OBSERVER = ".graphhelm/fixtures/install-first-use/test_run.py"
+# The steps that run the GraphHelm program judge the head, so they need a build of it.
+INSTALL_OBSERVER = ".graphhelm/fixtures/install-first-use/test_run.py"  # the step the selector plans
 INSTALL_CHECK = ".graphhelm/fixtures/install-first-use/run.py"  # owns "is this CLI built from the head"
 HEAD_CLI_BUILD = ["cargo", "+1.97.1", "build", "--locked", "-p", "graphhelm-cli", "--bin", "graphhelm"]
 _GAP_PROBE = "import runpy, sys; print(runpy.run_path(sys.argv[1])['provenance_gap']() or '')"
@@ -1447,7 +1447,7 @@ def run(args: argparse.Namespace) -> int:
                     programs = identities.get("stepPrograms", [])
                     if identity_complete and programs:
                         command[0] = _slot_program(programs[item["index"]])
-                    if cli and cli["source"] == "head-build" and Path(item["argv"][0]).name.lower() != "python":
+                    if cli and cli["source"] == "head-build" and Path(item["argv"][0]).name.lower() in ("graphhelm", "graphhelm.exe"):
                         command[0] = cli["path"]
                     commands.append(command)
                 # #1932: two or more plain cargo test steps in one batch are built there with
@@ -1487,7 +1487,7 @@ def run(args: argparse.Namespace) -> int:
                 env = dict(child_env)
                 env.pop("GRAPHHELM_SLOT_BATCH", None)
                 if cli and cli["source"] == "head-build":
-                    # Only this step: a PATH lookup is never exported to the others (#2276).
+                    # Only this step: a PATH lookup is never exported to the others.
                     env["GRAPHHELM_CLI"] = cli["path"]
                     env["PATH"] = str(Path(cli["path"]).parent) + os.pathsep + env.get("PATH", "")
                 if payload is not None:
@@ -1694,6 +1694,11 @@ def run(args: argparse.Namespace) -> int:
                     result.pop("reusable", None)
             report["queueSeconds"] = queue
             report["heldSeconds"] = held
+            if head_cli and head_cli.get("source") == "head-build":
+                try:  # a debug binary per judged head would pile up beside the reports
+                    Path(head_cli["path"]).unlink(missing_ok=True)
+                except OSError as exc:
+                    _progress(f"[reached-tests] could not remove {head_cli['path']}: {exc}", report)
         after = _git(repo, "rev-parse", "HEAD")
         final_status = _git(repo, "status", "--porcelain=v1")
         report["headAfter"] = after

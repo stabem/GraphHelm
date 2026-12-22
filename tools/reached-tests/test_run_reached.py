@@ -2506,7 +2506,7 @@ class SideBySideTestSteps(unittest.TestCase):
             self.assertFalse(red.get("reusable", False))
 
 class HeadCli(unittest.TestCase):
-    """A step that runs the GraphHelm program judges the head with a CLI built from the head (#3072)."""
+    """A step that runs the GraphHelm program judges the head with a CLI built from the head."""
 
     OBSERVE = ["python", rr.INSTALL_OBSERVER]
     VALIDATE = ["graphhelm", "--json", "extension", "validate", "extensions/x"]
@@ -2543,7 +2543,10 @@ class HeadCli(unittest.TestCase):
         def fake_run(command, **kwargs):
             if "-c" in command and command[-1] == str(check):
                 return real_run(command, **kwargs)
-            calls.append((command, kwargs.get("env") or {}))
+            env = dict(kwargs.get("env") or {})
+            if env.get("GRAPHHELM_CLI"):  # what the step was handed, read while it still exists
+                env["SEEN"] = Path(env["GRAPHHELM_CLI"]).read_text(encoding="utf-8")
+            calls.append((command, env))
             code = 0
             if "reached-head-cli" in command:
                 if build == "timeout":
@@ -2582,7 +2585,8 @@ class HeadCli(unittest.TestCase):
         self.assertEqual(builds[0][1:8], ["--json", "workspace", "slot", "--root", "R", "--lane", "L"])
         self.assertEqual(builds[0][builds[0].index("--") + 1:], rr.HEAD_CLI_BUILD)
         head = report["completed"][0]["cli"]["path"]
-        self.assertEqual(Path(head).read_text(encoding="utf-8"), "head build")
+        self.assertEqual(ran[0][1]["SEEN"], "head build")
+        self.assertFalse(Path(head).exists(), "the copy does not pile up beside the report")
         self.assertEqual(ran[0][1]["GRAPHHELM_CLI"], head)
         self.assertEqual(ran[0][1]["PATH"].split(os.pathsep)[0], str(Path(head).parent))
         self.assertEqual(ran[1][0][0], head)

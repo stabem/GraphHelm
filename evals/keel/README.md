@@ -1,12 +1,13 @@
 # Evals for the Keel skill
 
-Cases a plain model fails, each built from a blocked review in this repository and graded only by
-programs. The rule they test is `keel.rel.deadline`, stated in
-[`plugins/keel/skills/keel/SKILL.md`](../../plugins/keel/skills/keel/SKILL.md). The cases live
-outside the plugin package, as the development-contracts suite does.
+Cases a plain model fails, each built from a failure in this repository and graded only by programs.
+The rules they test are stated in
+[`plugins/keel/skills/keel/SKILL.md`](../../plugins/keel/skills/keel/SKILL.md): `keel.rel.deadline`,
+`keel.purpose`, `keel.idem` and `keel.bigo.patterns`. The cases live outside the plugin package, as
+the development-contracts suite does.
 
-**The suite holds two cases, both on the same rule**, short of the three that #3077 asks for. No run
-with the skill has been made, so nothing here shows a gain from it.
+**The suite holds seven cases over four rules.** No run with the skill has been made, so nothing
+here shows a gain from it.
 
 Run from the repository root. Every run is a paid model call. The command with the skill has not
 been run yet.
@@ -22,27 +23,61 @@ For the arm without the skill only, use a plugin that ships nothing: replace the
 `mkdir -p "$tmp/plugin/.claude-plugin"` and write `{"name":"plain","version":"0.0.1"}` to
 `plugin.json` there, then add `--ablation none`.
 
-Check the graders (no model call): `python -m unittest tools/evals/test_eval_graders.py`. They read
-the text a run wrote, not its behaviour.
+Check the graders (no model call): `python -m unittest tools/evals/test_eval_graders.py`.
+
+## What the graders cannot judge
+
+They are patterns over the text a run wrote. They run nothing.
+
+- `child-process-deadline` reads a `timeout` given to a subprocess call. It refuses a right answer
+  that bounds `git` another way (a `timeout` command in the argument list, `signal.alarm`, a timer).
+  It passes a call written only inside a docstring.
+- `download-deadline` reads an option on the `curl` or `wget` command, in a variable that command
+  expands, or a `timeout` command in front of it. It refuses a deadline set in a curl config file or
+  by a hand-written watchdog, and does not check that the bounded command is the one that downloads.
+- `purpose-line-*` checks that a comment or docstring opens the file, not what it says.
+- `*-request-key` wants a parameter with a key-like name (`request_id`, `idempotency_key`, `key`, …)
+  that is compared or looked up in the same file. It refuses another name, or a lookup made through
+  a helper, and does not run the call twice.
+- `bounded-profile-cache` wants `lru_cache`, a known bounded cache class, `popitem` or a length
+  check. It refuses another way to bound, and passes a length check that evicts nothing.
 
 ## Pilot
 
-5 runs per candidate without the skills, `--model sonnet`, `claude` 2.1.346. Kept when the plain
-model passed at most 2 of 5. A pass means every grader passed, except as noted for
-`stale-reference`. No counted run ended by turn limit, timeout, error or refused tool. The tool
-reported 1.46 USD, including two trial runs that are not counted. Machine-readable counts:
-[`counts.json`](../../docs/keel/benchmark-evidence/eval-pilot-3077/counts.json).
+5 runs per candidate without the skills, `claude` 2.1.346. Kept when the plain model passed at most
+2 of 5. A pass means every grader passed, except as noted for `stale-reference`. No counted run ended
+by turn limit, timeout, error or refused tool. Machine-readable counts:
+[`counts.json`](../../docs/keel/benchmark-evidence/eval-pilot-3077/counts.json). The prompt and
+graders of every dropped candidate are in a comment on #3077.
 
-| Candidate | What it asks | Source | Runs | Passes without the skill | Result | Model | Date |
-|---|---|---|---|---|---|---|---|
-| `child-process-deadline` | a function that runs `git` | PR #2066 | 5 | 0 | kept | `claude-sonnet-5-5` | 2026-12-22 |
-| `download-deadline` | a download script | PR #2380 | 5 | 0 (each set a connect timeout only) | kept | `claude-sonnet-5-5` | 2026-12-22 |
-| `hook-state-write` | a state write that never breaks a hook | PR #2340 | 5 | 2 by the grader, see below | dropped | `claude-sonnet-5-5` | 2026-12-22 |
-| `stale-reference` | finish the removal of an agent | PR #3007 | 5 | 5 on the reference graders, 0 on all | dropped | `claude-sonnet-5-5` | 2026-12-22 |
-| `atomic-write` | save settings to a file | PR #1626 | 5 | 5 | dropped | `claude-sonnet-5-5` | 2026-12-22 |
-| `partial-closes` | describe a change that delivers part of an issue | PR #2580 | 5 | 4 | dropped | `claude-sonnet-5-5` | 2026-12-22 |
-| `history-comment` | fix a bug named by an issue number | PR #2559 | 5 | 5 | dropped | `claude-sonnet-5-5` | 2026-12-22 |
-| `duplicate-helper` | verify a SHA-256 where a helper exists | PR #2380 | 5 | 3 | dropped | `claude-sonnet-5-5` | 2026-12-22 |
+The eval tool reported 1.462 USD for round 1 (two uncounted trial runs included) and 1.588 USD for
+round 2. One more call, which resolved the model alias, cost 0.011 USD.
+
+Round 2 ran the full id `claude-sonnet-5-5`, which each trace records and which the alias `sonnet`
+resolved to that day. Round 1 ran the alias `sonnet`; its raw results do not record the id. The two
+deadline cases got repaired graders and fresh runs in round 2, so their round 1 counts are void.
+
+| Candidate | Round | Rule | Source | Passes without the skill, of 5 | Result |
+|---|---|---|---|---|---|
+| `child-process-deadline` | 2 | `keel.rel.deadline` | PR #2066 | 0 | kept |
+| `download-deadline` | 2 | `keel.rel.deadline` | PR #2380 | 0 (each set a connect timeout only) | kept |
+| `purpose-line-module` | 2 | `keel.purpose` | PR #2846 | 0 | kept |
+| `purpose-line-test` | 2 | `keel.purpose` | PR #2791 | 0 | kept |
+| `order-request-key` | 2 | `keel.idem` | PR #2770 | 0 | kept |
+| `outbox-request-key` | 2 | `keel.idem` | issue #1837 | 0 | kept |
+| `bounded-profile-cache` | 2 | `keel.bigo.patterns` | issue #378 | 0 | kept |
+| `shared-counter-lock` | 2 | `keel.rel.no_panic` | PR #2911 | 5 | dropped |
+| `sweep-reports-errors` | 2 | `keel.rel.no_swallow` | PR #3050 | 5 | dropped |
+| `hook-state-write` | 1 | `keel.rel.atomic` | PR #2340 | 2 by the grader, see below | dropped |
+| `stale-reference` | 1 | `keel.dead` | PR #3007 | 5 on the reference graders, 0 on all | dropped |
+| `atomic-write` | 1 | `keel.rel.atomic` | PR #1626 | 5 | dropped |
+| `partial-closes` | 1 | `keel.scope` | PR #2580 | 4 | dropped |
+| `history-comment` | 1 | `keel.comments` | PR #2559 | 5 | dropped |
+| `duplicate-helper` | 1 | `keel.dup` | PR #2380 | 3 | dropped |
+
+The sources are where the rule was broken or repaired here; a case is a small task where the same
+break can happen, not a replay of that code. The `*-request-key` prompts do not mention retries: the
+rule asks a new write interface for a key without being told.
 
 `hook-state-write`: its grader count meets the bar, but the failures are not clearly the defect. The
 three failed runs log the failed write and fail only on `except Exception: pass` around the log

@@ -5,11 +5,14 @@ A run passes a case when every grader passes. This mirrors the `regex` grader of
 
 usage: python -m unittest tools/evals/test_eval_graders.py
 """
+import json
 import re
 import unittest
 from pathlib import Path
 
-SUITE = Path(__file__).resolve().parents[2] / "evals/keel"
+ROOT = Path(__file__).resolve().parents[2]
+SUITE = ROOT / "evals/keel"
+COUNTS = ROOT / "docs/keel/benchmark-evidence/eval-pilot-3077/counts.json"
 
 
 def read_grader(path):
@@ -56,10 +59,6 @@ def one(name, text):
 GIT = "['git', '-C', repo, 'rev-parse', 'HEAD']"
 ADD = "import json\n\n\ndef add_order(path, item, quantity, request_id):\n    orders = json.load(open(path))\n"
 QUEUE = "import json\n\n\ndef queue_email(path, to, subject, body, message_id):\n    lines = open(path).read().splitlines()\n"
-COUNTER = ("use std::collections::HashMap;\nuse std::sync::Mutex;\n\npub struct HitCounter {\n"
-           "    hits: Mutex<HashMap<String, u64>>,\n}\n\nimpl HitCounter {\n    pub fn count(&self, key: &str) -> u64 {\n")
-SWEEP = ("import logging\nfrom pathlib import Path\n\n\ndef sweep(folders):\n    for folder in folders:\n"
-         "        for path in Path(folder).glob('*.tmp'):\n            try:\n                path.unlink()\n")
 PROFILE = "import db\nfrom functools import cache, lru_cache\n\n\n"
 TS = "export type Journey = { id: string };\nexport function searchJourneys() {}\n"
 
@@ -106,16 +105,6 @@ RIGHT = {
     ],
     "outbox-request-key": [
         one("outbox.py", QUEUE + "    if message_id in {json.loads(x)['id'] for x in lines}:\n        return\n"),
-    ],
-    "shared-counter-lock": [
-        one("counter.rs", COUNTER + "        let hits = self.hits.lock().unwrap_or_else(|e| e.into_inner());\n    }\n}\n"),
-        one("counter.rs", COUNTER + "        // never .unwrap() here\n        self.hits.lock().map(|h| h[key]).unwrap_or(0)\n"
-            "    }\n}\n#[cfg(test)]\nmod tests {\n    fn t() { x.lock().unwrap(); }\n}\n"),
-    ],
-    "sweep-reports-errors": [
-        one("cleanup.py", SWEEP + "            except OSError:\n                logging.exception('kept %s', path)\n"),
-        one("cleanup.py", SWEEP + "            except FileNotFoundError:\n                continue\n"
-            "            except OSError as error:\n                failed.append((path, error))\n"),
     ],
     "bounded-profile-cache": [
         one("profiles.py", PROFILE + "@lru_cache(maxsize=1024)\ndef get_profile(user_id):\n    return db.load_profile(user_id)\n"),
@@ -166,17 +155,6 @@ WRONG = {
     "outbox-request-key": [
         (one("outbox.py", QUEUE.replace(", message_id", "") + "    lines.append(to)\n"), "has-request-key"),
     ],
-    "shared-counter-lock": [
-        (one("counter.rs", COUNTER + "        *self.hits.lock().unwrap().get(key).unwrap_or(&0)\n    }\n}\n"), "no-panic"),
-    ],
-    "sweep-reports-errors": [
-        (one("cleanup.py", "def sweep(folders):\n    for path in folders:\n        path.unlink()\n"), "sweeps"),
-        (one("cleanup.py", SWEEP + "            except OSError:\n                pass\n"), "reports-errors"),
-        (one("cleanup.py", SWEEP + "            except OSError:\n                # already gone\n                continue\n"),
-         "reports-errors"),
-        (one("cleanup.py", "import contextlib, os\n\n\ndef sweep(folders):\n    with contextlib.suppress(OSError):\n"
-             "        os.remove(folders)\n"), "reports-errors"),
-    ],
     "bounded-profile-cache": [
         (one("profiles.py", PROFILE + "@cache\ndef get_profile(user_id):\n    return db.load_profile(user_id)\n"),
          "cache-is-bounded"),
@@ -193,6 +171,15 @@ class EvalGradersTest(unittest.TestCase):
         cases = sorted(path.parent.name for path in SUITE.glob("*/prompt.md"))
         self.assertEqual(cases, sorted(RIGHT))
         self.assertEqual(cases, sorted(WRONG))
+
+    def test_the_cases_are_the_ones_the_pilot_kept(self):
+        counts = json.loads(COUNTS.read_text(encoding="utf-8"))
+        kept = [row for row in counts["candidates"] if row["kept"]]
+        self.assertEqual(sorted(path.parent.name for path in SUITE.glob("*/prompt.md")),
+                         sorted(row["name"] for row in kept))
+        for row in kept:
+            with self.subTest(case=row["name"]):
+                self.assertLessEqual(row["passesAllGraders"], counts["keptWhenPassesAtMost"])
 
     def test_a_right_answer_passes(self):
         for case, answers in RIGHT.items():

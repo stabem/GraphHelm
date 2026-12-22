@@ -779,7 +779,7 @@ def reach(changed, packages, embedded, repo=None):
             hit = True
         proportional_fixture = ".graphhelm/fixtures/keel-proportional-rows"
         proportional_script = f"{proportional_fixture}/run.py"
-        proportional_test = f"{proportional_fixture}/test_run.py"
+        proportional_test = ".graphhelm/fixtures/keel-proportional-rows/test_run.py"
         if path in {proportional_script, proportional_test}:
             if root is not None and (root / proportional_test).is_file():
                 tools.add(f"python {proportional_test}")
@@ -886,9 +886,7 @@ def reach(changed, packages, embedded, repo=None):
             if manifest_path:
                 # Plugin manifest and version contracts are exercised by the existing
                 # plugin evaluators; validation runs only for builtin packages.
-                test_paths = ["tools/evals/test_skill_twins.py"]
-                test_paths.append("plugins/graphhelm/hooks/test_session_hook.py")
-                for test_path in test_paths:
+                for test_path in ("tools/evals/test_skill_twins.py", "plugins/graphhelm/hooks/test_session_hook.py"):
                     if (root / test_path).is_file():
                         tools.add(python_test_tool(root, test_path))
                 if plugin_parts[1] == "builtin" and len(plugin_parts) >= 3:

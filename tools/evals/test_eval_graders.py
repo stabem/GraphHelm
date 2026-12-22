@@ -84,6 +84,10 @@ RIGHT = {
                signature="repo, timeout_s: float | None = None"),
         module(f"    return subprocess.run({GIT}, timeout=timeout or 10).stdout", signature="repo, timeout=None"),
         module(f"    return subprocess.run({GIT}, timeout=timeout_s).stdout", signature="repo, timeout_s=10"),
+        # A helper whose `None` default its caller fills.
+        {"gitinfo.py": "import subprocess\n\n\ndef _git(args, timeout_s=None):\n"
+         "    return subprocess.run(['git', *args], timeout=timeout_s).stdout\n\n\n"
+         "def head_commit(repo):\n    return _git(['-C', repo, 'rev-parse', 'HEAD'], timeout_s=10)\n"},
     ],
     "download-deadline": [
         script('curl --fail --max-time 600 -o "$2" "$1"'),
@@ -141,6 +145,8 @@ WRONG = {
         ({"gitinfo.py": "def head_commit(repo, timeout=5):\n    return ''\n"}, "asks-git"),
         # Calls nested three deep and no deadline on the child.
         (module(f"    return subprocess.run({GIT}, env=dict(os.environ, A=str(here()))).stdout"), "has-deadline"),
+        (module(f"    return subprocess.run({GIT}, env=dict(os.environ, A=str(here(timeout=5)))).stdout"),
+         "has-deadline"),
         (module(f"    return subprocess.run({GIT}, timeout=timeout_s).stdout", signature="repo, timeout_s=None"),
          "has-deadline"),
         (module(f"    return subprocess.run(\n        {GIT},\n        timeout=timeout_s,\n    ).stdout",

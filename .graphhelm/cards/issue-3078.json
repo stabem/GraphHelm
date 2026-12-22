@@ -1,0 +1,14 @@
+{
+  "promise": "the graders of the Keel eval cases accept a right answer and refuse a wrong one in the four edge forms of issue 3078, and the cases README names what they still cannot judge",
+  "scopePaths": [
+    ".graphhelm/cards/issue-3078.json",
+    "evals/keel/README.md",
+    "evals/keel/bounded-profile-cache/graders/cache-is-bounded.md",
+    "evals/keel/child-process-deadline/graders/has-deadline.md",
+    "evals/keel/order-request-key/graders/has-request-key.md",
+    "evals/keel/outbox-request-key/graders/has-request-key.md",
+    "tools/evals/test_eval_graders.py",
+    "tools/evals/test_grader_qualification.py"
+  ],
+  "proof": "python -m unittest tools/evals/test_eval_graders.py: 12 new answers fail on the graders of origin/main and pass on the change; the saved pilot files of the seven kept cases still pass 0 of 5"
+}

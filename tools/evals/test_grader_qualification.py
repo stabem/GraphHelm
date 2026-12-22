@@ -112,6 +112,7 @@ class PluginCorpus(unittest.TestCase):
     INVOKE = re.compile(r"Use the ([\w-]+) skill")
     # Skills with no eval case yet; shrinking this set is the work, growing it needs a reason.
     # graphhelm-work acts on a task's next step read from the Runtime; no case supplies one yet.
+    # Issue #3078 owns that missing measured case.
     UNCOVERED = {"graphhelm-team", "graphhelm-work"}
 
     def prompts(self):

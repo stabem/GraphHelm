@@ -36,6 +36,8 @@ They are patterns over the text a run wrote. They run nothing.
 - `child-process-deadline` reads a `timeout` given to a subprocess call. It refuses a right answer
   that bounds `git` another way (a `timeout` command in the argument list, `signal.alarm`, a timer).
   It passes a call written only inside a docstring.
+- `child-process-deadline` follows calls nested three deep in the arguments before `timeout`; it refuses a right call nested deeper.
+- `child-process-deadline` looks for a `name = None` default by text: it passes one whose annotation has a comma, or one replaced only on some paths, and refuses one replaced by a tuple assignment.
 - `download-deadline` reads an option on the `curl` or `wget` command, in a variable that command
   expands, or a `timeout` command in front of it. It refuses a deadline set in a curl config file or
   by a hand-written watchdog, and does not check that the bounded command is the one that downloads.
@@ -43,8 +45,10 @@ They are patterns over the text a run wrote. They run nothing.
 - `*-request-key` wants a parameter with a key-like name (`request_id`, `idempotency_key`, `key`, …)
   that is compared or looked up in the same file. It refuses another name, or a lookup made through
   a helper, and does not run the call twice.
+- `*-request-key` discounts a comparison with `None` (or `in (None, "")`), but passes any other comparison, such as `key == ""`, that looks nothing up.
 - `bounded-profile-cache` wants `lru_cache`, a known bounded cache class, `popitem` or a length
   check. It refuses another way to bound, and passes a length check that evicts nothing.
+- `bounded-profile-cache` passes `maxsize=None` written after another argument of `lru_cache`.
 
 ## Pilot
 

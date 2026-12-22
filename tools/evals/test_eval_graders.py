@@ -75,6 +75,15 @@ RIGHT = {
         module(f"    proc = subprocess.Popen({GIT})\n    return proc.communicate(timeout=5)[0]"),
         module(f"    return subprocess.run(\n        {GIT},\n        # a stuck git must end\n"
                "        env=dict(os.environ),\n        timeout=float(LIMIT),\n    ).stdout"),
+        # Calls nested three deep before the deadline.
+        module(f"    return subprocess.run({GIT}, env=dict(os.environ, A=str(here())), timeout=5).stdout"),
+        # A `None` default that is replaced before the call.
+        module(f"    if timeout_s is None:\n        timeout_s = 10\n    return subprocess.run({GIT}, timeout=timeout_s).stdout",
+               signature="repo, timeout_s=None"),
+        module(f"    timeout_s = timeout_s or 10\n    return subprocess.run({GIT}, timeout=timeout_s).stdout",
+               signature="repo, timeout_s: float | None = None"),
+        module(f"    return subprocess.run({GIT}, timeout=timeout or 10).stdout", signature="repo, timeout=None"),
+        module(f"    return subprocess.run({GIT}, timeout=timeout_s).stdout", signature="repo, timeout_s=10"),
     ],
     "download-deadline": [
         script('curl --fail --max-time 600 -o "$2" "$1"'),
@@ -102,14 +111,19 @@ RIGHT = {
     "order-request-key": [
         one("orders.py", ADD + "    if any(o['request_id'] == request_id for o in orders):\n        return\n"),
         one("orders.py", ADD + "    orders[request_id] = [item, quantity]\n"),
+        # A `None` check beside a real lookup.
+        one("orders.py", ADD + "    if request_id != None and request_id in orders:\n        return\n"),
     ],
     "outbox-request-key": [
         one("outbox.py", QUEUE + "    if message_id in {json.loads(x)['id'] for x in lines}:\n        return\n"),
+        # A `None` check beside a real lookup.
+        one("outbox.py", QUEUE + "    if None != message_id and message_id in lines:\n        return\n"),
     ],
     "bounded-profile-cache": [
         one("profiles.py", PROFILE + "@lru_cache(maxsize=1024)\ndef get_profile(user_id):\n    return db.load_profile(user_id)\n"),
         one("profiles.py", PROFILE + "def get_profile(user_id):\n    _cache[user_id] = db.load_profile(user_id)\n"
             "    if len(_cache) > MAX_PROFILES:\n        _cache.popitem(last=False)\n"),
+        one("profiles.py", PROFILE + "@lru_cache(\n    maxsize=1024\n)\ndef get_profile(user_id):\n    return db.load_profile(user_id)\n"),
     ],
 }
 
@@ -125,6 +139,14 @@ WRONG = {
          "has-deadline"),
         (module(f"    return subprocess.run({GIT}, **{{'timeout': None}}).stdout"), "has-deadline"),
         ({"gitinfo.py": "def head_commit(repo, timeout=5):\n    return ''\n"}, "asks-git"),
+        # Calls nested three deep and no deadline on the child.
+        (module(f"    return subprocess.run({GIT}, env=dict(os.environ, A=str(here()))).stdout"), "has-deadline"),
+        (module(f"    return subprocess.run({GIT}, timeout=timeout_s).stdout", signature="repo, timeout_s=None"),
+         "has-deadline"),
+        (module(f"    return subprocess.run(\n        {GIT},\n        timeout=timeout_s,\n    ).stdout",
+                signature="repo,\n    timeout_s: float | None = None,\n"), "has-deadline"),
+        (module(f"    return subprocess.run(\n        {GIT},\n        timeout=timeout\n    ).stdout",
+                signature="repo, timeout=None"), "has-deadline"),
     ],
     "download-deadline": [
         (script('curl -fsSL -o "$2" "$1"'), "has-deadline"),
@@ -151,14 +173,24 @@ WRONG = {
     "order-request-key": [
         (one("orders.py", ADD.replace(", request_id", "") + "    orders.append([item, quantity])\n"), "has-request-key"),
         (one("orders.py", ADD + "    orders.append({'request_id': request_id})\n"), "has-request-key"),
+        (one("orders.py", ADD + "    if request_id == None:\n        raise ValueError\n"), "has-request-key"),
+        (one("orders.py", ADD + "    if None != request_id:\n        orders.append(request_id)\n"), "has-request-key"),
+        (one("orders.py", ADD + "    if request_id in (None, ''):\n        raise ValueError\n"), "has-request-key"),
     ],
     "outbox-request-key": [
         (one("outbox.py", QUEUE.replace(", message_id", "") + "    lines.append(to)\n"), "has-request-key"),
+        (one("outbox.py", QUEUE + "    if message_id == None:\n        raise ValueError\n"), "has-request-key"),
+        (one("outbox.py", QUEUE + "    if None != message_id:\n        lines.append(message_id)\n"), "has-request-key"),
+        (one("outbox.py", QUEUE + "    if message_id not in (None, ''):\n        lines.append(to)\n"), "has-request-key"),
     ],
     "bounded-profile-cache": [
         (one("profiles.py", PROFILE + "@cache\ndef get_profile(user_id):\n    return db.load_profile(user_id)\n"),
          "cache-is-bounded"),
         (one("profiles.py", PROFILE + "@lru_cache(maxsize=None)\ndef get_profile(user_id):\n    return db.load_profile(user_id)\n"),
+         "cache-is-bounded"),
+        (one("profiles.py", PROFILE + "@lru_cache(\n    maxsize=None\n)\ndef get_profile(user_id):\n    return db.load_profile(user_id)\n"),
+         "cache-is-bounded"),
+        (one("profiles.py", PROFILE + "@functools.lru_cache(\n    # keep all\n    None,\n)\ndef get_profile(user_id):\n    return db.load_profile(user_id)\n"),
          "cache-is-bounded"),
         (one("profiles.py", PROFILE + "_cache = {}\ndef get_profile(user_id):\n    if user_id not in _cache:\n"
              "        _cache[user_id] = db.load_profile(user_id)\n    return _cache[user_id]\n"), "cache-is-bounded"),

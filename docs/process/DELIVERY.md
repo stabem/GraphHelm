@@ -114,7 +114,9 @@ the workspace graph (`cargo metadata --no-deps`, no build) and prints the comman
   `python .graphhelm/fixtures/install-first-use/test_run.py`, which follows INSTALL.md in a throwaway
   project on a private port with the `graphhelm` that `GRAPHHELM_CLI` or PATH names. That CLI must
   report the head's commit in `graphhelm --version`; any other CLI (an older install, a build outside a
-  checkout) makes the step UNOBSERVED and the run `incomplete`, so pass `--graphhelm` a build of the head;
+  checkout) makes the step UNOBSERVED. With no CLI named (`--graphhelm`, `GRAPHHELM_CLI`), the runner
+  builds `graphhelm-cli` from the head for this step and every planned `graphhelm` step when the one on
+  PATH is not such a build; a named CLI is used as given;
 - other docs reach nothing.
 
 **One test budget for authors and reviewers:**

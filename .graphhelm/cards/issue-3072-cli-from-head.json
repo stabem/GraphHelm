@@ -1,0 +1,11 @@
+{
+  "promise": "a pull request that touches an extension gets a green or red test mark by itself: the step that needs the GraphHelm program uses one built from that pull request's own head, not the older installed copy. A CLI named with --graphhelm or GRAPHHELM_CLI stays the caller's choice.",
+  "scopePaths": [
+    "tools/reached-tests/run_reached.py",
+    "tools/reached-tests/test_run_reached.py",
+    "docs/process/DELIVERY.md",
+    ".graphhelm/cards/issue-3072-cli-from-head.json"
+  ],
+  "proof": "python -m unittest tools/reached-tests/test_run_reached.py (HeadCli cases with stand-ins, red on origin/main); one real run of run_reached.py with no named CLI on a throwaway local commit that touches an extension, ending passed",
+  "journeys": []
+}

@@ -45,6 +45,11 @@ BESIDE = Path(__file__).resolve().parent
 JUDGES = {"claude_plugin_check.py": False, "plugin_shipped_digest.py": True,
           "plugin_version_guard.py": False, "test_no_console_window.py": True}
 SELECTOR_TIMEOUT = 900
+# #3072: the steps that run the GraphHelm program judge the head, so they need a build of it.
+INSTALL_OBSERVER = ".graphhelm/fixtures/install-first-use/test_run.py"
+INSTALL_CHECK = ".graphhelm/fixtures/install-first-use/run.py"  # owns "is this CLI built from the head"
+HEAD_CLI_BUILD = ["cargo", "+1.97.1", "build", "--locked", "-p", "graphhelm-cli", "--bin", "graphhelm"]
+_GAP_PROBE = "import runpy, sys; print(runpy.run_path(sys.argv[1])['provenance_gap']() or '')"
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -734,6 +739,51 @@ def _effective_argv(repo: Path, cwd: Path, argv: list[str], graphhelm: Path | No
     return command
 
 
+def _needs_head_cli(argv: list[str]) -> bool:
+    return Path(argv[0]).name.lower() in ("graphhelm", "graphhelm.exe") or argv[1:] == [INSTALL_OBSERVER]
+
+
+def _cli_at_hand(repo: Path, candidate: Path, env: dict[str, str], timeout: float) -> str:
+    """`path` when `candidate` is a build of the head, `stale` when it cannot be shown to be one, and
+    `path-unchecked` in a checkout that has no such check."""
+    check = repo / INSTALL_CHECK
+    if not check.is_file():
+        return "path-unchecked"
+    probe = subprocess.run([_console_python(sys.executable), "-c", _GAP_PROBE, str(check)], cwd=repo,
+                           env={**env, "GRAPHHELM_CLI": str(candidate)}, capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, creationflags=NO_WINDOW, timeout=timeout)
+    return "stale" if probe.returncode or (probe.stdout or "").strip() else "path"
+
+
+def _build_head_cli(slot: list[str], repo: Path, log: Path, env: dict[str, str], timeout: float) -> dict[str, Any]:
+    """Build the head's CLI in the run's slot and keep a copy beside the step logs, where no later
+    cargo step overwrites or locks it. Only a command that ran and failed is red."""
+    with log.open("w", encoding="utf-8") as stream:
+        try:
+            proc = subprocess.run([*slot, "--", *HEAD_CLI_BUILD], cwd=repo, stdout=stream,
+                                  stderr=subprocess.STDOUT, text=True, env=env, stdin=subprocess.DEVNULL,
+                                  creationflags=NO_WINDOW, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return {"status": "budgetExceeded",
+                    "error": f"the graphhelm-cli build from the head exceeded the remaining runner budget; see {log}"}
+    envelope = _last_json(log)
+    ran = isinstance(envelope, dict) and envelope.get("command") == "workspace.slot" and envelope.get("ok") is True
+    if proc.returncode:
+        if ran:
+            return {"status": "failed", "returncode": proc.returncode,
+                    "error": f"graphhelm-cli build from the head failed (exit {proc.returncode}); see {log}"}
+        return {"status": "incomplete", "error": "graphhelm-cli was not built from the head: "
+                + (_slot_refusal(log) or f"the slot did not answer (exit {proc.returncode}); see {log}")}
+    name = "graphhelm.exe" if os.name == "nt" else "graphhelm"
+    target = ((envelope or {}).get("data") or {}).get("targetDir") if ran else None
+    if not target or not (Path(target) / "debug" / name).is_file():
+        return {"status": "incomplete", "error": f"the graphhelm-cli build left no program to use; see {log}"}
+    copy = log.parent / "head-cli" / name
+    copy.parent.mkdir(exist_ok=True)
+    shutil.copy2(Path(target) / "debug" / name, copy)
+    return {"path": str(copy), "source": "head-build"}
+
+
 def _needs_studio_preparation(repo: Path, cwd: Path) -> bool:
     return _studio_app(repo, cwd) is not None and _is_lane_worktree(repo) and not (cwd / "node_modules").exists()
 
@@ -1303,7 +1353,8 @@ def run(args: argparse.Namespace) -> int:
                 report["completed"].append({"index": index, "argv": steps[index]["argv"], "cwd": steps[index]["cwd"],
                                             "slot": steps[index]["slot"], "returncode": 0, "reused": True,
                                             "proofKey": keys[index], "log": prior.get("log"),
-                                            "stepSeconds": prior.get("stepSeconds"), "vitest": prior.get("vitest")})
+                                            "stepSeconds": prior.get("stepSeconds"), "vitest": prior.get("vitest"),
+                                            **({"cli": prior["cli"]} if "cli" in prior else {})})
                 reused_seconds += float(prior.get("stepSeconds") or 0.0)
             report["measure"] = {"plannedSteps": len(steps), "reusedSteps": len(steps) - len(report["pending"]),
                                  "reusedSecondsSaved": round(reused_seconds, 3)}
@@ -1319,12 +1370,54 @@ def run(args: argparse.Namespace) -> int:
                 work = []
             keep_going, red = bool(getattr(args, "keep_going", False)), False
             built: list[dict[str, Any]] = []  # #1932: built test executables waiting to run side by side
+            head_cli: dict[str, Any] | None = None  # decided once, at the first step that needs it
             while work:
                 remaining_budget = args.budget_seconds - (time.monotonic() - started)
                 if remaining_budget <= 0:
                     report["status"] = "budgetExceeded"
                     break
                 entry = work.pop(0)
+                cli: dict[str, Any] | None = None
+                if _needs_head_cli(entry["argv"]):
+                    if head_cli is None:
+                        # A named CLI is the caller's choice; with none at all the step says so itself.
+                        at_hand = selected_graphhelm or shutil.which("graphhelm")
+                        if configured_graphhelm:
+                            head_cli = {"path": str(selected_graphhelm), "source": "named"}
+                        elif at_hand:
+                            source = _cli_at_hand(repo, Path(at_hand), child_env, remaining_budget)
+                            head_cli = {"path": str(at_hand), "source": source}
+                            if source == "stale":
+                                selected_graphhelm = selected_graphhelm or _resolve_graphhelm(args)
+                                log = logs / "head-cli-build.log"
+                                _progress("[reached-tests] building graphhelm-cli from the head", report)
+                                slot = [str(selected_graphhelm), "--json", "workspace", "slot", "--root", args.root,
+                                        "--lane", args.lane, "--jobs", jobs, *stage_args, "--label",
+                                        "reached-head-cli", "--max-wait", repr(remaining_budget / 60.0),
+                                        *pr_target_args(args, before)]
+                                head_cli = _build_head_cli(slot, repo, log, child_env,
+                                                           max(0.001, args.budget_seconds - (time.monotonic() - started)))
+                                q, h = _slot_telemetry(log, slot)
+                                if q is None or h is None:
+                                    queue = held = None
+                                elif queue is not None and held is not None:
+                                    queue += q
+                                    held += h
+                                if "status" in head_cli:
+                                    report["error"] = head_cli["error"]
+                                    if head_cli["status"] == "failed":
+                                        report["completed"].append(
+                                            {"index": entry["index"], "argv": HEAD_CLI_BUILD, "cwd": ".",
+                                             "slot": True, "returncode": head_cli["returncode"],
+                                             "proofKey": keys[entry["index"]], "log": str(log), "tail": _tail(log)})
+                            remaining_budget = max(0.001, args.budget_seconds - (time.monotonic() - started))
+                    cli = head_cli
+                    if cli and "status" in cli:  # no head CLI: this step stays pending
+                        if cli["status"] == "failed" and keep_going:
+                            red = True
+                            continue
+                        report["status"] = cli["status"]
+                        break
                 group = [entry]
                 if batch_mode and _batchable(entry):
                     while work and len(group) < 4 and _batchable(work[0]) and work[0]["cwd"] == entry["cwd"]:
@@ -1354,6 +1447,8 @@ def run(args: argparse.Namespace) -> int:
                     programs = identities.get("stepPrograms", [])
                     if identity_complete and programs:
                         command[0] = _slot_program(programs[item["index"]])
+                    if cli and cli["source"] == "head-build" and Path(item["argv"][0]).name.lower() != "python":
+                        command[0] = cli["path"]
                     commands.append(command)
                 # #1932: two or more plain cargo test steps in one batch are built there with
                 # --no-run and their executables run side by side after it, when memory allows.
@@ -1391,6 +1486,10 @@ def run(args: argparse.Namespace) -> int:
                     payload = None
                 env = dict(child_env)
                 env.pop("GRAPHHELM_SLOT_BATCH", None)
+                if cli and cli["source"] == "head-build":
+                    # Only this step: a PATH lookup is never exported to the others (#2276).
+                    env["GRAPHHELM_CLI"] = cli["path"]
+                    env["PATH"] = str(Path(cli["path"]).parent) + os.pathsep + env.get("PATH", "")
                 if payload is not None:
                     env["GRAPHHELM_SLOT_BATCH"] = json.dumps(payload, separators=(",", ":"))
                 step_started = time.monotonic()
@@ -1532,6 +1631,8 @@ def run(args: argparse.Namespace) -> int:
                 result = {"index": index, "argv": entry["argv"], "cwd": entry["cwd"], "slot": entry["slot"],
                           "returncode": proc.returncode, "late": elapsed > args.budget_seconds,
                           "stepSeconds": step_seconds, "proofKey": keys[index], "log": str(logfile), "tail": tail}
+                if cli:
+                    result["cli"] = cli
                 if proc.returncode == 0 and re.search(r"^UNOBSERVED:", tail, re.M):
                     # A step that could not run its observer is neither a pass nor a red.
                     result["error"] = (re.findall(r"^UNOBSERVED:.*$", tail, re.M) or ["UNOBSERVED"])[-1].strip()

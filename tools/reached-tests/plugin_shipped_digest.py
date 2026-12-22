@@ -87,16 +87,19 @@ def record_current(repo, record):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="record the current digests")
+    parser.add_argument("--repo", default=str(REPO), help="the checkout whose files and record are read")
     args = parser.parse_args(argv)
+    repo = Path(args.repo).resolve()
+    record_path = repo / RECORD.relative_to(REPO)
     if args.write:
-        record = load() if RECORD.is_file() else {}
-        refused = record_current(REPO, record)
+        record = load(record_path) if record_path.is_file() else {}
+        refused = record_current(repo, record)
         if refused:
             print("\n".join(refused))
             return 1
-        RECORD.write_bytes((json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+        record_path.write_bytes((json.dumps(record, indent=2, sort_keys=True) + "\n").encode("utf-8"))
         return 0
-    found = problems(REPO, load())
+    found = problems(repo, load(record_path))
     print("\n".join(found) if found else "plugin shipped digests current")
     return 1 if found else 0
 

@@ -149,6 +149,11 @@ NO_TEST_ROOT_FILES = {
 }
 
 
+# A task card is read by `graphhelm keel check --card`, at review and merge, against the diff and
+# the pull request body. A plan has no body (the check then always blocks), so a card runs nothing.
+TASK_CARD = re.compile(r"\.graphhelm/cards/[^/]+\.json")
+
+
 def run(cmd, cwd):
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=True, creationflags=NO_WINDOW).stdout
 
@@ -997,7 +1002,7 @@ def reach(changed, packages, embedded, repo=None):
                     single |= narrow
                     whole |= dependents(packages, {p["name"]}) - {p["name"]}
                 hit = True
-        if path in NO_TEST_ROOT_FILES:
+        if path in NO_TEST_ROOT_FILES or TASK_CARD.fullmatch(path):
             hit = True
         if not hit and not path.endswith(".md") and not path.startswith("docs/"):
             other.append(path)

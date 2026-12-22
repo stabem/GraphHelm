@@ -48,13 +48,15 @@ class RunnerContracts(unittest.TestCase):
             plan = {"steps": [{"argv": ["python", "-c", "pass"], "cwd": ".", "slot": False}
                               for _ in range(103)], "evidence": "x" * 430000}
             selector.write_text("import json\nprint(json.dumps(" + repr(plan) + "))\n", encoding="utf-8")
+            runner = selector.with_name("run_reached.py")
+            runner.write_bytes(Path(rr.__file__).read_bytes())
             for argv in (["init", "-q"], ["add", "."],
                          ["-c", "user.name=T", "-c", "user.email=t@example.test", "commit", "-qm", "fixture"]):
                 subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True,
                                creationflags=NO_WINDOW, timeout=30)
             output = root / "report.json"
             child = subprocess.run(
-                [sys.executable, str(Path(rr.__file__).resolve()), "--repo", str(repo), "--base", "HEAD",
+                [sys.executable, str(runner), "--repo", str(repo), "--base", "HEAD",
                  "--plan", "--json", "--output", str(output)],
                 capture_output=True, text=True, creationflags=NO_WINDOW, timeout=30)
             self.assertEqual(child.returncode, 0, child.stderr)
@@ -66,30 +68,6 @@ class RunnerContracts(unittest.TestCase):
             report = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(report["plan"], plan)
             self.assertEqual(report["schema"], "graphhelm-reached-run/1")
-
-    def test_external_runner_uses_target_repository_selector(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            external = root / "external" / "tools" / "reached-tests"
-            target = root / "target" / "tools" / "reached-tests"
-            external.mkdir(parents=True)
-            target.mkdir(parents=True)
-            (external / "run_reached.py").write_bytes(Path(rr.__file__).read_bytes())
-            for directory, filters in ((external, ["unrelated::"]),
-                                       (target, ["keel_check::", "journey_scope_guard::"])):
-                plan = {"steps": [{"argv": ["cargo", "test", "--test", "cli", value],
-                                    "cwd": ".", "slot": True} for value in filters]}
-                (directory / "reached_tests.py").write_text(
-                    "import json\nprint(json.dumps(" + repr(plan) + "))\n", encoding="utf-8")
-            spec = importlib.util.spec_from_file_location("external_runner", external / "run_reached.py")
-            runner = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(runner)
-            selected = runner._selector(root / "target", "base", "HEAD", root / "selector.log")
-            filters = [step["argv"][-1] for step in selected["steps"]]
-            self.assertEqual(filters, ["keel_check::", "journey_scope_guard::"])
-            (target / "reached_tests.py").unlink()
-            with self.assertRaisesRegex(RuntimeError, "selector"):
-                runner._selector(root / "target", "base", "HEAD", root / "missing.log")
 
     def test_batch_cli_defaults_on_and_supports_explicit_opt_out(self):
         with patch.object(rr, "run", return_value=0) as run:
@@ -1131,6 +1109,74 @@ raise SystemExit(rr.run(args))
                 args.budget_seconds = .001
                 self.assertEqual(rr.run(args), 1)
             self.assertEqual(json.loads(output.read_text(encoding="utf-8"))["status"], "budgetExceeded")
+
+
+class RulesBesideTheRunner(unittest.TestCase):
+    """The real runner and selector command lines on a small repository that is not their own."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.repo = self.root / "repo"
+        # The checkout under judgement ships a selector and a guard that accept everything.
+        self.put("tools/reached-tests/reached_tests.py", "print('{\"steps\": []}')\n")
+        self.put("tools/reached-tests/test_no_console_window.py",
+                 "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n")
+        self.put("Cargo.toml", '[package]\nname = "fixture"\nversion = "0.0.0"\nedition = "2021"\n[workspace]\n')
+        self.put("src/lib.rs", "")
+        self.put(".gitignore", "Cargo.lock\n")
+        self.git("init", "-q")
+        self.commit()
+
+    def put(self, name, text):
+        path = self.repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.test", *args], cwd=self.repo,
+                       check=True, capture_output=True, creationflags=NO_WINDOW, timeout=30)
+
+    def commit(self):
+        self.git("add", ".")
+        self.git("commit", "-qm", "fixture")
+
+    def judge(self):
+        """Commit the pending files and run the real runner on that one commit."""
+        self.commit()
+        output = self.root / "report.json"
+        child = subprocess.run(
+            [sys.executable, str(Path(rr.__file__).resolve()), "--repo", str(self.repo), "--base", "HEAD~1",
+             "--skip-preflight", "--no-resume", "--json", "--output", str(output)],
+            capture_output=True, text=True, creationflags=NO_WINDOW, timeout=600)
+        report = json.loads(output.read_text(encoding="utf-8"))
+        return child.returncode, report
+
+    def selected(self):
+        return json.loads((self.root / "report-steps" / "selector.log").read_text(encoding="utf-8").split(
+            "\n[selector stderr]")[0])
+
+    def test_a_task_card_does_not_stop_the_run(self):
+        self.put(".graphhelm/cards/issue-1-slug.json", '{"promise": "p", "scopePaths": ["a"], "proof": "x"}\n')
+        code, report = self.judge()
+        self.assertEqual((code, report["status"]), (0, "passed"), report.get("error"))
+        self.assertEqual(self.selected()["unmapped"], [])
+
+    def test_the_selector_beside_the_runner_still_stops_on_unknown_paths(self):
+        self.put(".graphhelm/cards/issue-1.json", "{}\n")
+        self.put(".graphhelm/cards/notes.txt", "x\n")
+        self.put("stray.bin", "x\n")
+        code, report = self.judge()
+        self.assertEqual((code, report["status"]), (1, "incomplete"))
+        self.assertIn("unmapped", report["error"])
+        self.assertEqual(self.selected()["unmapped"], [".graphhelm/cards/notes.txt", "stray.bin"])
+
+    def test_a_weakened_guard_in_the_judged_checkout_does_not_judge_it(self):
+        self.put("app.py", "import subprocess\nsubprocess.run(['git'])\n")
+        code, report = self.judge()
+        self.assertEqual((code, report["status"]), (1, "failed"), report.get("error"))
+        self.assertIn("app.py:2 subprocess.run without creationflags", json.dumps(report["completed"]))
 
 
 class ResumeAndPreflightContracts(unittest.TestCase):

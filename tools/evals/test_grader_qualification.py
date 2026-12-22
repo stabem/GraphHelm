@@ -111,7 +111,7 @@ class PluginCorpus(unittest.TestCase):
     }
     INVOKE = re.compile(r"Use the ([\w-]+) skill")
     # Skills with no eval case yet; shrinking this set is the work, growing it needs a reason.
-    # graphhelm-work reads each task's next step from a live Runtime, which an offline case cannot supply.
+    # graphhelm-work acts on a task's next step read from the Runtime; no case supplies one yet.
     UNCOVERED = {"graphhelm-team", "graphhelm-work"}
 
     def prompts(self):

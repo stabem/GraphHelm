@@ -319,13 +319,15 @@ function Register-ScheduledTask { param($TaskName, $Action, $Trigger, $Settings,
 function Get-ScheduledTask { 'present' }
 function Unregister-ScheduledTask { param($TaskName, [switch]$Confirm) Write-Host "removed $TaskName" }
 & $Script -Repo $Repo -Root $Root -Pythonw $Pythonw
-& $Script -Remove
+git -C (Join-Path $Root 'pr-mark\main') worktree list --porcelain | Select-String '^locked' | ForEach-Object { Write-Host $_.Line }
+& $Script -Root $Root -Remove
 ''', encoding="utf-8")
             done = run("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
                        observer, HERE / "register_pr_mark.ps1", world.repo, world.root / "slots",
                        shutil.which("pythonw.exe"), env=world.env)
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-            registered, removed = done.stdout.strip().splitlines()
+            registered, locked, removed = done.stdout.strip().splitlines()
+            self.assertEqual(locked, "locked pr_mark scheduled task")
             task = json.loads(registered)
             follower = world.root.resolve() / "slots" / "pr-mark" / "main"
             self.assertIn("--follow-main", task["Arguments"])
@@ -335,6 +337,8 @@ function Unregister-ScheduledTask { param($TaskName, [switch]$Confirm) Write-Hos
                              ("PT5M", "IgnoreNew", True, "Limited"))
             self.assertEqual(world.git(follower, "rev-parse", "--abbrev-ref", "HEAD"), "HEAD")
             self.assertEqual(removed, "removed GraphHelm pull request status")
+            listed = world.git(world.repo, "worktree", "list", "--porcelain")
+            self.assertNotIn("locked", listed)
 
 
 if __name__ == "__main__":

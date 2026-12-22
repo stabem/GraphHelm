@@ -1,0 +1,12 @@
+{
+  "promise": "After a commit is pushed to a pull request of this repository, a scheduled pass, started by nobody, gives the head the commit status graphhelm/reached-tests: pending, then success, failure with the first failing step, or error; a head from another repository runs only when its pull request is named.",
+  "scopePaths": [
+    "tools/reached-tests/pr_mark.py",
+    "tools/reached-tests/register_pr_mark.ps1",
+    "tools/reached-tests/test_pr_mark.py",
+    "docs/process/DELIVERY.md",
+    ".graphhelm/cards/issue-3071-poller.json"
+  ],
+  "proof": "python -m unittest tools/reached-tests/test_pr_mark.py (command line, fake gh and runner, temporary repository, Windows scheduler doubled); test_no_console_window.py; one real --pr pass on the PR's own head",
+  "journeys": []
+}

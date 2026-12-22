@@ -14,6 +14,8 @@ if ($Remove) {
     if ((Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) -and
         $PSCmdlet.ShouldProcess($taskName, 'Unregister')) {
         Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+        $tree = Join-Path ([IO.Path]::GetFullPath($Root)) 'pr-mark\main'
+        if (Test-Path -LiteralPath $tree) { & git -C $tree worktree unlock $tree }
     }
     return
 }
@@ -27,7 +29,8 @@ $common = & git -C $Repo rev-parse --path-format=absolute --git-common-dir
 if ($LASTEXITCODE -ne 0) { throw "Cannot find the primary checkout for $Repo" }
 $primary = Split-Path ([IO.Path]::GetFullPath($common.Trim())) -Parent
 
-# The task runs from a detached checkout of its own, which each pass moves to origin/main.
+# The task runs from a detached checkout of its own, which each pass moves to origin/main. It is
+# locked: clean, idle and on main is exactly what a disk sweeper would otherwise remove.
 $Root = [IO.Path]::GetFullPath($Root)
 $tree = Join-Path $Root 'pr-mark\main'
 $script = Join-Path $tree 'tools\reached-tests\pr_mark.py'
@@ -35,7 +38,7 @@ if (-not $PSCmdlet.ShouldProcess($taskName, "Run $script every $Minutes minutes"
 if (-not (Test-Path -LiteralPath $tree)) {
     & git -C $primary fetch --quiet origin main
     if ($LASTEXITCODE -ne 0) { throw 'Cannot fetch origin/main' }
-    & git -C $primary worktree add --quiet --detach $tree origin/main
+    & git -C $primary worktree add --quiet --lock --reason 'pr_mark scheduled task' --detach $tree origin/main
     if ($LASTEXITCODE -ne 0) { throw "Cannot create $tree" }
 }
 if (-not (Test-Path -LiteralPath $script -PathType Leaf)) { throw "origin/main has no pr_mark.py at $script" }

@@ -107,7 +107,7 @@ review as `docs/process/DELIVERY.md` says.
 
 ## Hands off to
 
-`keel` for the card and the proof, `task-plan` when a record reveals a missing criterion, and
+`keel:keel` (or the project's `KEEL.md`) for the card and the proof, `task-plan` when a record reveals a missing criterion, and
 `memory-curator` when a pattern here recurs.
 
 ## If in doubt

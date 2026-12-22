@@ -130,8 +130,7 @@ CLI's end-to-end build/query contract.
 The direct surface is `graphhelm tool code-index build|query`. It is opt-in per invocation, with
 explicit project, staging root, bundle, verified executable digest and actor. It does not replace
 or restart a shared MCP/Runtime, install a memory server, or silently assemble Runtime context
-ports. The bundled Keel skill teaches callers to reuse current evidence and this explicit bundle.
-Existing installed skill copies require their ordinary update; this patch does not edit them.
+ports.
 
 ```powershell
 $cbm = 'C:/Users/gabri/AppData/Local/Programs/codebase-memory-mcp/codebase-memory-mcp.exe'

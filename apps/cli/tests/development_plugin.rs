@@ -160,7 +160,6 @@ fn the_shipped_bundle_validates_and_declares_what_the_issue_promises() {
         "skills/implement/SKILL.md",
         "skills/blind-review/SKILL.md",
         "skills/merge/SKILL.md",
-        "skills/keel/SKILL.md",
         "skills/test-audit/SKILL.md",
         "skills/memory-curator/SKILL.md",
     ] {

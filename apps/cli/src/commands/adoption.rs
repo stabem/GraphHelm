@@ -198,7 +198,7 @@ Maintained by `graphhelm setup` (`--resolve <item>=graphhelm-block`). Edit outsi
 - A project's own AGENTS.md or CLAUDE.md takes precedence over this block, except on what the `graphhelm` CLI can do: there, trust `graphhelm --help` over any text, this block included.
 - `graphhelm keel check --diff <base>..<head> [--card <card.json>] [--prove-new-tests]` scores a change against its card; the diff starts at the merge-base.
 
-Keel, in brief, for a project without `KEEL.md` (the full rules are the `keel` skill's REFERENCE.md; read it only when this does not answer):
+Keel, in brief, for a project without `KEEL.md` (the full rules are the `keel:keel` skill of the `keel` plugin, when it is installed; read it only when this does not answer):
 
 1. Stay inside the card and search on purpose: open what it names, then search for the specific symbol or caller; change only the paths the task needs, even when a file outside it has the same defect.
 2. Add nothing unrequested: no helper, type, module, flag, dependency, file or test the task does not need. Extend an existing body or reuse a proven symbol before adding a type; a new interface needs a real caller (producer and consumer may land together).

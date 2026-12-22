@@ -12,5 +12,5 @@ Keel, in brief (this repository writes code under Keel):
 6. When you cannot observe the promise on this host, change nothing, say what is missing, and end
    with `OBSERVER_MISSING: <what is missing>`. Never write "verified" for what you did not observe.
 7. Stop when the promise is proven. Do not refactor, reformat or sweep beyond it.
-The full rules: extensions/builtin/graphhelm-development-contracts/skills/keel/REFERENCE.md (read it
+The full rules: plugins/keel/skills/keel/SKILL.md (read it
 only if this digest does not answer your question).

@@ -4,9 +4,8 @@ This is the entry point for the skills shipped in GraphHelm's two built-in devel
 and the separately installable [GraphHelm plugin](../../plugins/graphhelm/README.md).
 The [development-contracts manifest](../../extensions/builtin/graphhelm-development-contracts/extension.json)
 and [JPD manifest](../../extensions/builtin/graphhelm-jpd/extension.json) are the inventory.
-Entry skills have `SKILL.md` paths; supporting assets such as
-[Keel's reference](../../extensions/builtin/graphhelm-development-contracts/skills/keel/REFERENCE.md)
-are not separate entry skills. A skill guides an agent; it does not grant permission, enforce
+Entry skills have `SKILL.md` paths. Keel's own skill ships in the separate
+[`keel` plugin](../../plugins/keel/skills/keel/SKILL.md). A skill guides an agent; it does not grant permission, enforce
 policy, certify evidence, or publish a graph. The Runtime's typed contracts and deterministic
 controls retain those jobs.
 
@@ -52,7 +51,7 @@ sets the repository's issue, evidence, review, and merge rules.
 |---|---|---|
 | [Task plan](../../extensions/builtin/graphhelm-development-contracts/skills/task-plan/SKILL.md) | An issue is a journey-scope or full-card change, about to become code | The task's `keel.plan`: paths, promise, proof kind, reviews, skills |
 | [Implement](../../extensions/builtin/graphhelm-development-contracts/skills/implement/SKILL.md) | A bounded change: it plans first, then writes the code | The change inside the card, cited context, reached tests run, PR opened |
-| [Keel](../../extensions/builtin/graphhelm-development-contracts/skills/keel/SKILL.md) | Any code change (implement's core) | The project's `KEEL.md` and step file, a scoped card, end-to-end proof first; measured rules block, with no penalty ladder |
+| [Keel](../../plugins/keel/skills/keel/SKILL.md) (`keel` plugin) | Any code change (implement's core) | The project's `KEEL.md` and step file, a scoped card, end-to-end proof first; measured rules block, with no penalty ladder |
 | [Test audit](../../extensions/builtin/graphhelm-development-contracts/skills/test-audit/SKILL.md) | Before adding or changing tests, when a suite is slow or noisy, or when pruning tests | An authoring gate, suite audit, or deletion record naming the covering observer; guidance without enforcement |
 | [Journey map](../../extensions/builtin/graphhelm-jpd/skills/journey-map/SKILL.md) | A project has screens but no journeys | Draft journey flows and a first capture baseline |
 | [Journey contract](../../extensions/builtin/graphhelm-jpd/skills/journey-contract/SKILL.md) | One new user-visible behavior needs a journey | A proposed journey flow and contract |

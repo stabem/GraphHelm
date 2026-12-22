@@ -237,22 +237,25 @@ PATH.
 
 ### Keel and Journey-Proven Development skills
 
-When adopting the Keel/JPD development method, install its two companion packages in each
-requested host. The main plugin and the Codex hooks companion do not contain these skills.
+When adopting the Keel/JPD development method, install its two companion packages and the `keel`
+plugin, which holds Keel's skills, in each requested host. The main plugin and the Codex hooks
+companion do not contain these skills.
 
 ```sh
 # Claude Code
 claude plugin install graphhelm-development-contracts@graphhelm
 claude plugin install graphhelm-jpd@graphhelm
+claude plugin install keel@graphhelm
 
 # Codex
 codex plugin add graphhelm-development-contracts@graphhelm
 codex plugin add graphhelm-jpd@graphhelm
+codex plugin add keel@graphhelm
 ```
 
-**Verify** with `claude plugin details graphhelm-development-contracts@graphhelm` and
-`claude plugin details graphhelm-jpd@graphhelm`, or `codex plugin list --marketplace graphhelm
---json`. Confirm the installed companion packages and their skill inventory. In step 7, start
+**Verify** with `claude plugin details graphhelm-development-contracts@graphhelm`,
+`claude plugin details graphhelm-jpd@graphhelm` and `claude plugin details keel@graphhelm`, or
+`codex plugin list --marketplace graphhelm --json`. Confirm the installed companion packages and their skill inventory. In step 7, start
 a fresh session and confirm that Keel and the JPD skill family are discoverable in that host.
 Report installed bytes, session discovery, and observed invocation separately. None proves
 that a journey passed or that a trusted observer certified a result. Existing personal plugins,
@@ -275,7 +278,9 @@ wrote in `<home>/skills/.graphhelm-skills.json` and reports `added`, `updated`, 
 (`foreign`; one already holding the exact bundled bytes is `adopted`), never overwrites a hand
 edit (`modified`), and removes an entry dropped from the bundle only when it still holds the bytes
 it wrote. Run it again after updating GraphHelm. Old flat hand copies of package skills (for
-example `skills/keel`) are reported as `foreign`; remove them by hand, or Codex sees two copies.
+example `skills/implement`) are reported as `foreign`; remove them by hand, or Codex sees two
+copies. The sync does not copy the `keel` plugin: without it, the skills follow the project's own
+`KEEL.md`.
 
 **Verify for each requested host:** its plugin list shows `graphhelm` installed and enabled
 (in Claude Code, `/plugin`), and a new session offers the guide skill:

@@ -20,8 +20,8 @@ Rules:
 - A proof that failed is recorded too, with `severity: "high"`; a later green proof replies to the
   same card and never replaces the red one.
 - Outside an execution (no MCP and no `GRAPHHELM_EXECUTION_ID`), the card is written to
-  `.graphhelm/keel-card.json` instead, which the plugin's hooks read
-  ([`KEEL_CHECK.md`](KEEL_CHECK.md)).
+  `.graphhelm/cards/issue-<N>.json` on an `issue-<N>-...` branch, else
+  `.graphhelm/keel-card.json`; the plugin's hooks read it ([`KEEL_CHECK.md`](KEEL_CHECK.md)).
 
 No new node types and no new tools: these are ordinary graph signals (`schemas/graph-signal.schema.json`),
 so the Runtime's existing evidence and threading rules apply unchanged.

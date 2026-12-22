@@ -88,7 +88,7 @@ Task:
 """
 
 SURFACES = {
-    "skill": Path("extensions/builtin/graphhelm-development-contracts/skills/keel/REFERENCE.md"),
+    "skill": Path("plugins/keel/skills/keel/SKILL.md"),
     "agents": Path("AGENTS.md"),
     "keelYaml": Path("extensions/builtin/graphhelm-development-contracts/policies/keel.yaml"),
     "digest": Path("tools/token-bench/doless/surfaces/keel-digest.md"),

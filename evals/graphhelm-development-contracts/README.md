@@ -8,9 +8,13 @@ directory, so run it against a scratch copy. From the repository root:
 ```sh
 tmp="$(mktemp -d)"
 cp -r extensions/builtin/graphhelm-development-contracts "$tmp/plugin"
+cp -r plugins/keel/skills/keel plugins/keel/skills/keel-exec "$tmp/plugin/skills/"
 cp -r evals/graphhelm-development-contracts "$tmp/plugin/evals"
 claude plugin eval "$tmp/plugin" --trust-plugin
 ```
+
+The `keel-*` cases ask for the `keel` skill, which the `keel` plugin ships, so the scratch copy
+carries it and `keel-exec` (the step file `keel` points to).
 
 Each case is `prompt.md` plus `graders/criteria.md` (an LLM judge). The runner adds a no-plugin
 baseline arm, so the delta column shows what the skill itself changes.

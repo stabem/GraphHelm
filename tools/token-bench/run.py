@@ -46,7 +46,7 @@ REPO = HERE.parents[1]
 TASKS = json.loads((HERE / "tasks.json").read_text(encoding="utf-8"))["tasks"]
 RESULTS = HERE / "results.jsonl"
 BENCH_VERSION = 11  # v11: fetch only the historical parent into the agent checkout.
-KEEL_SKILL = REPO / "extensions" / "builtin" / "graphhelm-development-contracts" / "skills" / "keel" / "SKILL.md"
+KEEL_SKILL = REPO / "plugins" / "keel" / "skills" / "keel" / "SKILL.md"
 
 COMMON_PREFIX = """This issue is OPEN and UNFIXED. This checkout is the only source of truth: do not consult
 GitHub, any remote, or any other clone - they do not exist for this task. Fix the defect in this

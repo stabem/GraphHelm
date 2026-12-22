@@ -276,10 +276,9 @@ def test_arm_d_carries_the_digest_and_the_skill_path_but_not_the_skill(tmp_path)
     assert len((tmp_path / doless.SURFACES["digest"]).read_text(encoding="utf-8").splitlines()) <= 20
 
 
-def test_arm_k_pastes_the_full_keel_reference_not_the_digest_skill():
-    """Catches #1349: after #1348 the keel SKILL.md became the digest, so arm k pasting it measured
-    the digest twice and full Keel never."""
-    assert doless.SURFACES["skill"].name == "REFERENCE.md"
+def test_arm_k_pastes_the_full_keel_skill_not_the_digest():
+    """Catches #1349: arm k pasting a digest measured the digest twice and full Keel never."""
+    assert doless.SURFACES["skill"] == Path("plugins/keel/skills/keel/SKILL.md")
     task = next(iter(doless.load_tasks().values()))
     prompt, digests = doless.compose_prompt(task, "k", doless.REPO, "issue")
     reference = (doless.REPO / doless.SURFACES["skill"]).read_text(encoding="utf-8")

@@ -181,7 +181,7 @@ class OncePerSessionTest(unittest.TestCase):
             return posted(payload)[4]["Idempotency-Key"]
         base = key()
         other_skill = skill_payload()
-        other_skill["tool_input"]["skill"] = "graphhelm-development-contracts:keel"
+        other_skill["tool_input"]["skill"] = "graphhelm-development-contracts:merge"
         ids = {base, key(session_id="s2"), key(extra={"agent_id": "child-1"}),
                key(extra={"agent_id": "child-2"}), posted(other_skill)[4]["Idempotency-Key"],
                posted(skill_payload(), execution_bound=("other",) + BOUND[1:])[4]["Idempotency-Key"]}

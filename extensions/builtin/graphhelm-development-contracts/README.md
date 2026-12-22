@@ -5,8 +5,8 @@ It ships no binary, no provider, and no code that runs.
 
 ## Entry skills
 
-The inventory is declared in [extension.json](extension.json). Entry skills have `SKILL.md` paths;
-[Keel's reference](skills/keel/REFERENCE.md) is supporting material, not another entry skill.
+The inventory is declared in [extension.json](extension.json). This package carries no Keel rules:
+they are the project's `KEEL.md`, or the `keel` skill of the separately installed `keel` plugin.
 
 | skill | what it produces | what it may never do |
 |---|---|---|
@@ -15,7 +15,6 @@ The inventory is declared in [extension.json](extension.json). Entry skills have
 | [`blind-review`](skills/blind-review/SKILL.md) | one blind verdict on a pinned head, with commands and results | review a change it helped write |
 | [`merge`](skills/merge/SKILL.md) | a pinned squash merge, read back, and a released workspace | merge a head the approval did not name |
 | [`memory-curator`](skills/memory-curator/SKILL.md) | advisory candidates for durable lessons | record anything directly |
-| [`keel`](skills/keel/SKILL.md) | the project's KEEL.md pattern: a scoped card, end-to-end proof first, every Keel value | enforce its own rules; the checks do |
 | [`test-audit`](skills/test-audit/SKILL.md) | an authoring gate, suite audit, or deletion record naming the covering observer | enforce rules or remove a test without a covering-observer record |
 
 For the left-to-right overview of both built-in skill packages, see the

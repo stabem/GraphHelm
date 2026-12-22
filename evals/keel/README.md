@@ -8,8 +8,8 @@ here shows a gain from it.
 
 **Only two of the four rules are still in the skill's rule table**
 ([`plugins/keel/skills/keel/SKILL.md`](../../plugins/keel/skills/keel/SKILL.md)): `keel.rel.deadline`
-and `keel.purpose`, four cases. #3087 removed the `keel.idem` and `keel.bigo.patterns` rows while
-round 2 was running. The exec skill still asks for "idempotent writes, no new slow shape", but names
+and `keel.purpose`, four cases. #3087 removed the `keel.idem` and `keel.bigo.patterns` rows after
+the round 2 cases were written. The exec skill still asks for "idempotent writes, no new slow shape", but names
 neither a request key nor an unbounded cache, so do not expect the skill to move the other three
 cases.
 

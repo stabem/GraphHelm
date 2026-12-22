@@ -46,7 +46,7 @@ They are patterns over the text a run wrote. They run nothing.
   escaped quote outside a string, or after the `)` of a `case` pattern inside a quoted
   substitution. In a substitution written after other text inside a quoted string,
   it finds the command only first or after `|`, `&` or `;`, so it refuses `"got $(env curl -m 5 u)"`.
-- `download-deadline` takes longer with the square of the length on some repeated shapes: about 3 s
+- `download-deadline` takes longer with the square of the length on some repeated shapes: about 10 s
   for 48 KB of them in Node.
 - `download-deadline` counts an option written after the `)` of an unquoted substitution, as in
   `x=$(curl "$1") -m 5`.

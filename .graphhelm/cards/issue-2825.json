@@ -1,0 +1,9 @@
+{
+  "promise": "a pull request that touches tools/evals can be green again: the grader qualification test passes on main, because the shipped skill graphhelm-work is named in the test's skill set and listed as uncovered.",
+  "scopePaths": [
+    "tools/evals/test_grader_qualification.py",
+    ".graphhelm/cards/issue-2825.json"
+  ],
+  "proof": "python -m unittest tools/evals/test_grader_qualification.py (red on origin/main with 1 failure of 12, green with 12 passing); break the UNCOVERED entry once and see test_every_covered_skill_has_a_prompted_case_and_an_unprompted_twin go red, then restore",
+  "journeys": []
+}

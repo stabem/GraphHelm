@@ -298,6 +298,142 @@ class PullRequestMarks(unittest.TestCase):
         aside = list((world.root / "slots" / "pr-mark").glob("tree-dirty-*"))
         self.assertEqual([(path / "litter.txt").read_text(encoding="utf-8") for path in aside], ["left behind"])
 
+    def test_a_marked_head_whose_rerun_was_interrupted_runs_again(self):
+        world = self.world
+        sha = world.pull(1, "green")
+        self.ok(world.mark())
+        world.load()
+        interrupted = {"state": "pending", "context": "graphhelm/reached-tests", "description": "running"}
+        world.data["statuses"][sha].insert(0, interrupted)
+        world.save()
+        self.ok(world.mark())
+        self.assertEqual(world.runs(), [sha, sha])
+        self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
+        world.load()  # GitHub answers null for a status posted without a description
+        world.data["statuses"][sha].insert(0, dict(interrupted, state="success", description=None))
+        world.save()
+        self.ok(world.mark())
+        self.assertEqual(world.runs(), [sha, sha])
+
+    def test_a_broken_state_file_is_set_aside_and_only_tested_heads_turn_green(self):
+        world = self.world
+        work = world.root / "slots" / "pr-mark"
+        work.mkdir(parents=True)
+        red = world.pull(1, "red")
+        self.ok(world.mark())
+        broken = ['{"cut', "null", "[]", '{"%s": 3}' % red, '{"%s": {"owed": ["success", "x"]' % red]
+        for number, text in enumerate(broken, 2):
+            sha = world.pull(number, "green")
+            (work / "state.json").write_text(text, encoding="utf-8")
+            done = self.ok(world.mark())
+            self.assertIn("state.json is broken", done.stdout)
+            self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
+        self.assertEqual(world.marks(red)[-1][0], "failure")
+        self.assertEqual(len(world.runs()), 1 + len(broken))
+        self.assertEqual(sorted(path.read_text(encoding="utf-8") for path in work.glob("state-broken-*")),
+                         sorted(broken))
+
+    def test_a_record_with_a_wrong_field_sets_the_state_file_aside_and_every_head_runs(self):
+        records = [{"attempts": "x"}, {"owed": "x"}, {"owed": ["success"]}, {"steps": "many"}, {"red": "no"},
+                   {"owed": ["success", 3]}, {"owed": ["done", "x"]}]
+        for record in records:
+            with self.subTest(record=record):
+                self.setUp()
+                world = self.world
+                heads = [world.pull(1, "green"), world.pull(2, "green")]  # two plans, so the sort compares them
+                work = world.root / "slots" / "pr-mark"
+                work.mkdir(parents=True)
+                text = json.dumps({heads[0]: record})
+                (work / "state.json").write_text(text, encoding="utf-8")
+                done = self.ok(world.mark())
+                self.assertIn("state.json is broken", done.stdout)
+                self.assertEqual([world.marks(sha)[-1] for sha in heads], [("success", "passed: 1 steps")] * 2)
+                self.ok(world.mark())
+                self.assertEqual(sorted(world.runs()), sorted(heads))
+                self.assertEqual([path.read_text(encoding="utf-8") for path in work.glob("state-broken-*")], [text])
+
+    def test_an_unknown_field_in_a_record_is_ignored_and_the_record_still_counts(self):
+        world = self.world
+        sha = world.pull(1, "green")
+        work = world.root / "slots" / "pr-mark"
+        work.mkdir(parents=True)
+        record = {"attempts": 1, "steps": 7, "red": True, "added later": {"any": "shape"}}
+        (work / "state.json").write_text(json.dumps({sha: record}), encoding="utf-8")
+        done = self.ok(world.mark())
+        self.assertNotIn("state.json is broken", done.stdout)
+        self.assertEqual(world.marks(sha)[0], ("pending", "queued: 7 steps"))
+        self.assertEqual(world.marks(sha)[-1], ("success", "earlier attempt was red; passed: 1 steps"))
+
+    def test_a_pass_touches_no_worktree_but_its_own(self):
+        world = self.world
+        other = world.root / "other session"
+        world.git(world.repo, "worktree", "add", "--detach", other, "origin/main")
+        other.rename(world.root / "away")  # its folder is missing while the pass runs
+        first = world.pull(1, "green")
+        self.ok(world.mark())
+        self.assertIn("other session", world.git(world.repo, "worktree", "list", "--porcelain"))
+        shutil.rmtree(world.root / "slots" / "pr-mark" / "tree")  # its own tree, still recorded
+        second = world.pull(2, "green")
+        self.ok(world.mark())
+        self.assertEqual([world.marks(sha)[-1][0] for sha in (first, second)], ["success", "success"])
+
+    def test_an_override_greens_the_current_head_with_its_reason_and_no_other(self):
+        world = self.world
+        sha = world.pull(1, "red")
+        self.ok(world.mark())
+        before = world.marks(sha)
+        for reason in ([], ["--reason", "  "], ["--reason", "x" * 125]):
+            self.assertEqual(world.mark("--override", "1", *reason).returncode, 2)
+        for number in ("0", "9"):
+            self.assertEqual(world.mark("--override", number, "--reason", "no such pull").returncode, 1)
+        dry = self.ok(world.mark("--override", "1", "--reason", "flaky  runner", "--dry-run"))
+        self.assertIn(f"would post success on {sha[:8]}: owner override: flaky runner", dry.stdout)
+        self.assertEqual(world.marks(sha), before)
+        self.ok(world.mark("--override", "1", "--reason", "x" * 124))
+        overridden = ("success", "owner override: " + "x" * 124)
+        self.assertEqual(world.marks(sha)[-1], overridden)
+        self.ok(world.mark())
+        self.assertEqual((world.runs(), world.marks(sha)[-1]), ([sha], overridden))
+        newer = world.pull(1, "red", steps=2)
+        self.ok(world.mark())
+        self.assertEqual(world.marks(newer)[-1][0], "failure")
+        self.ok(world.mark("--override", "1", "--reason", "go"))
+        self.ok(world.mark("--pr", "1"))
+        self.assertEqual(world.runs().count(newer), 2)
+        self.assertTrue(world.marks(newer)[-1][1].startswith("earlier attempt was red; failed: "))
+
+    def test_a_running_pass_neither_paints_over_an_override_nor_runs_an_overridden_head(self):
+        world = self.world
+        running = world.pull(1, "wait", steps=1)
+        waiting = world.pull(2, "green", steps=2)
+        first = subprocess.Popen(world.command(), env=world.env, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+        try:
+            deadline = time.monotonic() + 60
+            while not world.runs():
+                self.assertLess(time.monotonic(), deadline, "the pass never started its run")
+                time.sleep(0.05)
+            for number in ("1", "2"):
+                self.ok(world.mark("--override", number, "--reason", "ship it"))
+        finally:
+            (world.tools / "release").write_text("", encoding="utf-8")
+            first.wait(timeout=60)
+        overridden = ("success", "owner override: ship it")
+        self.assertEqual([world.marks(sha)[-1] for sha in (running, waiting)], [overridden, overridden])
+        self.assertEqual(world.runs(), [running])
+
+    def test_a_verdict_still_owed_from_before_an_override_is_dropped(self):
+        world = self.world
+        sha = world.pull(1, "green")
+        work = world.root / "slots" / "pr-mark"
+        work.mkdir(parents=True)
+        (work / "state.json").write_text(json.dumps({sha: {"owed": ["failure", "failed: old"]}}), encoding="utf-8")
+        self.ok(world.mark("--override", "1", "--reason", "ship it"))
+        self.ok(world.mark())
+        self.assertEqual(world.marks(sha), [("success", "owner override: ship it")])
+        self.ok(world.mark("--pr", "1"))  # runs again instead of posting what it owed
+        self.assertEqual((world.runs(), world.marks(sha)[-1]), ([sha], ("success", "passed: 1 steps")))
+
     def test_dry_run_prints_and_posts_nothing(self):
         world = self.world
         sha = world.pull(1, "green", steps=4)

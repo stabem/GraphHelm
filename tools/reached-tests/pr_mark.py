@@ -3,6 +3,7 @@
 
 The runner beside this file judges, on a checkout of its own at the exact head. A head from another
 repository runs only when `--pr` names it: its code would run on this machine.
+`--override <PR> --reason "<why>"` is the owner passing the current head by hand.
 """
 import argparse
 import json
@@ -21,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 CONTEXT = "graphhelm/reached-tests"
 ATTEMPTS = 3  # the first run and at most two retries of an `error`
 DESCRIPTION_LIMIT = 140  # GitHub refuses a longer status description
+OVERRIDE = "owner override: "  # a success that starts so is the owner's word, not a run's
 LANE = "pr-mark"
 WHOLE_REASON = "A pull request status covers everything the change reaches"
 SECRET_PARTS = {"PAT", "AUTH"}  # only as a whole word of the name: PATH and GIT_AUTHOR_NAME must pass
@@ -29,6 +31,14 @@ LEADING_PATH = re.compile(r"^([^=]*=)?(?:[A-Za-z]:[\\/]|[\\/]).*[\\/]")
 # A drive root, or a `/` root that opens a quoted string; folder names may hold spaces and apostrophes.
 EMBEDDED_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|(?<=['\"(=])/)(?:[^\\/\"]*[\\/])*")
 FAILURES = (RuntimeError, OSError, ValueError, subprocess.SubprocessError)
+# Every field a pass reads from a head's record, and what it must hold; any other field is ignored.
+RECORD_FIELDS = {
+    "attempts": lambda value: type(value) is int and value >= 0,  # `type`: JSON true is not a count
+    "steps": lambda value: type(value) is int and value >= 0,
+    "red": lambda value: type(value) is bool,
+    "owed": lambda value: (isinstance(value, list) and len(value) == 2  # [state, description] to post
+                           and value[0] in ("success", "failure", "error") and isinstance(value[1], str)),
+}
 
 
 def clean_env(environment):
@@ -67,6 +77,19 @@ def post(args, sha, state, description):
     gh("api", f"repos/{args.github}/statuses/{sha}", "--method", "POST", "--input", "-",
        payload=json.dumps({"state": state, "context": CONTEXT, "description": description}))
     print(f"pr_mark: {state} on {sha[:8]}: {description}")
+
+
+def is_override(marks):
+    return bool(marks) and marks[0]["state"] == "success" and (marks[0]["description"] or "").startswith(OVERRIDE)
+
+
+def post_unless_overridden(args, sha, state, description):
+    """Post a pass's status, unless the owner overrode the head while the pass held it; True when posted."""
+    if is_override(marks_of(args.github, sha)):
+        print(f"pr_mark: {sha[:8]} has an owner override; left as it is")
+        return False
+    post(args, sha, state, description)
+    return True
 
 
 def step_name(argv):
@@ -132,13 +155,14 @@ def checkout(args, work, number, sha):
     """The pass's own clean tree at `sha`. A tree a run left dirty is set aside, never cleaned."""
     tree = work / "tree"
     nightly.git(args.repo, "fetch", "--quiet", "origin", f"pull/{number}/head")
-    if not tree.exists():
-        nightly.git(args.repo, "worktree", "prune")
-    elif nightly.git(tree, "status", "--porcelain"):
+    if tree.exists() and nightly.git(tree, "status", "--porcelain"):
         aside = work / f"tree-dirty-{time.time_ns()}"
         nightly.git(args.repo, "worktree", "move", str(tree), str(aside))
         print(f"pr_mark: an earlier run left the tree dirty; set aside as {aside.name}")
-    nightly.prepare_tree(args.repo, tree, sha)
+    if tree.exists():
+        nightly.prepare_tree(args.repo, tree, sha)
+    else:  # --force takes over this path's own stale record; a prune would drop other sessions' too
+        nightly.git(args.repo, "worktree", "add", "--force", "--detach", str(tree), sha)
     return tree
 
 
@@ -148,16 +172,18 @@ def select(args, pulls, state):
     for pull in pulls:
         sha = pull["headRefOid"]
         record = state.setdefault(sha, {})
+        marks = marks_of(args.github, sha)
+        if is_override(marks):
+            record.pop("owed", None)  # a verdict from before the override must not paint over it
         owed = record.get("owed")
         if owed and not args.dry_run:
             post(args, sha, *owed)
             del record["owed"]
             continue
-        marks = marks_of(args.github, sha)
         errors = sum(mark["state"] == "error" for mark in marks)
         attempts = max(record.get("attempts", 0), errors)
         if not args.pr:
-            if any(mark["state"] in ("success", "failure") for mark in marks):
+            if marks and marks[0]["state"] in ("success", "failure"):  # newest: a later `pending` is unfinished
                 continue
             if attempts >= ATTEMPTS:
                 if marks and marks[0]["state"] == "pending":
@@ -168,20 +194,46 @@ def select(args, pulls, state):
     return chosen
 
 
-def one_pass(args, work):
-    """Plan every chosen head, mark it queued, then run them smallest plan first."""
+def open_pulls(args):
+    """The open pull requests, or only the one the command line names."""
     pulls = json.loads(gh("pr", "list", "--repo", args.github, "--state", "open", "--limit", "200",
                           "--json", "number,headRefOid,isCrossRepository"))
-    state_file = work / "state.json"
+    number = args.override if args.pr is None else args.pr
+    if number is not None:
+        pulls = [pull for pull in pulls if pull["number"] == number]
+        if not pulls:
+            raise RuntimeError(f"pull request {number} is not open")
+    return pulls
+
+
+def usable(record):
+    return isinstance(record, dict) and all(fits(record[name]) for name, fits in RECORD_FIELDS.items()
+                                            if name in record)
+
+
+def load_state(state_file, dry_run):
+    """What earlier passes recorded; a broken file is kept aside for a person, never guessed from."""
     try:
         state = json.loads(state_file.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        state = {}
-    if args.pr:
-        pulls = [pull for pull in pulls if pull["number"] == args.pr]
-        if not pulls:
-            raise RuntimeError(f"pull request {args.pr} is not open")
-    else:
+        return {}
+    except ValueError:
+        state = None  # not JSON: judged below with the wrong shapes
+    if isinstance(state, dict) and all(map(usable, state.values())):
+        return state
+    aside = state_file.with_name(f"state-broken-{time.time_ns()}.json")
+    if not dry_run:
+        os.replace(state_file, aside)
+    print(f"pr_mark: state.json is broken; {'would set it' if dry_run else 'set it'} aside as {aside.name}")
+    return {}
+
+
+def one_pass(args, work):
+    """Plan every chosen head, mark it queued, then run them smallest plan first."""
+    pulls = open_pulls(args)
+    state_file = work / "state.json"
+    state = load_state(state_file, args.dry_run)
+    if not args.pr:
         state = {pull["headRefOid"]: state.get(pull["headRefOid"], {}) for pull in pulls}
         pulls = [pull for pull in pulls if not pull["isCrossRepository"]]
 
@@ -212,7 +264,10 @@ def one_pass(args, work):
                     print(f"pr_mark: pull request {item['number']} has no plan: {error}")
             item["steps"] = record.get("steps")
             size = "plan unknown" if item["steps"] is None else f"{item['steps']} steps"
-            post(args, item["sha"], "pending", f"queued: {size}")
+            if args.pr:  # by hand: this run replaces an earlier override
+                post(args, item["sha"], "pending", f"queued: {size}")
+            elif not post_unless_overridden(args, item["sha"], "pending", f"queued: {size}"):
+                continue
             planned.append(item)
         except FAILURES as error:
             broken += 1
@@ -233,7 +288,8 @@ def one_pass(args, work):
                 print(f"pr_mark: pull request {item['number']} could not be checked out: {error}")
                 report = {"status": "blocked"}
             else:
-                post(args, sha, "pending", "running the reached tests")
+                if not post_unless_overridden(args, sha, "pending", "running the reached tests"):
+                    continue
                 report = run_runner(args, tree, work, base, sha, [])
             status, description = verdict(report, sha, record["attempts"])
             record["red"] = item["red"] or status == "failure"
@@ -241,7 +297,7 @@ def one_pass(args, work):
                 description = f"earlier attempt was red; {description}"
             record["owed"] = [status, description]
             save()
-            post(args, sha, status, description)
+            post_unless_overridden(args, sha, status, description)
             del record["owed"]
             save()
         except FAILURES as error:
@@ -268,11 +324,27 @@ def main(argv=None):
     ap.add_argument("--repo", default=".", help="a checkout of the repository (fetched; its files are not changed)")
     ap.add_argument("--github", default="stabem/GraphHelm")
     ap.add_argument("--root", default="D:/gh", help="build-slot root; the pass keeps its files in <root>/pr-mark")
-    ap.add_argument("--pr", type=int, help="only this pull request, run again even if it is already marked")
+    named = ap.add_mutually_exclusive_group()
+    named.add_argument("--pr", type=int, help="only this pull request, run again even if it is already marked")
+    named.add_argument("--override", type=int, metavar="PR", help="mark its current head green on the owner's word")
+    ap.add_argument("--reason", help="why the owner overrides; it becomes the status description")
     ap.add_argument("--dry-run", action="store_true", help="plan, print what would be posted, post nothing")
     ap.add_argument("--timeout", type=float, default=3600, help="hard limit in seconds for one head")
     ap.add_argument("--follow-main", action="store_true", help="first move this file's checkout to origin/main")
     args = ap.parse_args(argv)
+    if args.override is None and args.reason is not None:
+        ap.error("--reason goes with --override")
+    if args.override is not None:  # takes no lock and no state: a pass may hold them for hours
+        reason = " ".join((args.reason or "").split())
+        room = DESCRIPTION_LIMIT - len(OVERRIDE)
+        if not 0 < len(reason) <= room:  # refused, not cut: the description is the only record of the reason
+            ap.error(f'--override needs --reason "<why>" of 1 to {room} characters; this one has {len(reason)}')
+        try:
+            post(args, open_pulls(args)[0]["headRefOid"], "success", OVERRIDE + reason)
+        except FAILURES as error:
+            print(f"pr_mark: override failed: {error}")
+            return 1
+        return 0
     work = Path(args.root).resolve() / "pr-mark"
     work.mkdir(parents=True, exist_ok=True)
     if sys.stdout is None:  # pythonw: the scheduled task has no console, so keep a log

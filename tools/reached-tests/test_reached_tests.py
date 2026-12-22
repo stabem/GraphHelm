@@ -1071,6 +1071,16 @@ class Reach(unittest.TestCase):
                 self.assertIn("python -m unittest tools/keel-plugin/test_keel_plugin.py", tools, changed)
                 self.assertEqual(other, [], changed)
 
+    def test_the_merge_guard_file_reaches_the_guard_test(self):
+        # Unmapped, the runner refuses the whole plan and the head can never be marked (#3072).
+        with tempfile.TemporaryDirectory() as repo:
+            guard = Path(repo, "plugins", "keel", "hooks")
+            guard.mkdir(parents=True)
+            (guard / "test_keel_merge_guard.py").write_text("", encoding="utf-8")
+            *_, tools, _, other = reach(".graphhelm/keel-guard.json", repo=repo)
+            self.assertTrue(any("test_keel_merge_guard.py" in tool for tool in tools), tools)
+            self.assertEqual(other, [])
+
     def test_an_event_store_append_change_reaches_the_planted_defect_anchors(self):
         # #1476: the planted defects are exact-text anchors in local.rs. An edit there must run the
         # anchor check, or a moved anchor silently turns a defect from caught into unobserved.

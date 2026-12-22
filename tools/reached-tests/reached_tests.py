@@ -814,6 +814,12 @@ def reach(changed, packages, embedded, repo=None):
             if root is not None and (root / observer).is_file():
                 tools.add(python_test_tool(root, observer))
                 hit = True
+        # #3072: the merge guard's project file; a broken one refuses every merge.
+        if path == ".graphhelm/keel-guard.json":
+            observer = "plugins/keel/hooks/test_keel_merge_guard.py"
+            if root is not None and (root / observer).is_file():
+                tools.add(python_test_tool(root, observer))
+                hit = True
         # #1476: the planted defects anchor on exact text in the event store append; an edit there
         # runs the anchor check so a moved anchor is seen before a defect turns unobserved.
         if path == "core/events/src/local.rs":

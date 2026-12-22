@@ -156,7 +156,7 @@ class SubagentHookTests(unittest.TestCase):
         context = json.loads(result.stdout)["hookSpecificOutput"]
         self.assertEqual(context["hookEventName"], "SubagentStart")
         self.assertIn("Reuse current task evidence before tools", context["additionalContext"])
-        self.assertIn("code-index build/query", context["additionalContext"])
+        self.assertIn("graphhelm --json tool code-index query", context["additionalContext"])
         self.assertLessEqual(len(context["additionalContext"]), 900)
         self.assertEqual(len(Handler.requests), 1)
         signal = Handler.requests[0][2]["signal"]
@@ -168,7 +168,7 @@ class SubagentHookTests(unittest.TestCase):
         self.assertEqual(Handler.requests[0][2]["signal"]["source"]["id"], "codex-session-parent-1")
         repeated = self.run_hook("start")
         self.assertEqual(json.loads(repeated.stdout)["hookSpecificOutput"]["hookEventName"], "SubagentStart")
-        self.assertIn("code-index build/query", json.loads(repeated.stdout)["hookSpecificOutput"]["additionalContext"])
+        self.assertIn("graphhelm --json tool code-index query", json.loads(repeated.stdout)["hookSpecificOutput"]["additionalContext"])
         self.assertEqual(len(Handler.requests), 1)
 
     def test_long_parent_uses_same_bounded_actor_identity(self):

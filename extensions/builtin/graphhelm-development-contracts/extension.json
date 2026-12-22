@@ -627,7 +627,7 @@
           "id": "host/codex",
           "kind": "host-adapter",
           "path": ".codex-plugin/plugin.json",
-      "sha256": "sha256:80d1f236906d2fc0a5fd5da0eacb4163a67b3cfe7b385123b87ae934a8b2d965",
+      "sha256": "sha256:e955f81de94c32b77dc934de86c55433f0e825c3f0c0680d67e054cdd0df195e",
           "effects": [
             "host.discover"
           ],

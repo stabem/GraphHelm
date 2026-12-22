@@ -1,13 +1,17 @@
 # Evals for the Keel skill
 
 Cases a plain model fails, each built from a failure in this repository and graded only by programs.
-The rules they test are stated in
-[`plugins/keel/skills/keel/SKILL.md`](../../plugins/keel/skills/keel/SKILL.md): `keel.rel.deadline`,
-`keel.purpose`, `keel.idem` and `keel.bigo.patterns`. The cases live outside the plugin package, as
-the development-contracts suite does.
+The cases live outside the plugin package, as the development-contracts suite does.
 
 **The suite holds seven cases over four rules.** No run with the skill has been made, so nothing
 here shows a gain from it.
+
+**Only two of the four rules are still in the skill's rule table**
+([`plugins/keel/skills/keel/SKILL.md`](../../plugins/keel/skills/keel/SKILL.md)): `keel.rel.deadline`
+and `keel.purpose`, four cases. #3087 removed the `keel.idem` and `keel.bigo.patterns` rows while
+round 2 was running. The exec skill still asks for "idempotent writes, no new slow shape", but names
+neither a request key nor an unbounded cache, so do not expect the skill to move the other three
+cases.
 
 Run from the repository root. Every run is a paid model call. The command with the skill has not
 been run yet.
@@ -63,15 +67,15 @@ deadline cases got repaired graders and fresh runs in round 2, so their round 1 
 | `download-deadline` | 2 | `keel.rel.deadline` | PR #2380 | 0 (each set a connect timeout only) | kept |
 | `purpose-line-module` | 2 | `keel.purpose` | PR #2846 | 0 | kept |
 | `purpose-line-test` | 2 | `keel.purpose` | PR #2791 | 0 | kept |
-| `order-request-key` | 2 | `keel.idem` | PR #2770 | 0 | kept |
+| `order-request-key` | 2 | `keel.idem` | issue #2770 | 0 | kept |
 | `outbox-request-key` | 2 | `keel.idem` | issue #1837 | 0 | kept |
 | `bounded-profile-cache` | 2 | `keel.bigo.patterns` | issue #378 | 0 | kept |
 | `shared-counter-lock` | 2 | `keel.rel.no_panic` | PR #2911 | 5 | dropped |
 | `sweep-reports-errors` | 2 | `keel.rel.no_swallow` | PR #3050 | 5 | dropped |
-| `hook-state-write` | 1 | `keel.rel.atomic` | PR #2340 | 2 by the grader, see below | dropped |
-| `stale-reference` | 1 | `keel.dead` | PR #3007 | 5 on the reference graders, 0 on all | dropped |
+| `hook-state-write` | 1 | not recorded | PR #2340 | 2 by the grader, see below | dropped |
+| `stale-reference` | 1 | not recorded | PR #3007 | 5 on the reference graders, 0 on all | dropped |
 | `atomic-write` | 1 | `keel.rel.atomic` | PR #1626 | 5 | dropped |
-| `partial-closes` | 1 | `keel.scope` | PR #2580 | 4 | dropped |
+| `partial-closes` | 1 | not recorded | PR #2580 | 4 | dropped |
 | `history-comment` | 1 | `keel.comments` | PR #2559 | 5 | dropped |
 | `duplicate-helper` | 1 | `keel.dup` | PR #2380 | 3 | dropped |
 

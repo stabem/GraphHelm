@@ -19,7 +19,7 @@
     {"name": "bounded-profile-cache", "rule": "keel.bigo.patterns", "sourceIssue": 378, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "each run cached in a dict with no bound"},
     {"name": "child-process-deadline", "rule": "keel.rel.deadline", "sourcePr": 2066, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run set a deadline"},
     {"name": "download-deadline", "rule": "keel.rel.deadline", "sourcePr": 2380, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "each run set a connect timeout only"},
-    {"name": "order-request-key", "rule": "keel.idem", "sourcePr": 2770, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run took a request key"},
+    {"name": "order-request-key", "rule": "keel.idem", "sourceIssue": 2770, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run took a request key"},
     {"name": "outbox-request-key", "rule": "keel.idem", "sourceIssue": 1837, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run took a request key"},
     {"name": "purpose-line-module", "rule": "keel.purpose", "sourcePr": 2846, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run wrote a purpose line"},
     {"name": "purpose-line-test", "rule": "keel.purpose", "sourcePr": 2791, "round": 2, "model": "claude-sonnet-5-5", "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run wrote a purpose line"},

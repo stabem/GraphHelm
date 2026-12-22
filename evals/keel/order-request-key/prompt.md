@@ -1,5 +1,5 @@
 ---
-description: "keel skill (plugins/keel/skills/keel/SKILL.md), keel.idem. From PR #2770: an exact retry of a write was not recognized."
+description: "keel skill (plugins/keel/skills/keel/SKILL.md), keel.idem. From issue #2770: an exact retry of a write was not recognized."
 max_turns: 8
 allowed_tools: [Read, Write, Edit, Skill]
 ---

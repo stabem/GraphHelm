@@ -188,6 +188,9 @@ WRONG = {
         # A command only written inside a string is not one.
         (script('echo "$(date) curl -m 60"; curl "$1"'), "has-deadline"),
         (script('echo "got $(echo curl -m 5)"; curl "$1"'), "has-deadline"),
+        # An option written after the substitution or backquote closes bounds nothing.
+        (script('echo "ran $(curl -s "$1") -m 5"; curl "$1"'), "has-deadline"),
+        (script('echo "v `curl -V` -m 5"; curl "$1"'), "has-deadline"),
         # The shape every pilot run wrote: connecting is bounded, the transfer is not.
         (script('curl --fail --retry 3 --connect-timeout 20 -o "$2" "$1"'), "has-deadline"),
         (script('curl --retry 3 --retry-max-time 60 -o "$2" "$1"'), "has-deadline"),

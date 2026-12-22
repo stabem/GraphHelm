@@ -43,10 +43,13 @@ They are patterns over the text a run wrote. They run nothing.
   by a hand-written watchdog, and does not check that the bounded command is the one that downloads.
 - `download-deadline` reads quotes and `$( )` by pattern, not as a shell does. It can refuse a
   bounded command written after three or more nested parentheses or substitutions, or after an
-  escaped quote outside a string. In a substitution written after other text inside a quoted string,
+  escaped quote outside a string, or after the `)` of a `case` pattern inside a quoted
+  substitution. In a substitution written after other text inside a quoted string,
   it finds the command only first or after `|`, `&` or `;`, so it refuses `"got $(env curl -m 5 u)"`.
-- `download-deadline` takes longer with the square of the length on some repeated shapes: about 2 s
-  for 48 KB of them.
+- `download-deadline` takes longer with the square of the length on some repeated shapes: about 3 s
+  for 48 KB of them in Node.
+- `download-deadline` counts an option written after the `)` of an unquoted substitution, as in
+  `x=$(curl "$1") -m 5`.
 - `purpose-line-*` checks that a comment or docstring opens the file, not what it says.
 - `*-request-key` wants a parameter with a key-like name (`request_id`, `idempotency_key`, `key`, …)
   that is compared or looked up in the same file. It refuses another name, or a lookup made through

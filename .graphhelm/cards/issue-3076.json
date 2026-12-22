@@ -3,7 +3,7 @@
   "scopePaths": [
     "extensions/builtin/graphhelm-development-contracts",
     "core/protocols/tests/fixtures/canonical-goldens/graphhelm-development-contracts.json",
-    "tools/reached-tests/plugin-shipped-digests.json",
+    
     "tools/keel-plugin",
     "apps/cli/src/commands/adoption.rs",
     "apps/cli/tests",

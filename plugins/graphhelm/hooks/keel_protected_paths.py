@@ -96,7 +96,10 @@ def _project(repo):
 
 def _checkout(path):
     """The work tree that holds `path`, read from the parents as they are spelled, or None."""
-    return next((folder for folder in path.parents if (folder / ".git").exists()), None)
+    for folder in path.parents:
+        if (folder / ".git").exists():
+            return folder
+    return None
 
 
 def _spellings(path, cwd):

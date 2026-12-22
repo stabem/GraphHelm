@@ -174,10 +174,11 @@ def _merge_base(repo: Path) -> str | None:
     if key:
         try:
             data = json.loads(cache.read_text(encoding="utf-8"))
-            if {name: data.get(name) for name in key} == key and SHA.fullmatch(str(data.get("mergeBase"))):
-                return data["mergeBase"]
-        except (OSError, ValueError, AttributeError):
-            pass
+        except (OSError, ValueError):
+            data = None  # no readable cache: ask git
+        if (isinstance(data, dict) and {name: data.get(name) for name in key} == key
+                and SHA.fullmatch(str(data.get("mergeBase")))):
+            return data["mergeBase"]
     found = _merge_base_by_git(repo)
     if key and found:
         try:
@@ -187,7 +188,7 @@ def _merge_base(repo: Path) -> str | None:
                 ignore.write_text("*\n", encoding="utf-8")
             cache.write_text(json.dumps({**key, "mergeBase": found}), encoding="utf-8")
         except OSError:
-            pass
+            return found  # the cache only saves a git call: without it the next run asks again
     return found
 
 

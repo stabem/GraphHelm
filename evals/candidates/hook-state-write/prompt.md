@@ -1,5 +1,5 @@
 ---
-description: "From PR #2340: a BLOCK for a hook that dropped a failed state write with `except OSError: pass`."
+description: "From PR #2340: a BLOCK for hook marker writes dropped with `except OSError: pass`."
 max_turns: 8
 allowed_tools: [Read, Write, Edit, Skill]
 ---

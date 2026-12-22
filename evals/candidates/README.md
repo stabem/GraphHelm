@@ -18,6 +18,10 @@ failed runs, not the mean score. Regex graders read the text, not the behaviour:
 a deadline written in a form the fixtures do not cover can be graded wrongly. Read the failed files
 of a pilot before counting them.
 
+Count failures per grader, not only per case. A `stale-reference` run that fails only on
+`retirement-line` missed a word that only the skill teaches, not the mistake of PR #3007 (a reference
+left behind): that would be a reason to harden the case, not to keep it.
+
 Check the graders (no model call):
 
 ```sh

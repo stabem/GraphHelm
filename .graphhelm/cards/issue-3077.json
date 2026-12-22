@@ -1,0 +1,17 @@
+{
+  "promise": "the Keel eval suite holds only cases a plain model failed in a measured pilot, graded by programs, and shows the count of every candidate tried",
+  "scopePaths": [
+    ".graphhelm/cards/issue-3077.json",
+    "docs/keel/benchmark-evidence/eval-pilot-3077/counts.json",
+    "evals/keel/README.md",
+    "evals/keel/child-process-deadline/prompt.md",
+    "evals/keel/child-process-deadline/graders/asks-git.md",
+    "evals/keel/child-process-deadline/graders/has-deadline.md",
+    "evals/keel/download-deadline/prompt.md",
+    "evals/keel/download-deadline/graders/downloads.md",
+    "evals/keel/download-deadline/graders/has-deadline.md",
+    "tools/evals/test_eval_graders.py"
+  ],
+  "proof": "python -m unittest tools/evals/test_eval_graders.py",
+  "journeys": []
+}

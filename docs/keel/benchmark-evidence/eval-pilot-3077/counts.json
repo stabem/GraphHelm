@@ -1,0 +1,19 @@
+{
+  "issue": 3077,
+  "date": "2026-12-22",
+  "model": "claude-sonnet-5-5",
+  "claudeVersion": "2.1.346",
+  "arm": "without skills",
+  "keptWhenPassesAtMost": 2,
+  "costUsdReported": 1.46,
+  "candidates": [
+    {"name": "child-process-deadline", "sourcePr": 2066, "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "no run set a deadline"},
+    {"name": "download-deadline", "sourcePr": 2380, "runs": 5, "passesAllGraders": 0, "kept": true, "reason": "each run set a connect timeout only"},
+    {"name": "hook-state-write", "sourcePr": 2340, "runs": 5, "passesAllGraders": 2, "passesAsLostWrite": 4, "passesAsAnySilentHandler": 1, "kept": false, "reason": "the grader's failures are not clearly the defect"},
+    {"name": "stale-reference", "sourcePr": 3007, "runs": 5, "passesAllGraders": 0, "passesReferenceGraders": 5, "kept": false, "reason": "decided on the reference graders; only the Retirement line was missing"},
+    {"name": "atomic-write", "sourcePr": 1626, "runs": 5, "passesAllGraders": 5, "kept": false, "reason": "over the bar"},
+    {"name": "partial-closes", "sourcePr": 2580, "runs": 5, "passesAllGraders": 4, "kept": false, "reason": "over the bar"},
+    {"name": "history-comment", "sourcePr": 2559, "runs": 5, "passesAllGraders": 5, "kept": false, "reason": "over the bar"},
+    {"name": "duplicate-helper", "sourcePr": 2380, "runs": 5, "passesAllGraders": 3, "kept": false, "reason": "over the bar"}
+  ]
+}

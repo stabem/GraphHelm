@@ -59,13 +59,15 @@ else:
     if act == "litter":
         (tree / "litter.txt").write_text("left behind", encoding="utf-8")
     long = [r"C:\Program Files\Py\python.exe", "/home/someone/wt/tools/test_a.py",
-            r"--config=C:\Users\someone\c.toml", "open('D:/gh/x/y.py')"] + ["filter_word"] * 30
+            r"--config=C:\Users\someone\c.toml", "open('D:/gh/x/y.py')", "open('C:/Users/John Doe/x.py')",
+            "open('/home/John Doe/z.py')", "tools/test_b.py"] + ["filter_word"] * 30
     done = [{"index": 0, "argv": ["cargo", "fmt"], "returncode": 0}]
     if act == "red":
         done.append({"index": 1, "argv": long, "returncode": 1})
     status = {"red": "failed", "incomplete": "incomplete", "budget": "budgetExceeded"}.get(act, "passed")
     report = {"status": status, "completed": done, "error": r"secret detail C:\Users\someone"}
 report.update({"headBefore": actual, "headAfter": actual})
+report.update({key: "0" * 40 for key in plan.get("elsewhere", [])})
 Path(value("--output")).write_text(json.dumps(report), encoding="utf-8")
 '''
 
@@ -99,7 +101,8 @@ class World:
         self.env = dict(os.environ, PATH=str(binary) + os.pathsep + os.environ["PATH"],
                         GIT_AUTHOR_NAME="Fixture", GIT_AUTHOR_EMAIL="fixture@example.invalid",
                         GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="fixture@example.invalid")
-        self.env.pop("MAIN_WHOLE_RUN_REEXEC", None)
+        for name in ("MAIN_WHOLE_RUN_REEXEC", "PYTHONDONTWRITEBYTECODE"):  # the scheduled task has neither
+            self.env.pop(name, None)
         origin, self.repo, self.seed = root / "origin.git", root / "primary", root / "seed"
         self.git(root, "init", "--bare", "--initial-branch=main", origin)
         self.git(root, "clone", origin, self.seed)
@@ -176,9 +179,11 @@ class PullRequestMarks(unittest.TestCase):
                                               ("success", "passed: 1 steps")])
         state, words = world.marks(red)[-1]
         self.assertEqual(state, "failure")
-        self.assertTrue(words.startswith("failed: python.exe test_a.py --config=c.toml open('y.py') filter_word"), words)
+        self.assertTrue(words.startswith("failed: python.exe test_a.py --config=c.toml open('y.py') open('x.py') open('z.py') "
+                                         "tools/test_b.py filter_word"), words)
         self.assertEqual(len(words), 140)
         self.assertNotIn("someone", words)
+        self.assertNotIn("Doe", words)
         self.ok(world.mark())
         self.assertEqual(world.runs(), [green, red])
 
@@ -192,6 +197,35 @@ class PullRequestMarks(unittest.TestCase):
             errors = [text for state, text in world.marks(sha) if state == "error"]
             self.assertEqual(errors, [f"no verdict, run {words} (attempt {n})" for n in (1, 2, 3)])
             self.assertEqual(world.runs().count(sha), 3)
+
+    def test_a_report_for_another_head_is_no_verdict(self):
+        world = self.world
+        heads = [world.pull(1, "green", elsewhere=["headBefore"]), world.pull(2, "green", elsewhere=["headAfter"]),
+                 world.pull(3, "red", elsewhere=["headBefore", "headAfter"])]
+        self.ok(world.mark())
+        for sha in heads:
+            self.assertEqual(world.marks(sha)[-1], ("error", "no verdict, run incomplete (attempt 1)"))
+
+    def test_a_checkout_that_keeps_failing_ends_in_error_and_stays_there(self):
+        world = self.world
+        planned = world.pull(1, "incomplete")  # its plan is cached before its ref goes away
+        unplanned = world.pull(2, "green")
+        healthy = world.pull(3, "green")
+        origin = world.root / "origin.git"
+        world.git(origin, "update-ref", "-d", "refs/pull/2/head")
+        world.mark()
+        self.assertEqual([state for state, _ in world.marks(healthy)][-1:], ["success"])
+        world.git(origin, "update-ref", "-d", "refs/pull/1/head")
+        for _ in range(3):
+            world.mark()
+        settled = [world.marks(planned), world.marks(unplanned)]
+        world.mark()
+        self.assertEqual([world.marks(planned), world.marks(unplanned)], settled)
+        blocked = "no verdict, run blocked before any step (attempt {})"
+        for marks, first in zip(settled, ("no verdict, run incomplete (attempt 1)", blocked.format(1))):
+            self.assertEqual([words for state, words in marks if state == "error"],
+                             [first, blocked.format(2), blocked.format(3)])
+            self.assertEqual(marks[-1][0], "error")
 
     def test_a_rerun_by_hand_says_an_earlier_attempt_was_red(self):
         world = self.world
@@ -247,10 +281,11 @@ class PullRequestMarks(unittest.TestCase):
         world = self.world
         world.pull(1, "green")
         planted = {"GH_TOKEN": "x", "GITHUB_TOKEN": "x", "ANTHROPIC_API_KEY": "x", "NPM_TOKEN": "x",
-                   "DB_PASSWORD": "x", "CLIENT_SECRET": "x", "AZURE_PAT": "x", "SENTRY_DSN": "x"}
+                   "DB_PASSWORD": "x", "CLIENT_SECRET": "x", "AZURE_PAT": "x", "SENTRY_DSN": "x",
+                   "PGPASS": "x", "PRIVATEKEY": "x", "api-key": "x"}
         self.ok(world.mark(env=planted))
         seen = json.loads((world.tools / "env.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(set(planted) & {name.upper() for name in seen}), [])
+        self.assertEqual(sorted({name.upper() for name in planted} & {name.upper() for name in seen}), [])
         self.assertIn("PATH", {name.upper() for name in seen})
 
     def test_a_tree_left_dirty_is_set_aside_and_the_next_head_still_runs(self):
@@ -274,7 +309,7 @@ class PullRequestMarks(unittest.TestCase):
         world = self.world
         files = {f"tools/reached-tests/{name}": (world.tools / name).read_text(encoding="utf-8")
                  for name in ("pr_mark.py", "main_whole_run.py", "run_reached.py", "gh.py")}
-        world.commit(files, branch="main")
+        world.commit(dict(files, **{".gitignore": "__pycache__/\n"}), branch="main")
         world.git(world.repo, "fetch", "origin", "main")
         follower = world.root / "follower"
         world.git(world.repo, "worktree", "add", "--detach", follower, "origin/main")

@@ -23,10 +23,11 @@ ATTEMPTS = 3  # the first run and at most two retries of an `error`
 DESCRIPTION_LIMIT = 140  # GitHub refuses a longer status description
 LANE = "pr-mark"
 WHOLE_REASON = "A pull request status covers everything the change reaches"
-SECRET_PARTS = {"KEY", "PAT", "AUTH", "DSN", "COOKIE", "CREDENTIAL", "CREDENTIALS"}
-SECRET_WORDS = ("TOKEN", "SECRET", "PASSWORD", "PASSWD", "APIKEY")
+SECRET_PARTS = {"PAT", "AUTH"}  # only as a whole word of the name: PATH and GIT_AUTHOR_NAME must pass
+SECRET_WORDS = ("TOKEN", "SECRET", "PASS", "KEY", "CREDENTIAL", "COOKIE", "DSN")
 LEADING_PATH = re.compile(r"^([^=]*=)?(?:[A-Za-z]:[\\/]|[\\/]).*[\\/]")
-EMBEDDED_PATH = re.compile(r"[A-Za-z]:[\\/](?:[^\\/\s'\"]*[\\/])*")
+# A drive root, or a `/` root that opens a quoted string; folder names may hold spaces and apostrophes.
+EMBEDDED_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|(?<=['\"(=])/)(?:[^\\/\"]*[\\/])*")
 FAILURES = (RuntimeError, OSError, ValueError, subprocess.SubprocessError)
 
 
@@ -34,7 +35,7 @@ def clean_env(environment):
     """The environment the pull request's code gets: nothing named like a token or a key."""
     def secret(name):
         upper = name.upper()
-        return (upper.startswith(("GH_", "GITHUB_")) or bool(SECRET_PARTS & set(upper.split("_")))
+        return (upper.startswith(("GH_", "GITHUB_")) or bool(SECRET_PARTS & set(re.split(r"[^A-Z0-9]+", upper)))
                 or any(word in upper for word in SECRET_WORDS))
 
     return {name: value for name, value in environment.items()
@@ -201,10 +202,14 @@ def one_pass(args, work):
         try:
             record = state[item["sha"]]
             if "steps" not in record:
-                tree = checkout(args, work, item["number"], item["sha"])
-                report = run_runner(args, tree, work, base, item["sha"], ["--plan"])
-                if report.get("status") == "planned":
-                    record["steps"] = len(report["plan"]["steps"])
+                try:
+                    tree = checkout(args, work, item["number"], item["sha"])
+                    report = run_runner(args, tree, work, base, item["sha"], ["--plan"])
+                    if report.get("status") == "planned":
+                        record["steps"] = len(report["plan"]["steps"])
+                except FAILURES as error:  # the head stays queued, so its run counts the attempt
+                    broken += 1
+                    print(f"pr_mark: pull request {item['number']} has no plan: {error}")
             item["steps"] = record.get("steps")
             size = "plan unknown" if item["steps"] is None else f"{item['steps']} steps"
             post(args, item["sha"], "pending", f"queued: {size}")
@@ -219,11 +224,17 @@ def one_pass(args, work):
     for item in sorted(planned, key=lambda item: (item["steps"] or 0, item["number"])):
         sha, record = item["sha"], state[item["sha"]]
         try:
-            tree = checkout(args, work, item["number"], sha)
             record["attempts"] = item["attempts"] + 1
-            save()  # counted before the run, so a killed pass still counts
-            post(args, sha, "pending", "running the reached tests")
-            report = run_runner(args, tree, work, base, sha, [])
+            save()  # counted before the checkout, so a failed one or a killed pass still counts
+            try:
+                tree = checkout(args, work, item["number"], sha)
+            except FAILURES as error:
+                broken += 1
+                print(f"pr_mark: pull request {item['number']} could not be checked out: {error}")
+                report = {"status": "blocked"}
+            else:
+                post(args, sha, "pending", "running the reached tests")
+                report = run_runner(args, tree, work, base, sha, [])
             status, description = verdict(report, sha, record["attempts"])
             record["red"] = item["red"] or status == "failure"
             if item["red"]:

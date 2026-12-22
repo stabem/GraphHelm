@@ -22,6 +22,26 @@ from pathlib import Path, PurePosixPath
 ROOT = Path(__file__).resolve().parents[2]
 ENTRY_POINTS = ("README.md", "AGENTS.md", "docs/INDEX.md")
 
+# #3079: an agent pays for an instruction file on every read. Maximum bytes per file, with line
+# endings counted as LF.
+SIZE_BUDGETS = {
+    "docs/process/LANES.md": 22_000,
+}
+
+
+def over_budget(root: Path, budgets: dict[str, int]) -> list[str]:
+    """One message per file of `budgets` that is larger than its maximum."""
+    found = []
+    for name, maximum in budgets.items():
+        size = len((root / name).read_bytes().replace(b"\r\n", b"\n"))
+        if size > maximum:
+            found.append(
+                f"{name} is {size} bytes, over its budget of {maximum}. Cut it: drop history, "
+                "explanations said twice and text a command's --help already gives, or link to the "
+                "file that owns the rule. Raise the budget only in a change that says why."
+            )
+    return found
+
 # [text](target) and [text]: target, skipping images. A target is cut at its anchor or title.
 INLINE = re.compile(r"(?<!!)\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 REFERENCE = re.compile(r"^\s*\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+\"[^\"]*\")?\s*$", re.M)
@@ -133,6 +153,12 @@ class DocsReachabilityTest(unittest.TestCase):
             )
             # A missing non-Markdown target is dead too; an existing file or folder is not (#2450).
             self.assertEqual(dead, {"docs/a/one.md": {"docs/a/gone.md", "docs/a/lost.json"}})
+
+
+class SizeBudgets(unittest.TestCase):
+    def test_no_instruction_file_is_over_its_size_budget(self):
+        found = over_budget(ROOT, SIZE_BUDGETS)
+        self.assertEqual(found, [], "\n".join(found))
 
 
 if __name__ == "__main__":

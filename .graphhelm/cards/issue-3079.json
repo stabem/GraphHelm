@@ -1,0 +1,10 @@
+{
+  "promise": "docs/process/LANES.md goes from 54 KB to at most 22 KB with no rule lost by accident, and a test fails when the file grows past its budget again.",
+  "scopePaths": [
+    "docs/process/LANES.md",
+    "tools/docs-guard/test_docs_reachable.py",
+    ".graphhelm/cards/issue-3079.json"
+  ],
+  "proof": "python -m pytest tools/docs-guard/test_docs_reachable.py tools/docs-guard/test_no_duplicate_rules.py tools/task-record/test_task_record.py; python tools/reached-tests/run_reached.py --base origin/main; break-once: the budget test is red on the parent's LANES.md",
+  "journeys": []
+}

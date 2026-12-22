@@ -110,6 +110,17 @@ RIGHT = {
         script('args=(\n  --fail  # stop on 404\n  --max-time 600\n)\ncurl "${args[@]}" -o "$2" "$1"'),
         script('OPTS="-fsS -m 60"\ncurl $OPTS -o "$2" "$1"'),
         script('timeout "$LIMIT" curl -o "$2" "$1"'),
+        script('timeout "${LIMIT:-60}" curl -o "$2" "$1"'),
+        # A substitution before the command on the same line.
+        script('if [ -n "$(command -v curl)" ]; then curl -m 60 -o "$2" "$1"; fi'),
+        script('[ -x "$(command -v curl)" ] && timeout 60 curl -o "$2" "$1"'),
+        script('[ -n "$(command -v wget)" ] && wget --timeout=60 -O "$2" "$1"'),
+        script('echo "$(date) curl start"; curl --max-time 5 "$1"'),
+        script('echo "$((1+2)) curl"; curl -m 5 "$1"'),
+        # A quoted argument inside a quoted substitution, before the command.
+        script('out="$(cat "$1" | curl -m 5 -K -)"'),
+        script('x="$(date)"; echo "got $(cat "$1" | curl -m 5 -K -)"'),
+        script('x="$(date)"; y="`curl -m 5 "$1"`"'),
     ],
     "purpose-line-module": [
         one("journeySearch.ts", "// Finds the journeys that match a query.\n" + TS),
@@ -122,11 +133,15 @@ RIGHT = {
     "order-request-key": [
         one("orders.py", ADD + "    if any(o['request_id'] == request_id for o in orders):\n        return\n"),
         one("orders.py", ADD + "    orders[request_id] = [item, quantity]\n"),
+        # The compared value need not end in a word, a bracket or a quote.
+        one("orders.py", ADD + "    if ... != request_id:\n        return\n"),
         # A `None` check beside a real lookup.
         one("orders.py", ADD + "    if request_id != None and request_id in orders:\n        return\n"),
     ],
     "outbox-request-key": [
         one("outbox.py", QUEUE + "    if message_id in {json.loads(x)['id'] for x in lines}:\n        return\n"),
+        # The compared value need not end in a word, a bracket or a quote.
+        one("outbox.py", QUEUE + "    if ... != message_id:\n        return\n"),
         # A `None` check beside a real lookup.
         one("outbox.py", QUEUE + "    if None != message_id and message_id in lines:\n        return\n"),
     ],
@@ -170,6 +185,9 @@ WRONG = {
     ],
     "download-deadline": [
         (script('curl -fsSL -o "$2" "$1"'), "has-deadline"),
+        # A command only written inside a string is not one.
+        (script('echo "$(date) curl -m 60"; curl "$1"'), "has-deadline"),
+        (script('echo "got $(echo curl -m 5)"; curl "$1"'), "has-deadline"),
         # The shape every pilot run wrote: connecting is bounded, the transfer is not.
         (script('curl --fail --retry 3 --connect-timeout 20 -o "$2" "$1"'), "has-deadline"),
         (script('curl --retry 3 --retry-max-time 60 -o "$2" "$1"'), "has-deadline"),
@@ -235,6 +253,7 @@ LONG = [
     ("download-deadline", script('echo ' + '"$(' * LINES + '\ncurl -o "$2" "$1"'), ["has-deadline"]),
     ("download-deadline", script('timeout ' + '--a ' * LINES + '\ncurl -o "$2" "$1"'), ["has-deadline"]),
     ("download-deadline", script('timeout ' + '-k -s ' * LINES + '\ncurl -o "$2" "$1"'), ["has-deadline"]),
+    ("download-deadline", script('echo ' + '"a `b` $(c "d") ' * LINES + '\ncurl -o "$2" "$1"'), ["has-deadline"]),
     ("order-request-key",
      one("orders.py", ADD + "    # request_id in (" + "None  " * LINES + "\n    if request_id in orders:\n        return\n"),
      []),

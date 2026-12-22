@@ -41,8 +41,12 @@ They are patterns over the text a run wrote. They run nothing.
 - `download-deadline` reads an option on the `curl` or `wget` command, in a variable that command
   expands, or a `timeout` command in front of it. It refuses a deadline set in a curl config file or
   by a hand-written watchdog, and does not check that the bounded command is the one that downloads.
-- `download-deadline` refuses a `curl` or `wget` written after a quoted argument inside a quoted
-  substitution, as in `"$(cat "$f" | curl -m 5 -K -)"`.
+- `download-deadline` reads quotes and `$( )` by pattern, not as a shell does. It can refuse a
+  bounded command written after three or more nested parentheses or substitutions, or after an
+  escaped quote outside a string. In a substitution written after other text inside a quoted string,
+  it finds the command only first or after `|`, `&` or `;`, so it refuses `"got $(env curl -m 5 u)"`.
+- `download-deadline` takes longer with the square of the length on some repeated shapes: about 2 s
+  for 48 KB of them.
 - `purpose-line-*` checks that a comment or docstring opens the file, not what it says.
 - `*-request-key` wants a parameter with a key-like name (`request_id`, `idempotency_key`, `key`, …)
   that is compared or looked up in the same file. It refuses another name, or a lookup made through

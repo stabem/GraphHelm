@@ -101,10 +101,18 @@ class GraderQualification(unittest.TestCase):
 class PluginCorpus(unittest.TestCase):
     """Plugin cases that do not invoke by name must not name any skill; coverage is explicit."""
 
-    SKILLS = {"graphhelm-guide", "graphhelm-kickoff", "graphhelm-resume", "graphhelm-setup", "graphhelm-team"}
+    SKILLS = {
+        "graphhelm-guide",
+        "graphhelm-kickoff",
+        "graphhelm-resume",
+        "graphhelm-setup",
+        "graphhelm-team",
+        "graphhelm-work",
+    }
     INVOKE = re.compile(r"Use the ([\w-]+) skill")
     # Skills with no eval case yet; shrinking this set is the work, growing it needs a reason.
-    UNCOVERED = {"graphhelm-team"}
+    # graphhelm-work reads each task's next step from a live Runtime, which an offline case cannot supply.
+    UNCOVERED = {"graphhelm-team", "graphhelm-work"}
 
     def prompts(self):
         return {p.parent.name: p.read_text(encoding="utf-8") for p in sorted(PLUGIN_EVALS.glob("*/prompt.md"))}

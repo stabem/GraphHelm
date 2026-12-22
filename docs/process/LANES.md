@@ -45,8 +45,8 @@ GitHub account. This page holds what that sharing adds to [DELIVERY.md](DELIVERY
   sweep that removes by rule and prunes is `graphhelm workspace sweep --all [--apply]` (#1578).
   Without `--apply` it only reports.
 
-**Jobs the orchestrator registers, once each.** Both run hidden: a `pythonw` action has no console,
-and it must start the CLI with `CREATE_NO_WINDOW`. Set `IgnoreNew`, and never an interval shorter
+**Jobs the orchestrator registers, once each.** Both run hidden, from a `pythonw` action, which has
+no console; the sweep's action starts the CLI with `CREATE_NO_WINDOW`. Set `IgnoreNew`, and never an interval shorter
 than the time limit, or a slow run restarts back to back.
 
 - Machine sweep: `workspace sweep --all --apply --repo <checkout>` every two hours, limit two hours.
@@ -83,8 +83,9 @@ docs-only work does not use the slot.
 
 - **One waiting ticket per lane.**
 - **Review and merge go first (#1470):** reviewers and mergers pass `--stage review` or `merge`
-  (also to `run_reached.py`). It never preempts the holder.
-- Owner-reported P0 bugs take the next turn (`--priority`, for owner-listed lanes). The coordinator
+  (also to `run_reached.py`). It never preempts the holder, and an owner `--priority` waiter still
+  goes first.
+- Owner-reported P0 bugs take the next turn. The coordinator
   assigns their reviewer before the push; the holder yields safely, keeping a checkpoint and receipt.
 - One root builds with up to `--jobs 16`; all roots building together share 24. A run that does not
   fit waits, and one asking for more than the whole budget is refused. A `jobs-budget` file in the
@@ -104,7 +105,8 @@ docs-only work does not use the slot.
 **Targets and disk**
 
 - `<root>/.graphhelm-workspaces/slot-targets.json` (`targetRoot`, `cap` per lane, `minFreeGb`)
-  makes the slot choose the build directory, so scripts export none. A worktree directory name
+  makes the slot choose the build directory, so scripts export none. `cap` defaults to 3 and
+  `minFreeGb` to 20 (0 disables the floor). A worktree directory name
   must be lowercase letters, digits, `.`, `_` or `-`.
 - A run past the lane's `cap`, or still below `minFreeGb` after reclaim, is refused and names what
   to clear. `graphhelm workspace slot status` shows holders, waiters, targets and free space.
@@ -127,7 +129,8 @@ docs-only work does not use the slot.
 - Browser observers need `GRAPHHELM_JOURNEY_TOOLCHAIN_PROJECT` (a toolchain with
   `@playwright/test`); without it they are `UNOBSERVED` and the run is `incomplete`.
 - The budget is 900 seconds (`--budget-seconds`), waiting included. A late, failed or incomplete
-  run is not a pass: report the miss, and never drop a required check to fit. Long audits and experiments run as separate commands.
+  run is not a pass: report the miss, and never drop a required check to fit. Long audits and
+  experiments run as separate commands, experiments in an agreed quiet window.
 - Do not pass `--allow-whole-package` by default (#1608). An exception needs its reason in the card and in that argument.
 - The scheduled main whole run starts the runner in the primary checkout, never a lane worktree.
   Repair only that task's action, with
@@ -170,8 +173,9 @@ The owner's Studio Team tab is drawn from these records; their fields and rules 
 - `--closes` is recorded as given: name every issue the squash closed, none for a `Refs` PR. All
   lanes merge under one account, so your own `gh pr merge` exit code is the evidence.
 - **Record only as yourself.** The tool sends your lane credential
-  (`graphhelm tasks credential`, once per lane), else the shared token, which a Runtime started
-  with `--require-lane-credential` refuses.
+  (`graphhelm tasks credential`, once per lane) and without one sends nothing.
+  `--allow-shared-token` sends the shared token instead, which a Runtime started with
+  `--require-lane-credential` refuses.
 
 **One issue lock.** The only lock for an issue is the Runtime `task.claimed` record on the team execution.
 
@@ -213,7 +217,8 @@ Owner order (#2636): an idle lane is a defect, and every turn leaves a record.
    It stays held: never run `graphhelm execution resume` on it.
 2. If you hold a claimed task, do its next step and record it (§4).
 3. Claim only what your leader assigned. With no task, record "idle, needs assignment" once and
-   message the leader once; it must assign within its next sweep (every 30 minutes).
+   message the leader once; it must assign within its next sweep (every 30 minutes), and until
+   then you are the leader's open item.
 4. Record every wait with who and what. While a task waits, fill only a free review slot with an
    assigned review; take no second task (§1).
 5. Never end a turn without a record of what you did and what comes next.
@@ -231,8 +236,9 @@ pending, after recording the next action, owner and evidence:
 
 1. Bind the host to the **team execution**: `executionId`, `runtimeUrl` and the token file path in
    the ignored `.graphhelm/team.json`, or `GRAPHHELM_EXECUTION_ID`, `GRAPHHELM_RUNTIME_URL`,
-   `GRAPHHELM_TOKEN_FILE` and `GRAPHHELM_ACTOR=<lane>`, which take precedence. Keep the actor
-   distinct from the MCP session identity.
+   `GRAPHHELM_TOKEN_FILE` and `GRAPHHELM_ACTOR=<lane>`, which take precedence. With the file
+   alone, the lane comes from the session title, so set the actor where the host sends none. Keep
+   the actor distinct from the MCP session identity.
 2. Read `events` through the head, opening sealed notes with `evidence`. Act, within your
    authority, on each note whose `to` is exactly your lane, from owners and agents alike.
 3. Call `wake_arm` with `cursor` at the last sequence you actually read (so a note that lands
@@ -252,13 +258,15 @@ lanes' task records do not (#1772). A host that cannot be woken reports
 host and the loop.
 
 Before a Runtime upgrade that adds note routing fields, upgrade every direct reader of the event
-store first: an old reader cannot replay them, and events are never deleted or rewritten. Report
+store first: an old reader cannot replay them, and events are never deleted or rewritten.
+HTTP-only hooks are updated after the writer switches. Report
 release, writer activation, host activation and observed wake as separate statuses.
 
 ### Operator notes: answering with note_reply.py
 
-A note stays pending until your own lane replies; the Stop hook blocks on unanswered notes. Reply
-with the helper, not a raw write, and never claim work you did not do (reporting a blocker is fine):
+A note stays pending until your own lane replies. The Stop hook blocks once and then lets the
+turn end, so answer when it asks. It also blocks for a ready step the Runtime lists, such as a
+BLOCK to fix (#2643); that guards a turn's end and replaces no wake. Reply with the helper, not a raw write, and never claim work you did not do (reporting a blocker is fine):
 
     python tools/task-record/note_reply.py --lane <lane> --execution <execution> --token-file <lane token> --reply-to <note id> --text "<what you did, or why not>"
 
@@ -273,7 +281,7 @@ Install in the lane folder, never in `<checkout>`. Hooks load only in a **new** 
 
     claude plugin install graphhelm@graphhelm --scope local
 
-Set `env` in `<folder>/.claude/settings.local.json`: `GRAPHHELM_ACTOR`, `GRAPHHELM_EXECUTION_ID`,
+Run it, and the undo, with `CLAUDE_CONFIG_DIR` set to the provider home. Set `env` in `<folder>/.claude/settings.local.json`: `GRAPHHELM_ACTOR`, `GRAPHHELM_EXECUTION_ID`,
 `GRAPHHELM_RUNTIME_URL` and `GRAPHHELM_TOKEN_FILE` (absolute), or keep the last two in
 `<folder>/.graphhelm/team.json`. Without a URL the hook uses port 8791, which may not be your
 Runtime; with only actor and execution it prints `UNOBSERVED`. Set the actor even where the host
@@ -284,10 +292,11 @@ in the folder, and start a new chat.
 
 ### Codex process end
 
-Start a Codex implementation author only through the launcher, after it holds its own pre-PR claim
-under its own credential. The child claims as itself and returns a matching `task_admit` receipt
-before it gets the task; the coordinator never claims for it. Reviewers use `review_assigned`, not
-the author's claim or this launcher.
+The implementation-author launcher needs the lane's own pre-PR claim, under a credential set up
+beforehand: it mints none and claims nothing. A child that still has to register gets bootstrap
+instructions only, claims as itself and returns a matching `task_admit` receipt before it gets the
+task. The coordinator never claims for it, and presence or a "working" note does not count.
+Reviewers use `review_assigned`, not the author's claim or this launcher.
 
     tools/codex-launcher/run-codex.cmd <lane> <unique-run-tag> <prompt-file> --execution <execution> --issue <N> --branch <branch> --repo <owner/repo> --claim-sequence <sequence> --url <runtime url> --token-file <token> --result-file <file>
 

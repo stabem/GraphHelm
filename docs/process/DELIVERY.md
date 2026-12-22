@@ -48,6 +48,12 @@ windows and under the shared build slot. A red nightly run opens a P0 linked to 
 PR; identify that PR from evidence rather than guessing. Preserve the failed receipt. Scheduling
 and observed execution are operational work: this rule alone does not install a nightly job.
 
+**Pull request status.** `graphhelm/reached-tests` on a head is the reached plan, run by `main`'s
+runner: `success`, `failure` (first failing step named) or `error` (no verdict; retried twice). It
+is not a merge gate. A head from another repository stays unmarked until
+`python tools/reached-tests/pr_mark.py --pr <N>` names it. Turn it on with
+`tools/reached-tests/register_pr_mark.ps1`, off with `-Remove`.
+
 **Retire the path you replace** (the rule is `keel/KEEL_EXEC.md`; how to check it here:). When a change removes, replaces or redirects
 a production caller, check the displaced declarations and their exclusive helpers/types, styles,
 dependencies and tests before opening the PR. A rename alone does not make its target dead. Search

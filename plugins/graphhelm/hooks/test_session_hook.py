@@ -1265,7 +1265,7 @@ class SessionHookTests(unittest.TestCase):
         # #3076: the context sent agents to a `keel` skill for the code index after its removal.
         self.env["GRAPHHELM_KEEL_CONTEXT"] = "1"
         context = json.loads(self.run_hook("start").stdout)["hookSpecificOutput"]["additionalContext"]
-        for name in re.findall(r"([a-z][a-z-]*) skill\b", context):
+        for name in re.findall(r"([a-z][a-z-]*)`? skill\b", context):
             skills = SCRIPT.parents[2].glob(f"*/skills/{name}/SKILL.md")
             self.assertTrue(any("code-index" in s.read_text("utf-8") for s in skills), name)
 

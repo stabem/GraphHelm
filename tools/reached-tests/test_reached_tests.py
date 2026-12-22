@@ -1394,6 +1394,83 @@ class Reach(unittest.TestCase):
         self.assertEqual(rt.dependents(packages, {"a"}), {"a", "b", "c", "d", "e", "f"})
 
 
+class RemovedObserver(unittest.TestCase):
+    """#3073: real git, real selector, real runner; only the fixture's own files are small."""
+
+    OBSERVER = "tools/reached-tests/test_no_console_window.py"
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name)
+        self.repo = self.temp / "repo"
+        self.write("Cargo.toml", '[workspace]\nmembers = ["a"]\n')
+        self.write("a/Cargo.toml", '[package]\nname = "a"\nversion = "0.0.0"\nedition = "2021"\n')
+        self.write("a/src/lib.rs", "")
+        self.git("init", "-q")
+
+    def write(self, path, text):
+        (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / path).write_text(text, encoding="utf-8")
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.test", *args], cwd=self.repo,
+                       check=True, capture_output=True, creationflags=rt.NO_WINDOW, timeout=30)
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "fixture", "--allow-empty")
+
+    def finish(self, runner_dir=Path(rt.__file__).resolve().parent):
+        """The end of a run of the last commit, by the runner in `runner_dir`."""
+        output = self.temp / "report.json"
+        subprocess.run([sys.executable, str(runner_dir / "run_reached.py"), "--repo", str(self.repo),
+                        "--base", "HEAD~1", "--output", str(output), "--no-resume"],
+                       capture_output=True, creationflags=rt.NO_WINDOW, timeout=300)
+        return json.loads(output.read_text(encoding="utf-8"))
+
+    def assert_red_naming(self, report, path):
+        self.assertEqual(report["status"], "failed", report.get("error"))
+        red = [entry for entry in report["completed"] if entry["returncode"] != 0]
+        self.assertTrue(any(entry["argv"][-1].startswith(path + ": ") for entry in red), red)
+
+    def delete_in_a_commit(self, path):
+        self.write(path, "")
+        self.commit()
+        self.git("rm", "-q", path)
+        self.commit()
+
+    def test_deleting_a_tool_the_plan_runs_ends_the_run_red(self):
+        self.delete_in_a_commit(self.OBSERVER)
+        self.assert_red_naming(self.finish(), self.OBSERVER)
+
+    def test_renaming_it_ends_red_from_the_branch_own_tools_too(self):
+        beside = Path(rt.__file__).resolve().parent
+        for name in ("run_reached.py", "reached_tests.py"):
+            self.write(f"tools/reached-tests/{name}", (beside / name).read_text(encoding="utf-8"))
+        check = "tools/reached-tests/claude_plugin_check.py"
+        self.write(check, "")
+        self.commit()
+        self.git("mv", check, "tools/reached-tests/renamed_check.py")
+        self.commit()
+        self.assert_red_naming(self.finish(self.repo / "tools/reached-tests"), check)
+
+    def test_an_unmapped_stop_does_not_hide_the_red_step(self):
+        scenario = ".graphhelm/fixtures/keel-watchdog-routing/scenario.py"
+        self.delete_in_a_commit(scenario)
+        self.assert_red_naming(self.finish(), scenario)
+
+    def test_a_tree_that_never_had_the_tool_gets_no_step_and_no_failure(self):
+        self.delete_in_a_commit("keel/notes.md")
+        report = self.finish()
+        self.assertEqual(report["status"], "passed", report.get("error"))
+        self.assertEqual(report["completed"], [])
+
+    def test_every_named_observer_exists_in_this_repository(self):
+        root = Path(__file__).resolve().parents[2]
+        self.assertEqual([path for path in rt.NAMED_OBSERVERS if not (root / path).is_file()], [])
+
+
 class CliModules(unittest.TestCase):
     """#361 (gh-claude-7's review): a change in one `apps/cli/src/commands` module used to reach the
     whole graphhelm-cli package, so every CLI review ran the full battery. Now it reaches that

@@ -1,0 +1,10 @@
+{
+  "promise": "A pull request that deletes or renames a tool its own test plan runs can no longer lose that check in silence: the run ends red and names the missing file.",
+  "scopePaths": [
+    "tools/reached-tests/reached_tests.py",
+    "tools/reached-tests/test_reached_tests.py",
+    ".graphhelm/cards/issue-3073.json"
+  ],
+  "proof": "python -m unittest tools/reached-tests/test_reached_tests.py: real git repositories run through the real runner (marker and own-branch arrangements) for delete, rename and never-there; red before the change",
+  "journeys": []
+}

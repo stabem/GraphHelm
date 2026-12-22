@@ -38,6 +38,13 @@ _UNITTEST_ZERO = re.compile(r"\bRan\s+0\s+tests?\b")
 _BATCH_SCHEMA = "graphhelm.slot-batch/1"
 _BATCH_RESULT_SCHEMA = "graphhelm.slot-batch-result/1"
 _BATCH_STOP_REASONS = {"exhausted", "leaseBoundary", "deadline", "childFailure", "spawnFailure"}
+# The selector and the judges come from this folder, so a runner pointed at another checkout with
+# --repo applies its own rules there and a change cannot rewrite what judges it.
+BESIDE = Path(__file__).resolve().parent
+# Judge script -> whether it must be told the repository (the others read their working directory).
+JUDGES = {"claude_plugin_check.py": False, "plugin_shipped_digest.py": True,
+          "plugin_version_guard.py": False, "test_no_console_window.py": True}
+SELECTOR_TIMEOUT = 900
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -76,18 +83,21 @@ def _resolve_graphhelm(args: argparse.Namespace) -> Path:
 
 
 def _selector(repo: Path, base: str, head: str, log: Path, graphhelm: Path | None = None) -> dict[str, Any]:
-    selector = repo / "tools" / "reached-tests" / "reached_tests.py"
+    selector = BESIDE / "reached_tests.py"
     if not selector.is_file():
-        raise RuntimeError(f"selector missing in target repository: {selector}")
+        raise RuntimeError(f"selector missing beside the runner: {selector}")
     env = os.environ.copy()
     if graphhelm is not None:
         env["GRAPHHELM_CLI"] = str(graphhelm)
         env["PATH"] = str(graphhelm.parent) + os.pathsep + env.get("PATH", "")
-    proc = subprocess.run(
-        [sys.executable, str(selector), "--repo", str(repo), "--base", base, "--head", head, "--json"],
-        cwd=repo, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL,
-        creationflags=NO_WINDOW
-    )
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(selector), "--repo", str(repo), "--base", base, "--head", head, "--json"],
+            cwd=repo, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL,
+            creationflags=NO_WINDOW, timeout=SELECTOR_TIMEOUT
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"selector did not answer in {SELECTOR_TIMEOUT} s") from exc
     log.write_text(proc.stdout + ("\n[selector stderr]\n" + proc.stderr if proc.stderr else ""), encoding="utf-8")
     if proc.returncode:
         raise RuntimeError(f"selector failed ({proc.returncode}); see {log}")
@@ -691,6 +701,23 @@ def _slot_program(program: str) -> str:
     return str(path.with_name("cargo.exe")) if path.name.lower() == "cargo.exe" else program
 
 
+def _foreign(repo: Path) -> bool:
+    """Whether the judged checkout is not the one this runner sits in."""
+    return (repo / "tools" / "reached-tests").resolve() != BESIDE
+
+
+def _beside_judge(repo: Path, argv: list[str]) -> list[str]:
+    """A planned judge step, pointed at the copy beside this runner when the checkout is another."""
+    start = 3 if argv[1:3] == ["-m", "unittest"] else 1
+    if not _foreign(repo) or len(argv) <= start:
+        return argv
+    folder, _, name = argv[start].rpartition("/")
+    if folder != "tools/reached-tests" or name not in JUDGES:
+        return argv
+    target = ["--repo", str(repo)] if JUDGES[name] else []
+    return [argv[0], str(BESIDE / name), *target, *argv[start + 1:]]
+
+
 def _effective_argv(repo: Path, cwd: Path, argv: list[str], graphhelm: Path | None) -> list[str]:
     """Select existing bounded rewrites, without preparing or installing anything."""
     command = list(argv)
@@ -700,6 +727,7 @@ def _effective_argv(repo: Path, cwd: Path, argv: list[str], graphhelm: Path | No
             raise RuntimeError("unsupported local Studio command identity")
         command = ["node", str(cwd / "node_modules" / entries[command[1]]), *command[2:]]
     if command[0] in ("python", "python3"):
+        command = _beside_judge(repo, command)
         command[0] = _console_python(sys.executable)
     if graphhelm is not None and Path(command[0]).name.lower() in ("graphhelm", "graphhelm.exe"):
         command[0] = str(graphhelm)
@@ -986,6 +1014,10 @@ def _tool_fingerprint(steps: list[dict[str, Any]], graphhelm: Path | None,
     tools: dict[str, Any] = {"python": sys.version, "platform": sys.platform, "identityComplete": True,
                              "stepPrograms": [], "executables": [], "preparationSteps": []}
     try:
+        if _foreign(repo):
+            # The judged tree does not hold these files, so a resumed pass must be keyed on them.
+            tools["judges"] = {name: hashlib.sha256((BESIDE / name).read_bytes()).hexdigest()
+                               for name in sorted(JUDGES) if (BESIDE / name).is_file()}
         tools["runnerPython"] = capture._identity(capture._program(sys.executable, repo), repo, python_selected=True)
         tools["graphhelmExecutable"] = capture._identity(capture._program(str(graphhelm), repo), repo) if graphhelm else None
         tools["graphhelm"] = tools["graphhelmExecutable"]["sha256"] if graphhelm else None

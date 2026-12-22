@@ -4,6 +4,7 @@ Owner rule: on Windows each spawn passes ``creationflags=NO_WINDOW`` (``CREATE_N
 0 elsewhere), so agents running tools see no flashing consoles. A spawn site without it fails here.
 """
 import ast
+import sys
 import unittest
 import warnings
 from pathlib import Path
@@ -151,4 +152,8 @@ class NoConsoleWindow(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    # The reached-tests runner judges another checkout with this copy of the guard.
+    if sys.argv[1:2] == ["--repo"]:
+        REPO = Path(sys.argv[2]).resolve()
+        del sys.argv[1:3]
     unittest.main()

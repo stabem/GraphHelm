@@ -41,6 +41,19 @@ class ChangeWithoutBump(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(text.encode())
 
+    def test_repo_argument_reads_that_checkouts_files_and_record(self):
+        script = [sys.executable, shipped.__file__, "--repo", str(self.repo)]
+
+        def judge(*extra):
+            return subprocess.run([*script, *extra], capture_output=True, text=True, timeout=120,
+                                  creationflags=NO_WINDOW).returncode
+
+        self.put("tools/reached-tests/plugin-shipped-digests.json", json.dumps(self.record))
+        self.assertEqual(judge(), 0)
+        self.put(shipped.guard.GROUPS[1][0][0] + "skills/x/SKILL.md", "two\n")
+        self.assertEqual(judge(), 1)
+        self.assertEqual(judge("--write"), 1)
+
     def test_unchanged_tree_is_clean(self):
         self.assertEqual(shipped.problems(self.repo, self.record), [])
 

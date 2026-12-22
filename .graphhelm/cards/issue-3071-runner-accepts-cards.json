@@ -1,0 +1,14 @@
+{
+  "promise": "the reached-tests runner runs on a pull request that carries its task card, while any other unknown path still stops the run; the selector and the judge scripts that decide the result are the ones beside the runner, also when --repo names another checkout.",
+  "scopePaths": [
+    "tools/reached-tests/run_reached.py",
+    "tools/reached-tests/reached_tests.py",
+    "tools/reached-tests/plugin_shipped_digest.py",
+    "tools/reached-tests/test_no_console_window.py",
+    "tools/reached-tests/test_run_reached.py",
+    "tools/reached-tests/test_plugin_shipped_digest.py",
+    ".graphhelm/cards/issue-3071-runner-accepts-cards.json"
+  ],
+  "proof": "python -m unittest tools/reached-tests/test_run_reached.py (RulesBesideTheRunner drives the real runner and selector command lines on a temporary repository), test_plugin_shipped_digest.py, test_reached_tests.py, test_main_whole_run.py, test_no_console_window.py; broken on purpose once",
+  "journeys": []
+}

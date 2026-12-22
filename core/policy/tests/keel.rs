@@ -1241,3 +1241,211 @@ fn declared_skills_skips_prose_after_the_list_and_a_not_used_line() {
         Some("/card/skills/made-up-skill")
     );
 }
+
+// ---- The rule table in KEEL.md agrees with what `graphhelm keel check` can emit (#3074). ----
+
+const KEEL_TABLE: &str = include_str!("../../../KEEL.md");
+
+/// Every source that builds a `keel check` finding. `include_str!` also makes a change to any of
+/// them reach this test.
+const CHECK_SOURCES: [(&str, &str); 6] = [
+    ("keel.rs", include_str!("../src/keel.rs")),
+    ("keel_lines.rs", include_str!("../src/keel_lines.rs")),
+    ("keel_plan.rs", include_str!("../src/keel_plan.rs")),
+    ("keel_prove.rs", include_str!("../src/keel_prove.rs")),
+    (
+        "keel.rs",
+        include_str!("../../../apps/cli/src/commands/keel.rs"),
+    ),
+    (
+        "keel_skills.rs",
+        include_str!("../../../apps/cli/src/commands/keel_skills.rs"),
+    ),
+];
+
+/// `keel*.rs` files that are other subcommands, so no `keel check` finding comes from them.
+const OTHER_SUBCOMMANDS: [&str; 2] = ["keel_sabotage.rs", "keel_validation.rs"];
+
+/// `keel.` strings in those sources that name a file, a command or a record, not a rule. A new
+/// string of that shape fails the test until it has a row or is listed here.
+const NOT_A_RULE: [&str; 6] = [
+    "keel.allow.honoured",
+    "keel.blocked",
+    "keel.passed",
+    "keel.plan",
+    "keel.verdict",
+    "keel.yaml",
+];
+
+struct Row {
+    id: &'static str,
+    mechanism: &'static str,
+    status: &'static str,
+}
+
+fn rows() -> Vec<Row> {
+    KEEL_TABLE
+        .lines()
+        .filter(|line| line.starts_with("| `keel."))
+        .map(|line| {
+            let cells: Vec<&'static str> =
+                line.trim_matches('|').split('|').map(str::trim).collect();
+            assert_eq!(cells.len(), 5, "a row has five cells: {line}");
+            Row {
+                id: cells[0].trim_matches('`'),
+                mechanism: cells[3],
+                status: cells[4],
+            }
+        })
+        .collect()
+}
+
+/// The row that names `id`: the row itself or its longest dotted prefix.
+fn row_of<'a>(rows: &'a [Row], id: &str) -> Option<&'a Row> {
+    rows.iter()
+        .filter(|row| {
+            id.strip_prefix(row.id)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        })
+        .max_by_key(|row| row.id.len())
+}
+
+/// Every rule id written as a string literal in the check's sources.
+fn emitted_ids() -> std::collections::BTreeSet<&'static str> {
+    let mut ids = std::collections::BTreeSet::new();
+    for (_, source) in CHECK_SOURCES {
+        for (at, _) in source.match_indices("\"keel.") {
+            let text = &source[at + 1..];
+            let end = text
+                .find(|c: char| !(c.is_ascii_lowercase() || c == '_' || c == '.'))
+                .unwrap_or(text.len());
+            let id = text[..end].trim_end_matches('.');
+            if !NOT_A_RULE.contains(&id) {
+                ids.insert(id);
+            }
+        }
+    }
+    ids
+}
+
+/// Diffs and bodies that break the rule of one row, run through the check's public functions under
+/// the shipped policy.
+fn specimens(row: &str) -> Vec<graphhelm_policy::keel::Finding> {
+    use graphhelm_policy::keel::{
+        BodySource, body_unread, changed_paths, check_identity_line, check_scope,
+    };
+    let policy = shipped_policy();
+    let line = |path: &str, text: &str| {
+        graphhelm_policy::keel_lines::check_lines(&diff(path, true, text), &|_| None, "2026-01-01")
+            .findings
+    };
+    let over_budget = || {
+        let lines = usize::try_from(policy.body.max_file_lines_delta).unwrap() + 1;
+        let body = "pub fn added() {}\n".repeat(lines);
+        classify_write(&diff("src/a.rs", true, &body), &policy, None, Mode::Full).findings
+    };
+    match row {
+        "keel.card" => {
+            let mut found = check_card(&[], &[], 0, &policy.card);
+            found.extend(check_identity_line("", BodySource::PullRequestBody));
+            found.extend(body_unread());
+            found
+        }
+        "keel.diff" => classify_write("not a diff", &policy, None, Mode::Full).findings,
+        "keel.scope" => check_scope(
+            &changed_paths(&diff("src/b.rs", true, "fn b() {}\n")),
+            &["src/a.rs".to_owned()],
+        ),
+        "keel.names" => line("src/a.rs", "struct SessionManager;\n"),
+        "keel.names.no_bare_flag" => line("src/a.rs", "open(path, true);\n"),
+        "keel.rel.no_panic" => line("src/a.rs", "let value = read().unwrap();\n"),
+        "keel.rel.deadline" => line("src/a.rs", "let done = child.wait();\n"),
+        "keel.rel.no_swallow" => line("src/a.rs", "let _ = remove(path);\n"),
+        "keel.surface" | "keel.body" => over_budget(),
+        _ => Vec::new(),
+    }
+}
+
+#[test]
+fn every_rule_id_the_check_can_emit_has_a_row_that_admits_it() {
+    let rows = rows();
+    for id in emitted_ids() {
+        let row = row_of(&rows, id)
+            .unwrap_or_else(|| panic!("the check emits `{id}` and KEEL.md has no row for it"));
+        assert!(
+            row.status == "blocks" || row.status == "warns",
+            "the check emits `{id}` but the row `{}` says `{}`",
+            row.id,
+            row.status
+        );
+    }
+    for folder in ["src", "../../apps/cli/src/commands"] {
+        let folder = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(folder);
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            assert!(
+                !name.starts_with("keel")
+                    || OTHER_SUBCOMMANDS.contains(&name.as_str())
+                    || CHECK_SOURCES.iter().any(|(source, _)| *source == name),
+                "{name} is not read by this test"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_row_of_the_table_does_what_its_status_says() {
+    let rows = rows();
+    for row in &rows {
+        let decided = row.status == "blocks" || row.status == "warns";
+        if decided && row.mechanism.contains("keel check") {
+            assert!(
+                emitted_ids()
+                    .iter()
+                    .any(|id| row_of(&rows, id).is_some_and(|own| own.id == row.id)),
+                "`{}` names keel check, and the check emits no id under it",
+                row.id
+            );
+        }
+        let found: Vec<_> = specimens(row.id)
+            .into_iter()
+            .filter(|finding| row_of(&rows, &finding.rule).is_some_and(|own| own.id == row.id))
+            .collect();
+        match row.status {
+            "blocks" if row.mechanism.contains("keel check") => assert!(
+                found.iter().any(|finding| finding.blocking),
+                "`{}` says blocks, and no specimen of it is refused",
+                row.id
+            ),
+            // Clippy is the one other tool a row names: the reached plan must still deny warnings.
+            "blocks" => {
+                assert!(
+                    row.id == "keel.dead" && row.mechanism.contains("cargo clippy"),
+                    "`{}` says blocks through a tool this test does not know",
+                    row.id
+                );
+                assert!(
+                    include_str!("../../../tools/reached-tests/reached_tests.py")
+                        .contains(r#""--all-targets", "--all-features", "--", "-D", "warnings"]"#),
+                    "the reached plan no longer runs clippy with -D warnings"
+                );
+            }
+            "warns" => assert!(
+                found.iter().all(|finding| !finding.blocking),
+                "`{}` says warns, and the check refuses it",
+                row.id
+            ),
+            "review" => {}
+            status => {
+                let issue = status
+                    .strip_prefix("to build (#")
+                    .and_then(|rest| rest.strip_suffix(')'));
+                assert!(
+                    issue.is_some_and(|number| number.parse::<u64>().is_ok()),
+                    "`{}` has status `{status}`: blocks, warns, review or to build (#issue)",
+                    row.id
+                );
+            }
+        }
+    }
+}

@@ -14,11 +14,11 @@ and drops the ones that only helped a human eye.
 
 | From | Rule | Keel |
 |---|---|---|
-| Clean Code | meaningful names | kept: `keel.names`, made stricter for search (`keel.names.one`, no bare flags) |
+| Clean Code | meaningful names | kept: `keel.names`, made stricter for search (one name in every layer, no bare flags) |
 | Clean Code | small functions, extract until each does one thing | dropped: every extraction is one more symbol to open; replaced by deep modules (`keel.deep`) |
 | Clean Code | comments are a failure, code explains itself | adapted: a comment carries only the why (`keel.comments`), and every file carries one purpose line (`keel.purpose`) |
 | Clean Code | leave the campsite cleaner | dropped: it pulls the agent out of its card; a neighbour's defect is named in the pull request |
-| Pragmatic Programmer | DRY | adapted: no duplicate knowledge, abstraction on the third copy, a linked same-name second copy (`keel.dup`) |
+| Pragmatic Programmer | DRY | adapted: no duplicate knowledge, abstraction on the third copy, a linked same-name second copy |
 | Pragmatic Programmer | do not program by coincidence | kept: the cause comes before the fix (`keel.cause`) |
 | Pragmatic Programmer | orthogonality | kept as cohesion: split what never talks, merge what always changes together |
 | Extreme Programming | YAGNI, simple design | kept: add only what the promise needs |
@@ -27,7 +27,7 @@ and drops the ones that only helped a human eye.
 | Clean Architecture | dependency rule | kept: dependencies point inward (`keel.deps`) |
 | Clean Architecture | interfaces and layers per feature | dropped: indirection a model must follow; interfaces only at I/O |
 | Clean Architecture | screaming architecture | adapted: a feature lives together in a folder named after it (`keel.slice`) |
-| Kent Beck | separate structure from behaviour | kept: `keel.commit.kind` |
+| Kent Beck | separate structure from behaviour | kept: structure and behaviour go in separate commits |
 | Ousterhout | deep modules, define errors out of existence | kept: `keel.deep`, `keel.rel.no_impossible` |
 
 ## Why each group of rules
@@ -39,7 +39,7 @@ size of the file, which is why Keel has no line limit and asks agents to read th
 file. Context files loaded in every session raised inference cost by more than 20% with no gain in
 success ([arXiv 2602.11988](https://arxiv.org/abs/2602.11988)), which is why `KEEL.md` stays short and
 the step files load only for their step. Passing tool output teaches nothing and costs tokens
-([HumanLayer](https://www.humanlayer.dev/blog/context-efficient-backpressure)), hence `keel.tool.quiet`.
+([HumanLayer](https://www.humanlayer.dev/blog/context-efficient-backpressure)), hence a check that passes should stay quiet.
 
 **Cohesion over size.** No controlled study compares many small files with few large ones, so
 Keel does not invent a number. It measures the two failures directly: groups inside a file that
@@ -93,8 +93,9 @@ case; the analysis is [MISSED_FINDINGS_ZUVEMO.md](MISSED_FINDINGS_ZUVEMO.md).
 
 ## Limits, kept open
 
-- Most values in `KEEL.md` are `to build`: until their check lands, the reviewer checks them by
-  reading, which is the weaker instrument.
-- The cohesion checks need a symbol graph per language; their false-positive rate is unmeasured.
+- A rule in `KEEL.md` marked `review` or `to build` is checked by reading, which is the weaker
+  instrument.
+- The file split and merge, duplication, complexity and Big O checks have no row: they need analysis
+  this repository does not have. The values stay in the prose of `KEEL.md` and its step files.
 - Token savings from these rules are expected from the sources above, not yet measured on Keel's
   own deliveries. A saving is claimed only after a controlled before and after.

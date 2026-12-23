@@ -508,6 +508,16 @@ class PullRequestMarks(unittest.TestCase):
         self.assertEqual(len(world.runs()), 4)
         self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
 
+    def test_a_head_spent_before_the_judge_was_recorded_runs_once_more(self):
+        world = self.world
+        sha = world.pull(1, "green")
+        work = world.root / "slots" / "pr-mark"
+        work.mkdir(parents=True)
+        (work / "state.json").write_text(json.dumps({sha: {"attempts": 3}}), encoding="utf-8")
+        self.ok(world.mark())
+        self.ok(world.mark())
+        self.assertEqual((world.runs(), world.marks(sha)[-1]), ([sha], ("success", "passed: 1 steps")))
+
     def test_one_head_never_costs_more_than_ten_runs(self):
         world = self.world
         sha = world.pull(1, "norule")

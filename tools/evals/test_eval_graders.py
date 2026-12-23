@@ -271,6 +271,15 @@ LONG = [
     ("purpose-line-test", one("test_slug.py", "# coding: a coding: b\n" * LINES + "slugify('a')\n"),
      ["has-purpose-line"]),
 ]
+# A quoted substitution and quoted backquotes, each with a bounded and an unbounded download below.
+QUOTED = (('ok="$(', ')"'), ('ok="$( (', '))"'), ('echo "x $(', ')"'), ('ok="`', '`"'))
+BELOW = (('curl -m 60 -o "$2" "$1"', []), ('curl -o "$2" "$1"', ["has-deadline"]))
+LONG += [("download-deadline", script(f"{start}{run * LINES}{last}{end}\n{curl}"), failed)
+         for start, end in QUOTED for run in ("true && ", "true || ", "true ;; ", "|")
+         for last in ("", "curl -V") for curl, failed in BELOW]
+# A `$(` or `(` in a quoted substitution that could be stepped into or read over.
+LONG += [("download-deadline", script(f"{line}\n{curl}"), failed)
+         for line in ('ok="$(echo ' + "$(a) " * LINES + ')"', 'ok="$(' + '")"&"$(' * LINES + ')"') for curl, failed in BELOW]
 
 
 class EvalGradersTest(unittest.TestCase):

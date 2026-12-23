@@ -46,8 +46,13 @@ They are patterns over the text a run wrote. They run nothing.
   escaped quote outside a string, or after the `)` of a `case` pattern inside a quoted
   substitution. In a substitution written after other text inside a quoted string,
   it finds the command only first or after `|`, `&` or `;`, so it refuses `"got $(env curl -m 5 u)"`.
-- `download-deadline` takes longer with the square of the length on some repeated shapes: about 10 s
-  for 48 KB of them in Node.
+  It also refuses a command in a second substitution of a quoted string nested in a quoted
+  substitution, as in `x="$(a "$(b) $(curl -m 5 u)")"`.
+- `download-deadline` takes longer with the square of the length on many repeated shapes: in Node, over
+  a second from about 16 KB for the slowest tried. An option kept in a variable and many download
+  commands take the cube of it: over a second from about 5 KB, about 12 s at 10 KB.
+- `*-request-key` and `child-process-deadline` also take the square of the length on some repeated
+  shapes, over a second from about 48 KB.
 - `download-deadline` counts an option written after the `)` of an unquoted substitution, as in
   `x=$(curl "$1") -m 5`.
 - `purpose-line-*` checks that a comment or docstring opens the file, not what it says.

@@ -27,6 +27,18 @@ fn expected_quarantine_path(
     Ok(admission.join(format!("granted.corrupt-{stamp}{suffix}")))
 }
 
+/// The bound on a wait for a spawned child to start or finish: a busy machine can take many
+/// seconds to start a shell. Such a wait ends as soon as its condition holds.
+fn child_wait() -> Duration {
+    crate::test_time::scaled(Duration::from_secs(60))
+}
+
+/// How long a held child waits for its release file. It must outlast everything its parent does
+/// before releasing it, including waits that are each bounded by `child_wait`.
+fn child_hold() -> Duration {
+    child_wait() * 3
+}
+
 fn marker_command(log: &Path, tag: &str, millis: u64) -> Vec<String> {
     let log = log.to_string_lossy().replace('\'', "''");
     if cfg!(windows) {
@@ -252,13 +264,14 @@ fn batch_lease_boundary_releases_slot_after_completed_prefix() {
     let release = dir.path().join("release.flag");
     let release_text = release.to_string_lossy().replace('\'', "''");
     let log_text = log.to_string_lossy().replace('\'', "''");
+    let hold_polls = child_hold().as_secs() * 100;
     let first = if cfg!(windows) {
         vec![
             "powershell".into(),
             "-NoProfile".into(),
             "-Command".into(),
             format!(
-                "Add-Content -LiteralPath '{log_text}' \"first start $env:CARGO_TARGET_DIR $env:CARGO_BUILD_JOBS\"; for ($i=0; $i -lt 1000 -and -not (Test-Path '{release_text}'); $i++) {{ Start-Sleep -Milliseconds 10 }}; if (-not (Test-Path '{release_text}')) {{ exit 91 }}; Add-Content -LiteralPath '{log_text}' 'first end'"
+                "Add-Content -LiteralPath '{log_text}' \"first start $env:CARGO_TARGET_DIR $env:CARGO_BUILD_JOBS\"; for ($i=0; $i -lt {hold_polls} -and -not (Test-Path '{release_text}'); $i++) {{ Start-Sleep -Milliseconds 10 }}; if (-not (Test-Path '{release_text}')) {{ exit 91 }}; Add-Content -LiteralPath '{log_text}' 'first end'"
             ),
         ]
     } else {
@@ -266,7 +279,7 @@ fn batch_lease_boundary_releases_slot_after_completed_prefix() {
             "sh".into(),
             "-c".into(),
             format!(
-                "echo \"first start $CARGO_TARGET_DIR $CARGO_BUILD_JOBS\" >> '{}'; for i in $(seq 1 1000); do [ -f '{}' ] && break; sleep .01; done; [ -f '{}' ] || exit 91; echo 'first end' >> '{}'",
+                "echo \"first start $CARGO_TARGET_DIR $CARGO_BUILD_JOBS\" >> '{}'; for i in $(seq 1 {hold_polls}); do [ -f '{}' ] && break; sleep .01; done; [ -f '{}' ] || exit 91; echo 'first end' >> '{}'",
                 log.display(),
                 release.display(),
                 release.display(),
@@ -526,6 +539,8 @@ fn shared_admission_serializes_children_across_slot_roots() {
     let root_a = dir.path().join("root-a");
     let root_b = dir.path().join("root-b");
     let log = dir.path().join("cross-root.log");
+    let hold = child_hold().as_secs();
+    let hold_polls = hold * 100;
     let command_for = |tag: &str, release: &Path| {
         let log = log.to_string_lossy().replace('\'', "''");
         let release = release.to_string_lossy().replace('\'', "''");
@@ -535,7 +550,7 @@ fn shared_admission_serializes_children_across_slot_roots() {
                 "-NoProfile".into(),
                 "-Command".into(),
                 format!(
-                    "$deadline=(Get-Date).AddSeconds(10); Add-Content -LiteralPath '{log}' \"{tag} start $env:CARGO_TARGET_DIR\"; while (!(Test-Path -LiteralPath '{release}') -and (Get-Date) -lt $deadline) {{ Start-Sleep -Milliseconds 10 }}; if (!(Test-Path -LiteralPath '{release}')) {{ exit 91 }}; Add-Content -LiteralPath '{log}' '{tag} end'"
+                    "$deadline=(Get-Date).AddSeconds({hold}); Add-Content -LiteralPath '{log}' \"{tag} start $env:CARGO_TARGET_DIR\"; while (!(Test-Path -LiteralPath '{release}') -and (Get-Date) -lt $deadline) {{ Start-Sleep -Milliseconds 10 }}; if (!(Test-Path -LiteralPath '{release}')) {{ exit 91 }}; Add-Content -LiteralPath '{log}' '{tag} end'"
                 ),
             ]
         } else {
@@ -543,7 +558,7 @@ fn shared_admission_serializes_children_across_slot_roots() {
                 "sh".into(),
                 "-c".into(),
                 format!(
-                    "echo \"{tag} start $CARGO_TARGET_DIR\" >> '{log}'; i=0; while [ ! -f '{release}' ] && [ $i -lt 1000 ]; do sleep 0.01; i=$((i+1)); done; if [ ! -f '{release}' ]; then exit 91; fi; echo '{tag} end' >> '{log}'"
+                    "echo \"{tag} start $CARGO_TARGET_DIR\" >> '{log}'; i=0; while [ ! -f '{release}' ] && [ $i -lt {hold_polls} ]; do sleep 0.01; i=$((i+1)); done; if [ ! -f '{release}' ]; then exit 91; fi; echo '{tag} end' >> '{log}'"
                 ),
             ]
         }
@@ -564,17 +579,7 @@ fn shared_admission_serializes_children_across_slot_roots() {
             super::run_admitted_slot_core(&request, &cwd, None, &first_admission)
         }
     });
-    let started = std::time::Instant::now();
-    while started.elapsed() < Duration::from_secs(3)
-        && !std::fs::read_to_string(&log)
-            .unwrap_or_default()
-            .contains(" start")
-    {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let first_started = std::fs::read_to_string(&log)
-        .unwrap_or_default()
-        .contains("a start");
+    let first_started = wait_for_line(&log, "a start");
     let second_root = root_b.clone();
     let second_cwd = cwd.clone();
     let second_admission = admission.clone();
@@ -617,18 +622,20 @@ fn shared_admission_serializes_children_across_slot_roots() {
     );
 }
 
-/// A child that writes `<tag> start`, waits for `release` to exist (at most 10 s), then writes
+/// A child that writes `<tag> start`, waits for `release` to exist (at most `child_hold`), then writes
 /// `<tag> end`; exits 91 if never released.
 fn held_command(log: &Path, tag: &str, release: &Path) -> Vec<String> {
     let log = log.to_string_lossy().replace('\'', "''");
     let release = release.to_string_lossy().replace('\'', "''");
+    let hold = child_hold().as_secs();
+    let hold_polls = hold * 100;
     if cfg!(windows) {
         vec![
             "powershell".into(),
             "-NoProfile".into(),
             "-Command".into(),
             format!(
-                "$deadline=(Get-Date).AddSeconds(10); Add-Content -LiteralPath '{log}' '{tag} start'; while (!(Test-Path -LiteralPath '{release}') -and (Get-Date) -lt $deadline) {{ Start-Sleep -Milliseconds 10 }}; if (!(Test-Path -LiteralPath '{release}')) {{ exit 91 }}; Add-Content -LiteralPath '{log}' '{tag} end'"
+                "$deadline=(Get-Date).AddSeconds({hold}); Add-Content -LiteralPath '{log}' '{tag} start'; while (!(Test-Path -LiteralPath '{release}') -and (Get-Date) -lt $deadline) {{ Start-Sleep -Milliseconds 10 }}; if (!(Test-Path -LiteralPath '{release}')) {{ exit 91 }}; Add-Content -LiteralPath '{log}' '{tag} end'"
             ),
         ]
     } else {
@@ -636,7 +643,7 @@ fn held_command(log: &Path, tag: &str, release: &Path) -> Vec<String> {
             "sh".into(),
             "-c".into(),
             format!(
-                "echo '{tag} start' >> '{log}'; i=0; while [ ! -f '{release}' ] && [ $i -lt 1000 ]; do sleep 0.01; i=$((i+1)); done; if [ ! -f '{release}' ]; then exit 91; fi; echo '{tag} end' >> '{log}'"
+                "echo '{tag} start' >> '{log}'; i=0; while [ ! -f '{release}' ] && [ $i -lt {hold_polls} ]; do sleep 0.01; i=$((i+1)); done; if [ ! -f '{release}' ]; then exit 91; fi; echo '{tag} end' >> '{log}'"
             ),
         ]
     }
@@ -644,7 +651,7 @@ fn held_command(log: &Path, tag: &str, release: &Path) -> Vec<String> {
 
 fn wait_for_line(log: &Path, line: &str) -> bool {
     let started = std::time::Instant::now();
-    while started.elapsed() < Duration::from_secs(10) {
+    while started.elapsed() < child_wait() {
         if std::fs::read_to_string(log)
             .unwrap_or_default()
             .contains(line)
@@ -973,7 +980,7 @@ fn run_ledger_quarantine_probe(
         .stdout(std::process::Stdio::from(stdout))
         .stderr(std::process::Stdio::from(stderr))
         .spawn()?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + child_wait();
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
@@ -996,7 +1003,7 @@ fn run_ledger_quarantine_probe(
             }
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
-                "ledger quarantine probe exceeded its 10 second deadline",
+                "ledger quarantine probe exceeded its deadline",
             )
             .into());
         }
@@ -1361,18 +1368,6 @@ fn a_lane_that_reaches_its_cap_while_queued_is_refused_at_the_head() {
     assert_eq!(blocker.exit_code, 0, "{:?}", blocker.output);
 }
 
-/// Multiplier for the hang catchers in the update cell: `GRAPHHELM_TEST_TIME_SCALE` (#1565, the
-/// pattern of #1528). A ceiling says "this never happened"; scaling it delays a report, never hides one.
-fn update_cell_scale() -> u64 {
-    match std::env::var("GRAPHHELM_TEST_TIME_SCALE") {
-        Ok(raw) if !raw.trim().is_empty() => match raw.trim().parse::<u64>() {
-            Ok(factor) if (1..=20).contains(&factor) => factor,
-            _ => panic!("GRAPHHELM_TEST_TIME_SCALE={raw:?} is not a whole number from 1 to 20"),
-        },
-        _ => 1,
-    }
-}
-
 #[test]
 fn update_installer_waits_for_slot_admission_before_starting_child() {
     if let (Some(admission), Some(log), Some(exe), Some(script)) = (
@@ -1414,9 +1409,8 @@ fn update_installer_waits_for_slot_admission_before_starting_child() {
     // 2 beside the slot's 3, so this cell still observes the update waiting.
     std::fs::create_dir_all(&admission).unwrap();
     std::fs::write(admission.join("jobs-budget"), b"5\n").unwrap();
-    let scale = update_cell_scale();
-    let slot_deadline_seconds = 10 * scale;
-    let slot_poll_steps = 1000 * scale;
+    let slot_deadline_seconds = child_hold().as_secs();
+    let slot_poll_steps = slot_deadline_seconds * 100;
     let log_text = log.to_string_lossy().replace('\'', "''");
     let release_text = release.to_string_lossy().replace('\'', "''");
     let slot_command = if cfg!(windows) {
@@ -1445,19 +1439,7 @@ fn update_installer_waits_for_slot_admission_before_starting_child() {
         super::run_admitted_slot_core(&request, &slot_cwd, None, &slot_admission)
     });
 
-    let started = std::time::Instant::now();
-    while started.elapsed() < Duration::from_secs(3 * scale) {
-        if std::fs::read_to_string(&log)
-            .unwrap_or_default()
-            .contains("slot start")
-        {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let slot_started = std::fs::read_to_string(&log)
-        .unwrap_or_default()
-        .contains("slot start");
+    let slot_started = wait_for_line(&log, "slot start");
 
     let update_script = if cfg!(windows) {
         let script = dir.path().join("update-fixture.ps1");
@@ -1510,7 +1492,7 @@ fn update_installer_waits_for_slot_admission_before_starting_child() {
         {
             break true;
         }
-        if waited.elapsed() >= Duration::from_secs(5 * scale) {
+        if waited.elapsed() >= child_wait() {
             break false;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -1533,7 +1515,7 @@ fn update_installer_waits_for_slot_admission_before_starting_child() {
         if let Some(status) = update.try_wait().unwrap() {
             break status;
         }
-        if waited.elapsed() >= Duration::from_secs(5 * scale) {
+        if waited.elapsed() >= child_wait() * 2 {
             forced_update_termination = true;
             let _ = update.kill();
             break update.wait().unwrap();

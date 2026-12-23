@@ -175,6 +175,11 @@ class Merge(unittest.TestCase):
                 except OSError:
                     pass  # already ended
             self.assert_stopped()
+            # On Windows the forwarder holds the tool's temporary files until it has ended too.
+            scratch = Path(env["TMP"])
+            deadline = time.monotonic() + 10
+            while any(scratch.iterdir()) and time.monotonic() < deadline:
+                time.sleep(0.1)
             err.seek(0)
             return subprocess.CompletedProcess(command, tool.returncode, "", err.read().decode("utf-8", "replace"))
 

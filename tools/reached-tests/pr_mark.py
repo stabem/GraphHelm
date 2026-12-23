@@ -309,26 +309,8 @@ def load_state(state_file, dry_run):
     return {}
 
 
-def one_pass(args, work):
-    """Plan every chosen head, mark it queued, then run them smallest plan first."""
-    pulls = open_pulls(args)
-    state_file = work / "state.json"
-    state = load_state(state_file, args.dry_run)
-    if not args.pr:
-        state = {pull["headRefOid"]: state.get(pull["headRefOid"], {}) for pull in pulls}
-        pulls = [pull for pull in pulls if not pull["isCrossRepository"]]
-
-    def save():
-        if not args.dry_run:
-            nightly.atomic_json(state_file, state)
-
-    queue = select(args, pulls, state)
-    save()
-    if not queue:
-        print("pr_mark: no head to run")
-        return 0
-    nightly.git(args.repo, "fetch", "--quiet", "origin", "main")
-    base = nightly.git(args.repo, "rev-parse", "origin/main")
+def queue_up(args, work, state, base, queue):
+    """Plan each head and mark it queued; return those to run and how many failed."""
     broken = 0
     planned = []
     for item in queue:
@@ -353,42 +335,73 @@ def one_pass(args, work):
         except FAILURES as error:
             broken += 1
             print(f"pr_mark: pull request {item['number']} skipped: {error}")
+    return planned, broken
+
+
+def run_head(args, work, state, base, item, save):
+    """Run one queued head and mark its verdict; return how many things failed."""
+    broken = 0
+    sha, record = item["sha"], state[item["sha"]]
+    try:
+        record["attempts"], record["judge"] = item["attempts"] + 1, item["judge"]
+        save()  # counted before the checkout, so a failed one or a killed pass still counts
+        why = None
+        try:
+            tree = checkout(args, work, item["number"], sha)
+        except FAILURES as error:
+            broken += 1
+            print(f"pr_mark: pull request {item['number']} could not be checked out: {error}")
+            report = {"status": "blocked"}
+            why = ("the pass tree has a lock that cannot be removed" if isinstance(error, StuckLock)
+                   else "the head could not be checked out")
+        else:
+            if not post_unless_overridden(args, sha, "pending", "running the reached tests"):
+                return broken
+            report = run_runner(args, tree, work, base, sha, [])
+        status, description = verdict(report, sha, record["attempts"], why)
+        if status == "error" and report.get("error"):  # the whole of it stays on this machine
+            print(f"pr_mark: {sha[:8]} has no verdict: {report['error']}")
+        record["red"] = item["red"] or status == "failure"
+        if item["red"]:
+            description = f"earlier attempt was red; {description}"
+        record["owed"] = [status, description]
+        save()
+        post_unless_overridden(args, sha, status, description)
+        del record["owed"]
+        save()
+    except FAILURES as error:
+        broken += 1
+        print(f"pr_mark: pull request {item['number']} has no verdict: {error}")
+    return broken
+
+
+def one_pass(args, work):
+    """Plan every chosen head, mark it queued, then run them smallest plan first."""
+    pulls = open_pulls(args)
+    state_file = work / "state.json"
+    state = load_state(state_file, args.dry_run)
+    if not args.pr:
+        state = {pull["headRefOid"]: state.get(pull["headRefOid"], {}) for pull in pulls}
+        pulls = [pull for pull in pulls if not pull["isCrossRepository"]]
+
+    def save():
+        if not args.dry_run:
+            nightly.atomic_json(state_file, state)
+
+    queue = select(args, pulls, state)
+    save()
+    if not queue:
+        print("pr_mark: no head to run")
+        return 0
+    nightly.git(args.repo, "fetch", "--quiet", "origin", "main")
+    base = nightly.git(args.repo, "rev-parse", "origin/main")
+    planned, broken = queue_up(args, work, state, base, queue)
     save()
     if args.dry_run:
         return 1 if broken else 0
     # A head with no plan fails fast or not at all, so it goes first.
     for item in sorted(planned, key=lambda item: (item["steps"] or 0, item["number"])):
-        sha, record = item["sha"], state[item["sha"]]
-        try:
-            record["attempts"], record["judge"] = item["attempts"] + 1, item["judge"]
-            save()  # counted before the checkout, so a failed one or a killed pass still counts
-            why = None
-            try:
-                tree = checkout(args, work, item["number"], sha)
-            except FAILURES as error:
-                broken += 1
-                print(f"pr_mark: pull request {item['number']} could not be checked out: {error}")
-                report = {"status": "blocked"}
-                why = ("the pass tree has a lock that cannot be removed" if isinstance(error, StuckLock)
-                       else "the head could not be checked out")
-            else:
-                if not post_unless_overridden(args, sha, "pending", "running the reached tests"):
-                    continue
-                report = run_runner(args, tree, work, base, sha, [])
-            status, description = verdict(report, sha, record["attempts"], why)
-            if status == "error" and report.get("error"):  # the whole of it stays on this machine
-                print(f"pr_mark: {sha[:8]} has no verdict: {report['error']}")
-            record["red"] = item["red"] or status == "failure"
-            if item["red"]:
-                description = f"earlier attempt was red; {description}"
-            record["owed"] = [status, description]
-            save()
-            post_unless_overridden(args, sha, status, description)
-            del record["owed"]
-            save()
-        except FAILURES as error:
-            broken += 1
-            print(f"pr_mark: pull request {item['number']} has no verdict: {error}")
+        broken += run_head(args, work, state, base, item, save)
     return 1 if broken else 0
 
 

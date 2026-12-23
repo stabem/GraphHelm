@@ -1807,7 +1807,7 @@ class LaneStopTests(unittest.TestCase):
         self.assertEqual(len(pid_files), 1)
         pid = int(pid_files[0].read_text())
         def stop_waiter():
-            self.stop_waiter_pid(pid)
+            stop_waiter_pid(pid, self.started)
         self.addCleanup(stop_waiter)
         self.assertTrue(session_hook._pid_alive(pid), "wake waiter exited before an append")
         again = subprocess.run([sys.executable, str(script), "start", "--host", "codex"],
@@ -1823,7 +1823,7 @@ class LaneStopTests(unittest.TestCase):
             self.assertIn("codex-4", json.load(response)["data"]["wakeListeners"])
         # Repeated unrelated rings must leave a listener, including after a
         # waiter exits and Stop has to replace it for this same session.
-        self.stop_waiter_pid(pid)
+        stop_waiter_pid(pid, self.started)
         deadline = time.monotonic() + HANG_BOUND
         while session_hook._pid_alive(pid) and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -1831,7 +1831,7 @@ class LaneStopTests(unittest.TestCase):
         self.assertEqual(self.stop(MANIFESTS[1], session=session), [])
         replacement = int(pid_files[0].read_text())
         self.assertNotEqual(replacement, pid)
-        self.addCleanup(lambda: self.stop_waiter_pid(replacement))
+        self.addCleanup(lambda: stop_waiter_pid(replacement, self.started))
         for cycle in range(3):
             self.note(f"other-cycle-{cycle}", to="codex-5")
             deadline = time.monotonic() + HANG_BOUND
@@ -1864,7 +1864,7 @@ class LaneStopTests(unittest.TestCase):
             pid_files = list(Path(self.env["GRAPHHELM_HOOK_STATE_DIR"]).glob("*.waiter.pid"))
             self.assertEqual(len(pid_files), 1)
             pid = int(pid_files[0].read_text())
-            self.addCleanup(lambda p=pid: self.stop_waiter_pid(p))
+            self.addCleanup(lambda p=pid: stop_waiter_pid(p, self.started))
             self.assertTrue(session_hook._pid_alive(pid), "waiter died with hook shell")
             host.kill()
             host.wait(timeout=HANG_BOUND)

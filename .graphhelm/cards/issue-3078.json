@@ -1,5 +1,5 @@
 {
-  "promise": "a how-does-GraphHelm-work question gets an answer in the size asked, a new project kickoff asks one thing at a time, and the resume, guide and setup skills load when a request describes their situation without naming them",
+  "promise": "a new project kickoff asks one thing at a time; and the resume skill for stale evidence and the guide skill for a newcomer's question now load in most runs of a request that does not name them",
   "scopePaths": [
     ".graphhelm/cards/issue-3078.json",
     "plugins/graphhelm-codex-hooks/.codex-plugin/plugin.json",
@@ -12,5 +12,5 @@
     "plugins/graphhelm/skills/graphhelm-setup/SKILL.md",
     "tools/reached-tests/plugin-shipped-digests.json"
   ],
-  "proof": "pending: a measured re-run of the skill cases on the PR head by another agent before the merge; packaging is checked by test_plugin_shipped_digest.py, plugin_version_guard.py, test_skill_twins.py and the reached plan"
+  "proof": "measured on ecc6cb70 (https://github.com/stabem/GraphHelm/issues/3078#issuecomment-7977401009): kickoff 10 of 10 with the skill and 0 of 10 without, stale evidence 5 of 5, newcomer 3 of 5; packaging is checked by test_plugin_shipped_digest.py, plugin_version_guard.py, test_skill_twins.py and the reached plan"
 }

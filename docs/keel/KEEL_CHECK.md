@@ -56,6 +56,9 @@ declared at planning time: it is added to `keel.yaml` `surface` and capped by `m
 | Rule | Blocks? |
 |---|---|
 | `keel.scope.path_outside_card`: a changed path (added, edited, deleted or renamed, either side) is not a scope path and not under one | Yes, when a card was given and the path was read plainly. A quoted or escaped path that the checker does not decode is a warning. |
+| `keel.scope.protected_path_unnamed`: a changed file (added, edited, deleted, mode only, or either side of a rename) is on `protectedPaths` of `.graphhelm/keel-guard.json` at the merge base (an entry ending in `/` covers what is below it; ASCII case is ignored) and the body does not hold its exact path as a whole path (exact case, forward slashes; no letter, digit, `_`, `-`, `.`, `@`, `/` or `\` beside it, a sentence's full stop aside). Read from the same text as the identity line; with no body read it is not checked. No list at the base: not checked. Costs one git process. | Yes |
+| `keel.scope.protected_list_unread`: git failed or ran out of time reading that list. Run the check again. | Yes |
+| `keel.scope.protected_list_unreadable`: the list at the base is not a JSON object with an array under `protectedPaths`, so no protected file is checked. | No (warning): a block would also stop the change that repairs it |
 | `keel.card.scope_empty`, `keel.card.scope_not_a_path` | Yes |
 | `keel.card.scope_too_wide`, `too_many_symbols`, `too_large` | No (warning) |
 | `keel.card.identity_line_missing` (path `/card`): a markdown card (a pull request body) has no filled identity line (the form is in `docs/process/DELIVERY.md` §4), absent or still a template. Read from the markdown card or from `--body <file>`; a JSON card alone is not read (see `keel.card.body_unread`). | Yes, when the text came through `--body`; a warning for a markdown card read without `--body`, which the machine cannot tell from a card file that is not a body |

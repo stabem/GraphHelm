@@ -264,19 +264,22 @@ class Shipped(unittest.TestCase):
                 self.assertEqual((PLUGINS / "graphhelm" / "hooks" / name).read_bytes().replace(b"\r\n", b"\n"),
                                  (HERE / name).read_bytes().replace(b"\r\n", b"\n"))
 
-    def test_a_broken_protected_check_leaves_the_merge_guard_standing(self):
+    def test_a_broken_protected_check_says_so_and_leaves_the_agent_rules_standing(self):
         sys.path.insert(0, str(HERE))
         import keel_agent_lock as lock
-        raw = json.dumps({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 5"}}).encode()
-        with mock.patch.dict(sys.modules, {"keel_protected_paths": None}), \
-                mock.patch.object(lock, "_unmarked_merge", return_value=("unmarked", "merge refused")):
-            self.assertIn("merge refused", lock.decide(raw))
+        with mock.patch.dict(sys.modules, {"keel_protected_paths": None}):
+            skipped = lock.decide(json.dumps({"tool_name": "Edit", "tool_input": {"file_path": "a"}}).encode())
+            stash = lock.decide(json.dumps({"tool_name": "Bash", "agent_type": "keel:keel-author",
+                                            "tool_input": {"command": "git stash"}}).encode())
+        self.assertIn("keel protected paths skipped", json.loads(skipped)["systemMessage"])
+        self.assertIn('"deny"', stash)
 
     def test_this_repository_lists_what_decides_a_pass(self):
         root = PLUGINS.parent
         listed = json.loads((root / ".graphhelm" / "keel-guard.json").read_text("utf-8"))["protectedPaths"]
         for entry in (".claude/settings.json", ".claude/settings.local.json", GUARD_FILE, "plugins/keel/hooks/",
-                      "plugins/graphhelm/hooks/", "tools/reached-tests/", "tools/diff-hygiene/",
+                      "plugins/graphhelm/hooks/", "plugins/graphhelm-codex-hooks/hooks/",
+                      "plugins/journey-review/hooks/", "tools/reached-tests/", "tools/diff-hygiene/",
                       "core/policy/src/keel.rs", "apps/cli/src/commands/keel.rs"):
             self.assertIn(entry, listed)
         for entry in listed:

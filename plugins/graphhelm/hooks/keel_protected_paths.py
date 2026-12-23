@@ -4,8 +4,11 @@ The list is project data: `protectedPaths` in `.graphhelm/keel-guard.json`, repo
 with `/`; an entry ending in `/` covers everything below it. It is read from `origin/main` (a local
 `git show`) and from the working tree, and the two are joined, so removing an entry from the working
 copy frees nothing. An edit of a listed file needs the task's card to name that exact path. A shell
-command that writes the status `requiredMark` by hand is refused. Shell edits of a listed file (a
-redirect, an in-place editor) are not seen here: this is a speed bump, not a wall.
+command that writes the status `requiredMark` by hand is refused.
+
+This is a speed bump, not a wall. Not seen: an edit of a listed file made through the shell (a redirect,
+an in-place editor), a status written from a script file or from another folder, and a host that runs no
+hook from this plugin.
 
 Each answer is `(refusal, note)`: `(rule, message)` or None, and a text to tell the session or None.
 Both the graphhelm and the keel plugin ship this file, byte for byte.

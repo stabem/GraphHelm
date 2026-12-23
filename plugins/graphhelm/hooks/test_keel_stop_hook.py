@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import keel_card
 import keel_record
 import keel_stop_hook
 
@@ -305,8 +306,8 @@ class CardPathChangedCard(unittest.TestCase):
         git(self.repo, "checkout", "-qb", "issue-2694-append-phases-main")
         self.commit_card(".graphhelm/cards/issue-2694-phases.json")
         target = self.repo / "app.py"
-        real = keel_stop_hook._git
-        with mock.patch.object(keel_stop_hook, "_git", side_effect=real) as spy:
+        real = keel_card._git
+        with mock.patch.object(keel_card, "_git", side_effect=real) as spy:
             keel_pretool_hook.decide(self.repo, target, {"content": "x = 1\n"})
         lookups = [c for c in spy.call_args_list if ".graphhelm/cards/" in c.args]
         self.assertEqual(len(lookups), 1, spy.call_args_list)

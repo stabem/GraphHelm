@@ -1515,8 +1515,8 @@ class RemovedObserver(unittest.TestCase):
 
     def test_every_named_observer_exists_in_this_repository(self):
         root = Path(__file__).resolve().parents[2]
-        # The merge guard rule (#3072) and the protected paths rule (#3073) name tests that have not landed yet.
-        pending = {"plugins/keel/hooks/test_keel_merge_guard.py", "plugins/keel/hooks/test_keel_protected_paths.py"}
+        # The merge guard rule (#3072) names a test that has not landed yet.
+        pending = {"plugins/keel/hooks/test_keel_merge_guard.py"}
         missing = [path for path in rt.NAMED_OBSERVERS if not (root / path).is_file()]
         self.assertEqual([path for path in missing if path not in pending], [])
 

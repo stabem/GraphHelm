@@ -1,9 +1,13 @@
 """#2643 slice 1: the ready-step Stop block fires at most once per step key, and at most three
 times per session turn. Pure logic; no Runtime, no subprocess.
 """
+import sys
 import unittest
+from pathlib import Path
 
-import lane_step_guard as guard
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import lane_step_guard as guard  # noqa: E402
 
 
 class ReadyStepGuard(unittest.TestCase):

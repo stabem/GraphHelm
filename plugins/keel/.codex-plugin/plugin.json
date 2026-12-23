@@ -1,6 +1,6 @@
 {
   "name": "keel",
-  "version": "1.6.6",
+  "version": "1.6.7",
   "description": "Keel, GraphHelm's construction pattern for agents that write code, standalone: plan, execute, review and merge skills that need no Runtime, MCP or journeys.",
   "author": {
     "name": "GraphHelm"

@@ -1,0 +1,24 @@
+{
+  "schema": "graphhelm-keel-guard/1",
+  "protectedPaths": [
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+    ".graphhelm/keel-guard.json",
+    "plugins/graphhelm/hooks/",
+    "plugins/graphhelm-codex-hooks/hooks/",
+    "plugins/journey-review/hooks/",
+    "plugins/keel/hooks/",
+    "tools/diff-hygiene/",
+    "tools/reached-tests/",
+    "core/policy/src/keel.rs",
+    "core/policy/src/keel_lines.rs",
+    "core/policy/src/keel_plan.rs",
+    "core/policy/src/keel_prove.rs",
+    "apps/cli/src/commands/keel.rs",
+    "apps/cli/src/commands/keel_sabotage.rs",
+    "apps/cli/src/commands/keel_skills.rs",
+    "apps/cli/src/commands/keel_validation.rs",
+    "extensions/builtin/graphhelm-development-contracts/policies/keel.yaml",
+    "extensions/builtin/graphhelm-development-contracts/schemas/keel-card.schema.json"
+  ]
+}

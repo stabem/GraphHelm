@@ -2,12 +2,15 @@
 rewake reads by mtime. Pure file behaviour; no Runtime.
 """
 import os
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-import lane_stop_hook as hook
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import lane_stop_hook as hook  # noqa: E402
 
 
 class RingWrite(unittest.TestCase):

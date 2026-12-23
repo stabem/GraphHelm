@@ -3162,7 +3162,7 @@ mod waiting_tests {
         assert_eq!(lanes_waiting, ["asker"], "the question stays in waiting");
     }
 
-    /// #1827 (`keel.bigo.scale`): at N and 10N unanswered asks per lane the read opens the same
+    /// #1827 (Big O scale): at N and 10N unanswered asks per lane the read opens the same
     /// `lanes * WAITING_PER_LANE` envelopes and serves the same rows; only `laneTotal` grows.
     /// Counts are the oracle, never wall time.
     #[test]

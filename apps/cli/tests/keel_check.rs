@@ -1136,7 +1136,10 @@ fn check_guidance_names_bounded_code_card_obligations() {
 
 #[test]
 fn check_guidance_keeps_one_line_persistence_change_on_expanded_route() {
-    let repo = repository(&[("core/events/src/journal.rs", "pub fn x() {}\n")]);
+    let repo = repository(&[(
+        "core/events/src/journal.rs",
+        "//! Journal.\npub fn x() {}\n",
+    )]);
     let (code, reply) = run(repo.path(), None);
     assert_eq!(code, 0, "warnings never refuse: {reply}");
     assert_eq!(reply["data"]["cardGuidance"]["kind"], "expanded");
@@ -2236,7 +2239,10 @@ fn a_card_written_in_a_pr_body_reads_its_journeys_line() {
 /// temp git repository and one CLI run.
 #[test]
 fn a_diff_under_an_invariant_path_reports_its_class() {
-    let repo = repository(&[("core/events/src/journal.rs", "pub fn x() {}\n")]);
+    let repo = repository(&[(
+        "core/events/src/journal.rs",
+        "//! Journal.\npub fn x() {}\n",
+    )]);
     let scratch = tempfile::tempdir().unwrap();
     let (code, reply) = run_read_body(
         repo.path(),
@@ -2276,7 +2282,10 @@ fn plan(repo: &Path, args: &[&str]) -> (i32, Value, Vec<u8>) {
 /// being planned as docs. Cost: one temp git repository, four CLI runs, no network.
 #[test]
 fn keel_plan_is_deterministic_and_takes_the_highest_class() {
-    let repo = repository(&[("core/events/src/journal.rs", "pub fn x() {}\n")]);
+    let repo = repository(&[(
+        "core/events/src/journal.rs",
+        "//! Journal.\npub fn x() {}\n",
+    )]);
     let args = [
         "--task",
         "issue-382",
@@ -2748,7 +2757,10 @@ fn the_plan_names_replayable_flows_and_a_card_naming_the_flow_covers_its_branche
 /// repository, two CLI runs.
 #[test]
 fn keel_plan_decides_the_design_critic_by_class() {
-    let repo = repository(&[("core/events/src/journal.rs", "pub fn x() {}\n")]);
+    let repo = repository(&[(
+        "core/events/src/journal.rs",
+        "//! Journal.\npub fn x() {}\n",
+    )]);
     let (code, invariant, _) = plan(
         repo.path(),
         &[
@@ -3099,4 +3111,23 @@ fn line_rules_honour_and_print_excuses_and_skip_test_and_existing_code() {
         (0, Vec::<String>::new()),
         "{reply}"
     );
+}
+
+/// The diff rules answer the same whatever the reader's git settings say. Regression: a `git diff`
+/// that follows `diff.relative` hides every file outside the folder the check runs in.
+#[test]
+fn keel_check_reads_the_same_diff_under_any_git_settings() {
+    let repo = change("src/lib.rs", "// base\n", "// base\nlet v = x.unwrap();\n");
+    let inner = repo.path().join("other");
+    fs::create_dir_all(&inner).unwrap();
+    for (key, value) in [
+        ("color.ui", "always"),
+        ("diff.relative", "true"),
+        ("diff.context", "0"),
+    ] {
+        git(repo.path(), &["config", key, value]);
+    }
+    let (code, reply) = run(&inner, None);
+    assert_eq!(code, 2, "{reply}");
+    assert_eq!(line_rules(&reply), ["keel.rel.no_panic"], "{reply}");
 }

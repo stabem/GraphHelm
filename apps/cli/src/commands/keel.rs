@@ -40,6 +40,14 @@ static POLICY: LazyLock<Result<KeelPolicy, String>> =
 static CARD_SCHEMA: LazyLock<Result<serde_json::Value, String>> =
     LazyLock::new(|| serde_json::from_str(KEEL_CARD_SCHEMA).map_err(|error| error.to_string()));
 
+/// What keeps the answer of a `git diff` from depending on the reader's git settings.
+const DIFF_PINS: [&str; 5] = [
+    "--no-relative",
+    "--diff-algorithm=myers",
+    "--indent-heuristic",
+    "--submodule=short",
+    "-l7000",
+];
 /// A card is a few hundred bytes (`keel.yaml` `card.maxCardBytes`); this only stops an unbounded
 /// read. A card between the two is read and reported as `keel.card.too_large`.
 const MAX_CARD_READ_BYTES: u64 = 1024 * 1024;
@@ -338,9 +346,9 @@ pub(super) fn check(
             "--find-renames",
             "--src-prefix=a/",
             "--dst-prefix=b/",
-            &diff_range,
-            "--",
         ])
+        .args(DIFF_PINS)
+        .args(["--unified=3", &diff_range, "--"])
         .output()
     {
         Ok(output) => output,

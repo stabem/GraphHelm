@@ -1,0 +1,20 @@
+{
+  "promise": "keel.purpose, keel.comments, keel.deps, keel.types.boundary and keel.rel.atomic each refuse a change that breaks them, and the keel.deps.fewer row and dependency reading stay as they were.",
+  "scopePaths": [
+    "KEEL.md",
+    "docs/keel/KEEL_CHECK.md",
+    "docs/keel/KEEL_SPEC.md",
+    "core/policy/src/keel_lines.rs",
+    "core/policy/tests/keel.rs",
+    "apps/cli/src/commands/keel.rs",
+    "apps/cli/src/commands/execution/tasks.rs",
+    "apps/cli/tests/keel_check.rs",
+    "adapters/tool-host/tests/context_quality.rs",
+    "plugins/keel",
+    "tools/reached-tests/plugin-shipped-digests.json",
+    ".graphhelm/cards/issue-3075.json"
+  ],
+  "exportedSymbols": ["PURPOSE", "COMMENTS", "TYPED_BOUNDARY", "ATOMIC", "INWARD_DEPS"],
+  "proof": "cargo +1.97.1 test --locked -p graphhelm-policy; cargo +1.97.1 test --locked -p graphhelm-cli --test cli keel_",
+  "journeys": []
+}

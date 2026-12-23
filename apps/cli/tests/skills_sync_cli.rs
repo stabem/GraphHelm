@@ -140,7 +140,10 @@ fn a_fresh_home_receives_every_bundled_entry_and_a_second_run_changes_nothing() 
         "keel-plan",
         "keel-review",
     ] {
-        assert!(added.contains(&keel.to_owned()), "{keel} missing: {added:?}");
+        assert!(
+            added.contains(&keel.to_owned()),
+            "{keel} missing: {added:?}"
+        );
     }
     let keel_exec = "keel-exec/SKILL.md";
     assert_eq!(

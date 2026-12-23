@@ -3143,7 +3143,7 @@ fn manifests(base: &[(&str, &str)], head: &[(&str, &str)]) -> TempDir {
             fs::write(full, body).unwrap();
         }
         git(repo.path(), &["add", "."]);
-        git(repo.path(), &["commit", "-q", "-m", side]);
+        git(repo.path(), &["commit", "-q", "--allow-empty", "-m", side]);
     }
     repo
 }
@@ -3168,8 +3168,12 @@ fn a_dependency_the_card_does_not_name_is_refused_from_the_whole_manifests() {
     let base = [
         ("a/Cargo.toml", "[dependencies]\nserde = \"1\"\n"),
         ("web/package.json", "{\"name\": \"web\"}"),
+        // Unchanged, so never reported although it does not parse.
+        ("fixtures/package.json", "{"),
     ];
     let head = [
+        // Not a file the rule reads.
+        ("requirements.txt", "httpx\n"),
         // A moved name and an own package are not new.
         (
             "b/Cargo.toml",
@@ -3210,6 +3214,63 @@ fn a_manifest_that_does_not_parse_is_refused_at_the_head_and_empty_at_the_base()
     let found = refused_dependencies(repaired.path(), None);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].1.contains("new dependency `a`"), "{found:?}");
+}
+
+#[test]
+fn a_moved_manifest_and_a_name_moved_between_tables_add_nothing() {
+    let base = [
+        ("old/Cargo.toml", "[dependencies]\ntokio = \"1\"\n"),
+        ("a/Cargo.toml", "[dependencies]\nserde = \"1\"\n"),
+    ];
+    let repo = manifests(&base, &[]);
+    git(repo.path(), &["mv", "old", "new"]);
+    fs::write(
+        repo.path().join("a/Cargo.toml"),
+        "[dev-dependencies]\nserde = \"1\"\n",
+    )
+    .unwrap();
+    git(repo.path(), &["commit", "-q", "-am", "move"]);
+    assert_eq!(
+        refused_dependencies(repo.path(), None),
+        Vec::<(String, String)>::new()
+    );
+}
+
+#[test]
+fn a_dependency_named_in_the_body_file_passes() {
+    let repo = manifests(
+        &[("package.json", "{}")],
+        &[("package.json", "{\"dependencies\": {\"leftpad\": \"1\"}}")],
+    );
+    let scratch = tempfile::tempdir().unwrap();
+    let body = scratch.path().join("body.md");
+    fs::write(&body, "Adds leftpad, which pads.\n").unwrap();
+    let output = Command::cargo_bin("graphhelm")
+        .unwrap()
+        .args([
+            "--json",
+            "keel",
+            "check",
+            "--diff",
+            "HEAD~1..HEAD",
+            "--repo",
+        ])
+        .arg(repo.path())
+        .arg("--body")
+        .arg(&body)
+        .env_remove("GRAPHHELM_EXECUTION_ID")
+        .env_remove("GRAPHHELM_TOKEN_FILE")
+        .env_remove("GRAPHHELM_RUNTIME_URL")
+        .output()
+        .unwrap();
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let findings = reply["data"]["findings"].as_array().unwrap();
+    assert!(
+        findings
+            .iter()
+            .all(|finding| finding["rule"] != "keel.deps.fewer"),
+        "{reply}"
+    );
 }
 
 #[test]

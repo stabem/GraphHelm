@@ -309,6 +309,15 @@ mod tests {
     }
 
     #[test]
+    fn a_listed_key_of_another_type_declares_nothing() {
+        let none = Vec::<String>::new();
+        assert_eq!(names(Ecosystem::Npm, r#"{"dependencies": ["a"]}"#), none);
+        assert_eq!(names(Ecosystem::Cargo, "dependencies = \"a\"\n"), none);
+        let text = "[project]\ndependencies = \"a\"\n";
+        assert_eq!(names(Ecosystem::Python, text), none);
+    }
+
+    #[test]
     fn every_listed_python_key_is_read() {
         let text = "[project]\nname = \"me\"\ndependencies = [\"a[x]>=1\"]\n\
                     [project.optional-dependencies]\ng = [\"b ; python_version > '3'\"]\n\

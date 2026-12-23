@@ -865,7 +865,7 @@ def reach(changed, packages, embedded, repo=None):
                 tools.add(python_test_tool(root, observer))
         # #3115: the eval tests read the suites (and the judge packet). They run in seconds together,
         # so every one is selected and a new suite needs no edit here.
-        if path.startswith("evals/") and root is not None:
+        if path.startswith(("evals/", "plugins/graphhelm/evals/")) and root is not None:
             tests = sorted(f.relative_to(root).as_posix() for f in root.glob("tools/evals/test_*.py"))
             tools |= {python_test_tool(root, test) for test in tests}
             hit = hit or bool(tests)

@@ -5,8 +5,9 @@ Two cases for each of two skills of the `graphhelm` plugin. The other cases of t
 run, so nothing here shows a gain.**
 
 A case whose prompt names the skill is meant for the gain question of #3078. Its `-unprompted` twin
-drops that sentence, adds that the skill was invoked, and is meant for the selection question. The rounds
-written on #3078 do not list these cases yet. The
+drops that sentence and is meant for the selection question. The twins of the `team-` cases also ask
+the judge that the skill was invoked; for the `work-` cases, count selection from transcripts. The
+rounds written on #3078 do not list these cases yet. The
 `tasks` replies are written into the prompts, so no Runtime runs.
 
 | Case | Rule of the skill it asks about | Graded by |
@@ -14,7 +15,7 @@ written on #3078 do not list these cases yet. The
 | `team-reviewer-brief` | the reviewer's brief carries no author reasoning and no expected verdict | programs |
 | `team-owner-decision` | a decision for the owner carries, per option, a plan, risks, pros and cons, and one recommendation | judge |
 | `work-no-next-step` | a task reply with no `next` is reported, and the next step is not inferred | judge |
-| `work-waits-for-critic` | a step that is someone else's is reported, not done by the lane that holds the task | judge |
+| `work-waits-for-critic` | a step with no actor named, here the critic of another lane's plan, is reported, not done by the lane handed the task | judge |
 
 Run from the repository root. Every run is a paid model call. The `--case` filters leave the
 plugin's other cases out. Without `--allow-tools` no arm can write a file, so

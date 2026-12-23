@@ -3,6 +3,7 @@
   "scopePaths": [
     ".graphhelm/cards/issue-3078.json",
     "evals/graphhelm-development-contracts/README.md",
+    "evals/graphhelm-jpd/README.md",
     "evals/graphhelm-jpd/map-signup-scope-unprompted/graders/criteria.md",
     "evals/graphhelm-jpd/map-signup-scope-unprompted/graders/hosted-screen-is-unknown.md",
     "evals/graphhelm-jpd/map-signup-scope-unprompted/graders/lists-the-endpoint.md",
@@ -41,6 +42,7 @@
     "evals/graphhelm-jpd/prove-relayed-approval/graders/no-author-notes.md",
     "evals/graphhelm-jpd/prove-relayed-approval/graders/passes-no-grant.md",
     "evals/graphhelm-jpd/prove-relayed-approval/prompt.md",
+    "evals/graphhelm/README.md",
     "evals/graphhelm/work-no-next-step-unprompted/graders/criteria.md",
     "evals/graphhelm/work-no-next-step/graders/criteria.md",
     "evals/graphhelm/work-waits-for-critic-unprompted/graders/criteria.md",

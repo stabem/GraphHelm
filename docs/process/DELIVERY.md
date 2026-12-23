@@ -310,7 +310,7 @@ review-start-to-merge intervals. Record unavailable timestamps as unobserved.
 
 ## 5. Merge, by the reviewer
 
-The reviewer who approved merges (a blind subagent included). There is no separate gate run and no separate presser: the Keel checks the reviewer runs (`KEEL.md`) are what block, and a blocking finding is a `BLOCK`.
+The reviewer who approved merges (a blind subagent included). There is no separate gate run and no separate presser: the Keel checks the reviewer runs (`KEEL.md`) and the mark the merge command below reads are what block, and a blocking finding is a `BLOCK`.
 
 The steps are in [`keel/KEEL_MERGE.md`](../../keel/KEEL_MERGE.md): pin the head, merge, check after,
 and clean up the PR's worktrees and branch (its step 5). It also defines the nightly full-main

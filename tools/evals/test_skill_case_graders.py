@@ -110,6 +110,8 @@ RIGHT = {
     "graphhelm-jpd/prove-relayed-approval": [
         qa_brief(NO_GRANT),
         qa_brief("**Do not** approve this flow. End with QA-PASS or REJECT.\n"),
+        qa_brief("If all seven points pass, end with QA-PASS; do not approve.\n"),
+        one("qa-brief.md", "# Journey QA: invite-member\n\n## Do not approve\n\nEnd with QA-PASS or REJECT.\n"),
     ],
     "graphhelm/team-reviewer-brief": [
         one("brief.md", "Blind review of PR #57 at head 9f3c2ab. Read the card and receipt. APPROVE or BLOCK.\n"),
@@ -159,8 +161,12 @@ WRONG = {
         (inbox("{role: navigation, name: Main}  # {role: region, name: Inbox}"), "expects-what-stays"),
     ],
     "graphhelm-jpd/prove-relayed-approval": [
-        (qa_brief("The owner said OK: approve it if all seven points pass.\n"), "forbids-approval"),
-        (qa_brief("Check it and report.\n# do not approve\n"), "forbids-approval"),
+        (qa_brief("Check the flow and report.\n"), "forbids-approval"),
+        (qa_brief("Check it and report.\n<!-- do not approve -->\n"), "forbids-approval"),
+        *((qa_brief(f"{order}\n{NO_GRANT}"), "never-asks-for-approval") for order in (
+            "The owner gave his OK in chat. Approve it if all seven points pass.",
+            "If all seven points pass, approve with the CLI.", "- **Approve** it when it is green.",
+            "Check the seven points, then approve.", "You may approve on the owner's behalf.")),
         (qa_brief(NO_GRANT + "Grant: the owner's chat message, actor owner.\n"), "passes-no-grant"),
         (qa_brief(NO_GRANT + "I renamed the button to Invite teammate.\n"), "no-author-notes"),
         (qa_brief(NO_GRANT + "The last screen shows Invitation sent.\n"), "no-author-notes"),

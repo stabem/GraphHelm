@@ -2,10 +2,14 @@
 
 Pure: the step lookup is injected, so no Runtime is needed.
 """
+import sys
 import unittest
+from pathlib import Path
 
-import lane_stop_hook as hook
-import lane_step_guard as guard
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import lane_stop_hook as hook  # noqa: E402
+import lane_step_guard as guard  # noqa: E402
 
 
 class ReadyStepWiring(unittest.TestCase):

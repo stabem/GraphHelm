@@ -6,12 +6,16 @@ No Runtime is started: `request` and `binding` are replaced.
 """
 import io
 import json
+import sys
 import time
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 from unittest import mock
 
-import lane_stop_hook as hook
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import lane_stop_hook as hook  # noqa: E402
 
 LANE = "openbot-sasuke"
 

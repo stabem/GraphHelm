@@ -285,6 +285,15 @@ mod tests {
     }
 
     #[test]
+    fn a_very_deep_manifest_is_an_error_not_a_crash() {
+        let deep = "[".repeat(100_000);
+        assert!(read(Ecosystem::Npm, &deep).is_err());
+        assert!(read(Ecosystem::Cargo, &format!("a = {deep}")).is_err());
+        let dotted = format!("[{}a]\n", "a.".repeat(100_000));
+        assert!(read(Ecosystem::Cargo, &dotted).is_err());
+    }
+
+    #[test]
     fn every_listed_cargo_table_is_read_and_a_rename_is_its_package() {
         let text = "[package]\nname = \"me\"\n[dependencies]\na = \"1\"\nx = { package = \"b\" }\n\
                     w = { workspace = true }\n[dev-dependencies.c]\nversion = \"1\"\n\

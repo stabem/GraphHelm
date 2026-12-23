@@ -353,26 +353,86 @@ class ReconciledDigestTests(unittest.TestCase):
             self.assertEqual(post.call_count, 1)
 
 
-def stop_processes_naming(fragment):
+def now_as_identity():
+    """This instant in the unit of `session_hook._process_identity` on Windows (FILETIME), with a
+    second of margin for the coarse wall clock."""
+    return int((time.time() - 1 + 11_644_473_600) * 10_000_000)
+
+
+def waiter_ids(directory):
+    """The ids of the waiters a test started: the pid files, and the `started:<pid>` line each waiter
+    logs, which outlives the pid file it deletes when it exits."""
+    found = set()
+    for path in Path(directory).rglob("*.waiter.pid"):
+        try:
+            found.add(int(path.read_text(encoding="ascii")))
+        except (OSError, ValueError):
+            continue
+    for path in Path(directory).rglob("*.waiter.log"):
+        try:
+            found.update(map(int, re.findall(r"^started:(\d+)$", path.read_text(encoding="utf-8"), re.M)))
+        except OSError:
+            continue
+    return found
+
+
+def parent_ids():
+    """pid -> parent pid of every process, from one Windows snapshot taken in this process: no child
+    process to start, so no time limit that a busy computer can run out."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD),
+                    ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                    ("parent", wintypes.DWORD), ("priority", wintypes.LONG), ("flags", wintypes.DWORD),
+                    ("exe", ctypes.c_wchar * 260)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    for step in (kernel.Process32FirstW, kernel.Process32NextW):
+        step.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        entry = Entry(size=ctypes.sizeof(Entry))
+        found = {}
+        more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            found[entry.pid] = entry.parent
+            more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        return found
+    finally:
+        kernel.CloseHandle(snapshot)
+
+
+def stop_what_waiters_started(directory, since):
     """#1459: the waiter deletes its own pid file when it exits, but the `wake-wait` child it parked
     in is then an orphan that no pid file names (and `taskkill /T` cannot reach it, its parent is
-    gone). It still holds files in the temp dir. Stop every process whose command line names the
-    dir, by that command line, and return how many were asked to stop."""
-    if os.name == "nt":
-        script = ("$f = $env:GRAPHHELM_SWEEP_FRAGMENT; $n = 0; Get-CimInstance Win32_Process | Where-Object { "
-                  "$_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($f) } | "
-                  "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $n++ }; $n")
-        run = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                             env={**os.environ, "GRAPHHELM_SWEEP_FRAGMENT": fragment},
-                             capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
-    else:
-        run = subprocess.run(["pkill", "-9", "-f", "--", fragment], capture_output=True, text=True, timeout=30,
-                             creationflags=NO_WINDOW)
-        return 0 if run.returncode else 1
-    try:
-        return int(run.stdout.strip() or 0)
-    except ValueError:
-        return 0
+    gone). It still holds files in the temp dir. Stop the test's waiters and everything below them,
+    by id. A process created before `since` is never stopped: it only reuses an old id."""
+    roots = {pid for pid in waiter_ids(directory) if pid > 4} - {os.getpid()}
+    if os.name != "nt":
+        for pid in roots:  # a waiter leads its own session, and its children stay in that group
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except OSError:
+                continue
+        return
+    parents = parent_ids()
+    started = set(roots)
+    while True:
+        children = {pid for pid, parent in parents.items() if parent in started} - started - {os.getpid()}
+        if not children:
+            break
+        started |= children
+    for pid in started:
+        identity = session_hook._process_identity(pid)
+        if identity is not None and int(identity) >= since:
+            session_hook._terminate_process(pid)
 
 
 def remove_busy_tmp(tmp, stop_writers, seconds=10.0):
@@ -394,21 +454,41 @@ def remove_busy_tmp(tmp, stop_writers, seconds=10.0):
 
 
 class BusyTempCleanupTests(unittest.TestCase):
-    def test_an_orphan_that_names_the_dir_and_holds_a_file_is_stopped(self):
+    def test_a_child_whose_waiter_is_gone_and_holds_a_file_is_stopped(self):
+        since = now_as_identity()
         tmp = tempfile.TemporaryDirectory()
         held = Path(tmp.name) / "orphan.log"
-        code = "import sys,time; f=open(sys.argv[1],'w'); time.sleep(120)"
-        orphan = subprocess.Popen([sys.executable, "-c", code, str(held)], creationflags=NO_WINDOW)
+        hold = "import sys,time; f=open(sys.argv[1],'w'); time.sleep(120)"
+        # A stand-in waiter: it logs its start as the real one does, parks a child that holds a file
+        # in the dir, and is gone before the cleanup runs.
+        waiter = ("import os,pathlib,subprocess,sys,time\n"
+                  "held = pathlib.Path(sys.argv[2])\n"
+                  "held.with_name('s.waiter.log').write_text(f'started:{os.getpid()}\\n')\n"
+                  "child = subprocess.Popen([sys.executable, '-c', sys.argv[1], str(held)], stdin=subprocess.DEVNULL,\n"
+                  "                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=int(sys.argv[3]))\n"
+                  "while not held.exists() and child.poll() is None:\n"
+                  "    time.sleep(0.05)\n"
+                  "print(child.pid)\n")
+        bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], creationflags=NO_WINDOW)
+        orphan = None
         try:
-            deadline = time.monotonic() + 10
-            while not held.exists() and time.monotonic() < deadline:
-                time.sleep(0.05)
-            remove_busy_tmp(tmp, lambda: stop_processes_naming(tmp.name), seconds=15)
+            run = subprocess.run([sys.executable, "-c", waiter, hold, str(held), str(NO_WINDOW)], capture_output=True,
+                                 text=True, timeout=60, check=True, creationflags=NO_WINDOW,
+                                 start_new_session=os.name != "nt")
+            orphan = int(run.stdout)
+            self.assertTrue(session_hook._pid_alive(orphan), "the orphan was gone before the cleanup")
+            remove_busy_tmp(tmp, lambda: stop_what_waiters_started(tmp.name, since), seconds=15)
             self.assertFalse(Path(tmp.name).exists())
-            self.assertIsNotNone(orphan.wait(timeout=10))
+            deadline = time.monotonic() + 10
+            while session_hook._pid_alive(orphan) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertFalse(session_hook._pid_alive(orphan), "the orphan survived cleanup")
+            self.assertIsNone(bystander.poll(), "cleanup stopped a process no waiter started")
         finally:
-            orphan.kill()
-            orphan.wait()
+            bystander.kill()
+            bystander.wait(timeout=10)
+            if orphan is not None and session_hook._pid_alive(orphan):
+                session_hook._terminate_process(orphan)
 
     def test_a_file_released_shortly_after_cleanup_starts_is_still_removed(self):
         tmp = tempfile.TemporaryDirectory()
@@ -438,6 +518,7 @@ class LaneStopTests(unittest.TestCase):
         self.real_state_root = session_hook._state_root()
         self.real_state_before = set(self.real_state_root.iterdir()) if self.real_state_root.exists() else set()
         self.addCleanup(self.assert_real_state_unchanged)
+        self.started = now_as_identity()
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.remove_tmp)
         root = Path(self.tmp.name)
@@ -506,7 +587,7 @@ class LaneStopTests(unittest.TestCase):
                 pid_file.unlink(missing_ok=True)
             except (OSError, ValueError):
                 pass
-        stop_processes_naming(self.tmp.name)
+        stop_what_waiters_started(self.tmp.name, self.started)
 
     def remove_tmp(self):
         remove_busy_tmp(self.tmp, self.stop_waiters if hasattr(self, "hook_state_dir") else (lambda: None))

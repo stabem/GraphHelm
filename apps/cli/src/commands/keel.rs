@@ -453,11 +453,14 @@ pub(super) fn check(
         }
     }
     // A new dependency is named in the card or the body; both were already read without error.
-    let texts: Vec<String> = [card_path, body_path]
+    let text_of = |path| {
+        let bytes = read_bounded(path, "card").ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    };
+    let card_text = card_path.and_then(text_of).map(super::keel_deps::card_text);
+    let texts: Vec<String> = card_text
         .into_iter()
-        .flatten()
-        .filter_map(|path| read_bounded(path, "card").ok())
-        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .chain(body_path.and_then(text_of))
         .collect();
     let added = super::keel_deps::findings(repo, &merge_base, &head, &texts);
     report.findings.extend(added);

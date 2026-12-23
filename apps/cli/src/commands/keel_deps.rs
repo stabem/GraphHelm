@@ -1,15 +1,20 @@
 //! Reads the dependency manifests at the merge base and at the head for `keel.deps.fewer`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Write};
 use std::path::Path;
-use std::time::Duration;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use graphhelm_policy::keel::Finding;
 use graphhelm_policy::keel_deps::{Ecosystem, check_new_dependencies, unread_manifest};
 use serde_json::Value as Json;
 use toml::{Table, Value as Toml};
 
-const DEADLINE: Duration = Duration::from_secs(10);
+/// The whole rule's time, well under the 60 s the Stop gate gives the whole check: a git call that
+/// runs out of it still spends up to 20 s being cleaned up.
+const TIME_LIMIT: Duration = Duration::from_secs(20);
 
 /// A longer manifest is not parsed: it counts as one that cannot be read.
 const MAX_MANIFEST_BYTES: usize = 1 << 20;
@@ -21,42 +26,104 @@ struct Declared {
     own: Vec<String>,
 }
 
+/// Path to blob id.
+type Manifests = BTreeMap<String, String>;
+
+/// Blob id to its bytes. An id git has no blob for is absent.
+type Blobs = BTreeMap<String, Vec<u8>>;
+
 /// The rule's whole verdict on `base..head`. `texts` are the card and the body. No file is read
-/// when no manifest changed.
+/// when no manifest changed. Git is started a fixed number of times, whatever the repository holds.
 pub(super) fn findings(repo: &Path, base: &str, head: &str, texts: &[String]) -> Vec<Finding> {
-    let (before, after) = match (manifests(repo, base), manifests(repo, head)) {
-        (Ok(before), Ok(after)) => (before, after),
-        (Err(reason), _) | (_, Err(reason)) => return vec![unread_manifest(None, &reason)],
-    };
-    let changed: Vec<(&String, &String)> = after
-        .iter()
-        .filter(|(path, blob)| before.get(*path) != Some(*blob))
-        .collect();
-    if changed.is_empty() {
-        return Vec::new();
+    findings_by(repo, base, head, texts, Instant::now() + TIME_LIMIT)
+}
+
+/// The text a card is searched in: the strings of a JSON card, so that an escape such as `\n` does
+/// not join the word after it. Any other card is searched as it is written.
+pub(super) fn card_text(card: String) -> String {
+    fn collect(value: &Json, strings: &mut Vec<String>) {
+        match value {
+            Json::String(text) => strings.push(text.clone()),
+            Json::Array(items) => items.iter().for_each(|item| collect(item, strings)),
+            Json::Object(fields) => {
+                for (key, item) in fields {
+                    strings.push(key.clone());
+                    collect(item, strings);
+                }
+            }
+            Json::Null | Json::Bool(_) | Json::Number(_) => {}
+        }
     }
+    let Ok(value) = serde_json::from_str::<Json>(card.trim_start_matches('\u{feff}')) else {
+        return card;
+    };
+    let mut strings = Vec::new();
+    collect(&value, &mut strings);
+    strings.join("\n")
+}
+
+fn findings_by(
+    repo: &Path,
+    base: &str,
+    head: &str,
+    texts: &[String],
+    deadline: Instant,
+) -> Vec<Finding> {
+    let whole = || -> Result<Vec<Finding>, String> {
+        let before = manifests(repo, base, deadline)?;
+        let after = manifests(repo, head, deadline)?;
+        let changed: Manifests = after
+            .into_iter()
+            .filter(|(path, blob)| before.get(path) != Some(blob))
+            .collect();
+        if changed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids = before.values().chain(changed.values()).cloned().collect();
+        let blobs = blobs(repo, &ids, deadline)?;
+        judge(&before, &changed, &blobs, texts, deadline)
+    };
+    whole().unwrap_or_else(|reason| vec![unread_manifest(None, &reason)])
+}
+
+/// Parses every base manifest and every changed one, and asks the policy about the new names.
+fn judge(
+    before: &Manifests,
+    changed: &Manifests,
+    blobs: &Blobs,
+    texts: &[String],
+    deadline: Instant,
+) -> Result<Vec<Finding>, String> {
     let mut had = Vec::new();
     let mut findings = Vec::new();
-    for (path, blob) in &before {
+    for (path, blob) in before {
+        time_left(deadline)?;
         let Some(ecosystem) = Ecosystem::of_manifest(path) else {
             continue;
         };
-        match git(repo, &["cat-file", "blob", blob]) {
+        match text(blobs, blob) {
             // A base manifest that does not parse declares nothing.
             Ok(text) => {
-                let declared = read(ecosystem, &text).unwrap_or_default();
+                let declared = read(ecosystem, text).unwrap_or_default();
                 let names = declared.dependencies.into_iter().chain(declared.own);
                 had.extend(names.map(|name| (ecosystem, name)));
             }
-            Err(reason) => findings.push(unread_manifest(Some(path), &reason)),
+            Err(Unread::NotText) => {}
+            Err(Unread::NotGiven) => {
+                findings.push(unread_manifest(Some(path), &Unread::NotGiven.reason()));
+            }
         }
     }
     let mut added = Vec::new();
     for (path, blob) in changed {
+        time_left(deadline)?;
         let Some(ecosystem) = Ecosystem::of_manifest(path) else {
             continue;
         };
-        match git(repo, &["cat-file", "blob", blob]).and_then(|text| read(ecosystem, &text)) {
+        match text(blobs, blob)
+            .map_err(|unread| unread.reason())
+            .and_then(|text| read(ecosystem, text))
+        {
             Ok(declared) => {
                 had.extend(declared.own.into_iter().map(|name| (ecosystem, name)));
                 added.push((path.clone(), declared.dependencies));
@@ -65,12 +132,47 @@ pub(super) fn findings(repo: &Path, base: &str, head: &str, texts: &[String]) ->
         }
     }
     findings.extend(check_new_dependencies(&had, &added, texts));
-    findings
+    Ok(findings)
 }
 
-/// Path to blob id of every manifest in the tree of `rev`.
-fn manifests(repo: &Path, rev: &str) -> Result<BTreeMap<String, String>, String> {
-    let listing = git(repo, &["ls-tree", "-r", "-z", "--full-tree", rev])?;
+/// Why there is no manifest text to parse.
+#[derive(Clone, Copy)]
+enum Unread {
+    NotGiven,
+    NotText,
+}
+
+impl Unread {
+    fn reason(self) -> String {
+        match self {
+            Self::NotGiven => "git did not give the file".to_owned(),
+            Self::NotText => "it is not UTF-8".to_owned(),
+        }
+    }
+}
+
+fn text<'a>(blobs: &'a Blobs, id: &str) -> Result<&'a str, Unread> {
+    let bytes = blobs.get(id).ok_or(Unread::NotGiven)?;
+    std::str::from_utf8(bytes).map_err(|_| Unread::NotText)
+}
+
+/// What is left until `deadline`, or why the rule stops.
+fn time_left(deadline: Instant) -> Result<Duration, String> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(format!(
+            "the rule ran out of its {} s",
+            TIME_LIMIT.as_secs()
+        ));
+    }
+    Ok(left)
+}
+
+/// Every manifest in the tree of `rev`.
+fn manifests(repo: &Path, rev: &str, deadline: Instant) -> Result<Manifests, String> {
+    let mut command = git(repo, &["ls-tree", "-r", "-z", "--full-tree", rev]);
+    command.stdin(Stdio::null()).stdout(Stdio::piped());
+    let listing = run(command, "ls-tree", deadline)?;
     Ok(listing
         .split('\0')
         .filter_map(|entry| {
@@ -82,19 +184,72 @@ fn manifests(repo: &Path, rev: &str) -> Result<BTreeMap<String, String>, String>
         .collect())
 }
 
-fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
+/// The bytes of each of `ids`, from one `git cat-file --batch`. Its output comes through a pipe of
+/// this function's own: `run_bounded` gives text decoded lossily, which loses the byte counts.
+fn blobs(repo: &Path, ids: &BTreeSet<String>, deadline: Instant) -> Result<Blobs, String> {
+    let pipe = || std::io::pipe().map_err(|error| format!("no pipe to git: {error}"));
+    let (request_end, mut request) = pipe()?;
+    let (mut answer, answer_end) = pipe()?;
+    let asked: String = ids.iter().map(|id| format!("{id}\n")).collect();
+    // A request git stops reading shows up as an answer that is too short.
+    std::thread::spawn(move || request.write_all(asked.as_bytes()));
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        sender.send(answer.read_to_end(&mut bytes).map(|_| bytes))
+    });
+    let mut command = git(repo, &["cat-file", "--batch"]);
+    command.stdin(request_end).stdout(answer_end);
+    // `run_bounded` drops the command, and with it this process's ends, before it returns.
+    run(command, "cat-file", deadline)?;
+    let bytes = receiver
+        .recv_timeout(time_left(deadline)?)
+        .map_err(|_| "git cat-file timed out".to_owned())?
+        .map_err(|error| format!("git cat-file not read: {error}"))?;
+    split_batch(&bytes, ids).ok_or_else(|| "git cat-file answered something else".to_owned())
+}
+
+/// Takes apart `<id> <type> <size>\n<bytes>\n`, or `<id> missing\n`, for each of `ids` in turn.
+/// The size says where the bytes end, so no line inside a file is read as a header.
+fn split_batch(mut rest: &[u8], ids: &BTreeSet<String>) -> Option<Blobs> {
+    let mut blobs = Blobs::new();
+    for id in ids {
+        let end = rest.iter().position(|byte| *byte == b'\n')?;
+        let mut words = std::str::from_utf8(&rest[..end]).ok()?.split(' ');
+        rest = &rest[end + 1..];
+        if words.next() != Some(id.as_str()) {
+            return None;
+        }
+        let kind = words.next();
+        let Some(size) = words.next() else {
+            continue;
+        };
+        let size: usize = size.parse().ok()?;
+        let bytes = rest.get(..size)?;
+        rest = rest.get(size..)?.strip_prefix(b"\n")?;
+        if kind == Some("blob") {
+            blobs.insert(id.clone(), bytes.to_vec());
+        }
+    }
+    Some(blobs)
+}
+
+fn git(repo: &Path, args: &[&str]) -> Command {
     let mut command = graphhelm_process::command("git");
     command
         .arg("-C")
         .arg(repo)
         .args(args)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    match graphhelm_process_tree::run_bounded(command, DEADLINE) {
+        .stderr(Stdio::piped());
+    command
+}
+
+/// Runs one git command in what is left of the rule's time and gives its piped output.
+fn run(command: Command, name: &str, deadline: Instant) -> Result<String, String> {
+    match graphhelm_process_tree::run_bounded(command, time_left(deadline)?) {
         Ok(Some((true, text, _))) => Ok(text),
-        Ok(Some((false, _, _))) => Err(format!("git {} failed", args[0])),
-        Ok(None) => Err(format!("git {} timed out", args[0])),
+        Ok(Some((false, _, _))) => Err(format!("git {name} failed")),
+        Ok(None) => Err(format!("git {name} timed out")),
         Err(error) => Err(error),
     }
 }
@@ -262,6 +417,53 @@ mod tests {
 
     fn own(ecosystem: Ecosystem, text: &str) -> Vec<String> {
         read(ecosystem, text).expect("parses").own
+    }
+
+    #[test]
+    fn a_rule_with_no_time_left_is_a_blocking_finding() {
+        let found = findings_by(Path::new("."), "HEAD", "HEAD", &[], Instant::now());
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].blocking);
+        assert!(found[0].detail.contains("ran out of its"), "{found:?}");
+    }
+
+    #[test]
+    fn parsing_stops_when_the_time_is_over() {
+        let one = Manifests::from([("package.json".to_owned(), "1".to_owned())]);
+        let (none, blobs) = (Manifests::new(), Blobs::new());
+        for (before, changed) in [(&one, &none), (&none, &one)] {
+            assert!(judge(before, changed, &blobs, &[], Instant::now()).is_err());
+        }
+    }
+
+    #[test]
+    fn a_blob_git_does_not_have_is_absent_and_a_cut_answer_is_refused() {
+        let ids = BTreeSet::from(["a".to_owned(), "b".to_owned()]);
+        let blobs = split_batch(b"a missing\nb blob 3\nx\ny\n", &ids).expect("whole");
+        assert_eq!(blobs, Blobs::from([("b".to_owned(), b"x\ny".to_vec())]));
+        assert_eq!(split_batch(b"a missing\nb blob 3\nx\n", &ids), None);
+        assert_eq!(split_batch(b"a missing\n", &ids), None);
+        assert_eq!(split_batch(b"b blob 0\n\na missing\n", &ids), None);
+    }
+
+    #[test]
+    fn a_base_manifest_that_is_not_utf8_declares_nothing_and_an_absent_one_is_a_finding() {
+        let one = Manifests::from([("package.json".to_owned(), "1".to_owned())]);
+        let none = Manifests::new();
+        let later = Instant::now() + TIME_LIMIT;
+        let found = |blobs: &Blobs| judge(&one, &none, blobs, &[], later).expect("in time");
+        let not_text = Blobs::from([("1".to_owned(), vec![0xff])]);
+        assert_eq!(found(&not_text).len(), 0);
+        let absent = found(&Blobs::new());
+        assert_eq!(absent.len(), 1, "{absent:?}");
+        assert!(absent[0].detail.contains("git did not give the file"));
+    }
+
+    #[test]
+    fn a_json_card_is_searched_as_its_keys_and_strings_and_other_cards_as_written() {
+        let json = "\u{feff}{\"a\": [{\"b\": \"x\\ny\"}], \"c\": 1}";
+        assert_eq!(card_text(json.to_owned()), "a\nb\nx\ny\nc");
+        assert_eq!(card_text("Adds x\\ny".to_owned()), "Adds x\\ny");
     }
 
     #[test]

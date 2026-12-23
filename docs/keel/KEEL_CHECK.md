@@ -114,14 +114,17 @@ lines.
    a changed one at the head. So none of these is new: a moved manifest, a name moved between
    tables, a new version, a name the workspace or another manifest already has, a name removed and
    added back, an own crate.
-9. **Named.** The name is a word of the `--card` file or the `--body` file; a final `.` and a
-   version after `@` are dropped, and item 7 applies. `/` joins a word (`serde/derive` does not name
+9. **Named.** The name is a word of the `--card` file or the `--body` file. A card that is JSON is
+   read as its strings, keys included, with the escapes resolved. A final `.` and a version after
+   `@` are dropped, and item 7 applies. `/` joins a word (`serde/derive` does not name
    `serde`). With neither file, every new name is refused. A new name is reported once, and no
    `keel-allow` excuses it: naming it is the answer. Whether the reason is good is the reviewer's.
 10. **Cannot be read.** A changed manifest that does not parse at the head is refused. One that does
-    not parse at the base declares nothing, so the change that repairs it is asked for its names. If
-    git cannot list a tree or give a manifest, the check is refused. A manifest longer than 1 MiB
-    counts as one that does not parse.
+    not parse at the base declares nothing, so the change that repairs it is asked for its names. A
+    manifest that is not UTF-8, or is longer than 1 MiB, counts as one that does not parse. If git
+    cannot list a tree or give a manifest, the check is refused. The rule has 20 seconds; when they
+    are over, the check is refused. Git is started a fixed number of times, whatever the number of
+    manifests: two tree listings and one `git cat-file --batch`.
 11. **Not seen.** Requirements files, `setup.py`, `setup.cfg`, `Pipfile`, `go.mod` and every other
     file; lockfiles and indirect dependencies; `[patch]`, `[replace]`, `overrides`, `resolutions`,
     `bundleDependencies` and other `tool.*` tables; a new source, version or feature of a name

@@ -26,8 +26,8 @@ placeholder in the name position (the template quoted inside a code span is not 
 
 A refusal is exit 0 with a `permissionDecision: deny` reply, never exit 2. Any failure of the hook
 itself lets the command through and says so in a `systemMessage`. Only the protected paths start a process,
-hidden: `git`, a local read for an edit inside a checkout or for a status write, plus the card lookup on a
-refusal path. Codex runs no hook from this file; that is unobserved.
+hidden: `git`, a local read for an edit inside a checkout or for a status write, plus the card lookup for a
+listed file. Codex runs no hook from this file; that is unobserved.
 
 The plugin ships this file and the graphhelm plugin ships a byte-identical copy (a plugin cannot read
 a sibling plugin's files); the test beside it keeps the two equal.

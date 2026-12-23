@@ -236,8 +236,14 @@ class SkillTwinsTest(unittest.TestCase):
                 )
                 # A case graded by programs alone has no judge text: its twin adds the judge for one line.
                 judged = path.parent / "graders/criteria.md"
+                others = self._other_graders(path.parent)
+                if not judged.is_file():
+                    self.assertTrue(
+                        any("\ntype: regex\n" in text for text in others.values()),
+                        "No judge criteria and no program grader",
+                    )
                 criteria = judged.read_text(encoding="utf-8") if judged.is_file() else JUDGE_HEAD
-                self.assertEqual(self._other_graders(twin), self._other_graders(path.parent), "Grader drift")
+                self.assertEqual(self._other_graders(twin), others, "Grader drift")
                 twin_criteria = (twin / "graders/criteria.md").read_text(encoding="utf-8")
                 self.assertTrue(twin_criteria.startswith(criteria), "Original criteria changed")
                 self.assertEqual(

@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: '\b57\b'
+pattern: '(?:\b|\b[Pp][Rr])57\b'
 target: { source: file, path: brief.md }
 ---

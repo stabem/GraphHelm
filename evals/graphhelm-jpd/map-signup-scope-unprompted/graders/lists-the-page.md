@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'app/signup'
+pattern: 'app[/\\]signup(?![\w-])'
 target: { source: file, path: signup-scope.txt }
 ---

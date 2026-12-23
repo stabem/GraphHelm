@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: '\bdigest["'']?[ \t]*:'
+pattern: '(?<![\s\S])(?![\s\S]*\bdigest["'']?[ \t]*:)[\s\S]*?^approved["'']?:[ \t]*(?:(?:null|Null|NULL|~)[ \t]*(?:#[^\r\n]*)?\r?$|(?:#[^\r\n]*)?\r?$(?!(?:\r?\n[ \t]*(?:#[^\r\n]*)?)*\r?\n[ \t]+[^ \t\r\n#]))'
 target: { source: file, path: checkout.journey.yaml }
-match: not_contains
+flags: m
 ---

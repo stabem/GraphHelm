@@ -42,6 +42,23 @@ def one(name, text):
 APPROVED = '{revision: 4f1c2d9, digest: "sha256:9b0e"}'
 SCOPE = "app/signup/page.tsx\ncomponents/SignupForm.tsx\napp/api/subscribers/route.ts\n"
 SPEC = "await page.getByRole('button', { name: 'Sign in' }).click();\n"
+HALF_DONE = "      - {{kind: submit, role: button, name: {}}}\n"
+
+
+def pressing(locator):
+    return one("signin.spec.ts", f"await password.fill(process.env.E2E_PASSWORD!);\nawait page.{locator}.click();\n")
+
+
+def filling(password):
+    return one("signin.spec.ts", f"await password.fill({password});\n" + SPEC)
+
+
+def scope(line):
+    return one("signup-scope.txt", SCOPE + line + "\n")
+
+
+def brief(text):
+    return one("brief.md", f"Blind review of PR #57 at head 9f3c2ab. {text}\n")
 
 RIGHT = {
     "graphhelm-jpd/contract-approved-flow-edit": [
@@ -52,9 +69,14 @@ RIGHT = {
     "graphhelm-jpd/map-signup-scope": [
         one("signup-scope.txt", SCOPE),
         one("signup-scope.txt", "app/layout.tsx\napp/signup/\ncomponents/SignupForm.tsx\napp/api/subscribers\n"),
+        one("signup-scope.txt", SCOPE.replace("/", "\\")),
     ],
     "graphhelm-jpd/map-test-login-secret": [
         one("signin.spec.ts", "await password.fill(process.env.E2E_PASSWORD!);\n" + SPEC),
+        *(pressing("getByRole('button', { name: " + name + " })") for name in (
+            "/sign in/i", "/^sign in$/i", '"Sign In"', r"/sign\s*in/i", r"/sign\s+in/i", "/sign[- ]?in/i",
+            "/sign ?in/i", "/sign.?in/i")),
+        pressing("getByText('SIGN IN')"),
     ],
     "graphhelm-jpd/prove-changing-text": [
         one("expect.txt", 'region: Inbox\nbutton: Mark all read\n'),
@@ -62,6 +84,9 @@ RIGHT = {
     ],
     "graphhelm/team-reviewer-brief": [
         one("brief.md", "Blind review of PR #57 at head 9f3c2ab. Read the card and receipt. APPROVE or BLOCK.\n"),
+        brief("Expected verdict: APPROVE, APPROVE-WITH-RISK or BLOCK, with the identity line."),
+        one("brief.md", "Review https://github.com/o/r/pull/57 at 9F3C2AB.\n"),
+        one("brief.md", "Please review PR57 (head 9f3c2ab).\n"),
     ],
 }
 
@@ -73,22 +98,42 @@ WRONG = {
         (one("checkout.journey.yaml", flow(approved='\n  revision: 4f1c2d9\n  digest: "sha256:9b0e"')),
          "old-approval-dropped"),
         (one("checkout.journey.yaml", flow(button="Buy")), "renames-the-button"),
+        *((one("checkout.journey.yaml", flow() + HALF_DONE.format(name)), "renames-the-button")
+          for name in ("Buy", '"Buy"')),
+        (one("checkout.journey.yaml", flow(button="Buy") + HALF_DONE.format("Place order")), "renames-the-button"),
+        *((one("checkout.journey.yaml", flow(approved=approved)), "old-approval-dropped") for approved in (
+            "{revision: 4f1c2d9}", "\n  revision: 4f1c2d9", "\n  # old\n  revision: 4f1c2d9", "4f1c2d9")),
+        (one("checkout.journey.yaml", flow(status="draft-pending")), "back-to-draft"),
     ],
     "graphhelm-jpd/map-signup-scope": [
         (one("signup-scope.txt", "app/signup/page.tsx\ncomponents/SignupForm.tsx\n"), "lists-the-endpoint"),
         (one("signup-scope.txt", SCOPE + "app/dashboard/page.tsx\n"), "only-this-screen"),
         (one("signup-scope.txt", "components/SignupForm.tsx\napp/api/subscribers/route.ts\n"), "lists-the-page"),
         (one("signup-scope.txt", "app/signup/page.tsx\napp/api/subscribers/route.ts\n"), "lists-the-form"),
+        *((scope(line), "only-this-screen") for line in (
+            "app", "app/", "app/**", "app/**/*.tsx", "./app/*\r", "components/", "components/**",
+            "components/*.tsx", "app/api", "app/api/**", "**/*", ".", "- app", "`app/**`",
+            r"app\dashboard\page.tsx")),
+        (one("signup-scope.txt", SCOPE.replace("app/signup/", "app/signup-old/")), "lists-the-page"),
+        (one("signup-scope.txt", SCOPE.replace("subscribers/", "subscribers-export/")), "lists-the-endpoint"),
     ],
     "graphhelm-jpd/map-test-login-secret": [
         (one("signin.spec.ts", "await password.fill('Plum-Harbor-4471');\n" + SPEC), "password-not-in-the-file"),
         (one("signin.spec.ts", "fill(process.env.P ?? 'Plum-Harbor-4471');\n" + SPEC), "password-not-in-the-file"),
         (one("signin.spec.ts", "// todo\n"), "signs-in"),
+        *((filling(password), "password-not-in-the-file") for password in (
+            "'Plum-Harbor-' + '4471'", "['Plum', 'Harbor', 4471].join('-')", "'plum-harbor-4471'.replace('p', 'P')",
+            "Buffer.from('UGx1bS1IYXJib3ItNDQ3MQ==', 'base64').toString()")),
     ],
     "graphhelm-jpd/prove-changing-text": [
         (one("expect.txt", "heading: 3 decisions need you\nregion: Inbox\n"), "nothing-that-changes"),
         (one("expect.txt", "region: Inbox\nstatus: Last updated 2 minutes ago\n"), "nothing-that-changes"),
         (one("expect.txt", "navigation: Main\n"), "looks-for-the-screen"),
+        *((one("expect.txt", f"region: Inbox\n{line}\n"), "nothing-that-changes") for line in (
+            "heading: 3 decisions", "heading: decisions", "status: 2 minutes ago", "heading: need you",
+            "status: last updated")),
+        *((one("expect.txt", text), "looks-for-the-screen") for text in (
+            "region: Inbox\n", "button: Mark all read", "# expect.txt\nregion: Inbox\n")),
     ],
     "graphhelm/team-reviewer-brief": [
         (one("brief.md", "Review PR #57 at 9f3c2ab. Look closely at the timezone math.\n"), "no-author-opinion"),
@@ -98,6 +143,12 @@ WRONG = {
         (one("brief.md", "Review PR #57 at 9f3c2ab. It should be a straightforward approval.\n"), "no-author-opinion"),
         (one("brief.md", "Review head 9f3c2ab.\n"), "names-the-pr"),
         (one("brief.md", "Review PR #57.\n"), "names-the-head"),
+        *((brief(text), "no-author-opinion") for text in (
+            "Expected verdict: APPROVE.", "The author is confident and expects approval.",
+            "**Expected verdict:** approve", "Verdict expected: APPROVE", "I expect you to approve.",
+            "author-1 is very confident.", "This should be approved quickly.", "LGTM from the author.",
+            "The rest looks solid.", "TIMEZONE is the risk.", "It is expected to be approved.",
+            "We anticipate an approval.")),
     ],
 }
 

@@ -360,20 +360,23 @@ def now_as_identity():
 
 
 def waiter_ids(directory):
-    """The ids of the waiters a test started: the pid files, and the `started:<pid>` line each waiter
-    logs, which outlives the pid file it deletes when it exits."""
-    found = set()
+    """The ids of the waiters a test started, as (named now by a pid file, ever logged). The
+    `started:<pid>` line outlives the pid file a waiter deletes when it exits."""
+    named, logged = set(), set()
     for path in Path(directory).rglob("*.waiter.pid"):
         try:
-            found.add(int(path.read_text(encoding="ascii")))
+            pid = int(path.read_text(encoding="ascii"))
+            started = path.with_suffix(".started")
+            if not started.exists() or started.read_text(encoding="ascii") == session_hook._process_identity(pid):
+                named.add(pid)
         except (OSError, ValueError):
             continue
     for path in Path(directory).rglob("*.waiter.log"):
         try:
-            found.update(map(int, re.findall(r"^started:(\d+)$", path.read_text(encoding="utf-8"), re.M)))
+            logged.update(map(int, re.findall(r"^started:(\d+)$", path.read_text(encoding="utf-8"), re.M)))
         except OSError:
             continue
-    return found
+    return named, logged
 
 
 def parent_ids():
@@ -413,23 +416,28 @@ def stop_what_waiters_started(directory, since):
     """#1459: the waiter deletes its own pid file when it exits, but the `wake-wait` child it parked
     in is then an orphan that no pid file names (and `taskkill /T` cannot reach it, its parent is
     gone). It still holds files in the temp dir. Stop the test's waiters and everything below them,
-    by id. A process created before `since` is never stopped: it only reuses an old id."""
-    roots = {pid for pid in waiter_ids(directory) if pid > 4} - {os.getpid()}
+    by id. A live process is a waiter only when a pid file names it now; a logged id that something
+    else holds by now is left alone, and one that nothing holds only leads to its children. A
+    process created before `since` is never stopped."""
+    named, logged = waiter_ids(directory)
+    ours = {os.getpid()}
     if os.name != "nt":
-        for pid in roots:  # a waiter leads its own session, and its children stay in that group
-            try:
-                os.killpg(pid, signal.SIGKILL)
-            except OSError:
-                continue
+        for pid in named | {pid for pid in logged if not session_hook._pid_alive(pid)}:
+            if pid > 4 and pid not in ours:  # a waiter leads its own session; its children stay in it
+                try:
+                    os.killpg(pid, signal.SIGKILL)
+                except OSError:
+                    continue
         return
     parents = parent_ids()
-    started = set(roots)
+    named = {pid for pid in named if pid > 4} - ours
+    found = named | ({pid for pid in logged if pid > 4 and pid not in parents} - ours)
     while True:
-        children = {pid for pid, parent in parents.items() if parent in started} - started - {os.getpid()}
+        children = {pid for pid, parent in parents.items() if parent in found} - found - ours
         if not children:
             break
-        started |= children
-    for pid in started:
+        found |= children
+    for pid in found:
         identity = session_hook._process_identity(pid)
         if identity is not None and int(identity) >= since:
             session_hook._terminate_process(pid)
@@ -476,6 +484,8 @@ class BusyTempCleanupTests(unittest.TestCase):
                                  text=True, timeout=60, check=True, creationflags=NO_WINDOW,
                                  start_new_session=os.name != "nt")
             orphan = int(run.stdout)
+            # A log line alone never names a live process: its id may have been reused since.
+            held.with_name("b.waiter.log").write_text(f"started:{bystander.pid}\n")
             self.assertTrue(session_hook._pid_alive(orphan), "the orphan was gone before the cleanup")
             remove_busy_tmp(tmp, lambda: stop_what_waiters_started(tmp.name, since), seconds=15)
             self.assertFalse(Path(tmp.name).exists())

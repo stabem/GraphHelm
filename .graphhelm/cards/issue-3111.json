@@ -5,6 +5,6 @@
     "plugins/graphhelm/hooks/test_lane_stop_hook.py",
     ".graphhelm/cards/issue-3111.json"
   ],
-  "proof": "cargo test -p graphhelm-cli --test cli_smoke; python -m unittest plugins.graphhelm.hooks.test_lane_stop_hook",
+  "proof": "cargo test -p graphhelm-cli --test cli cli_smoke::; python -m unittest plugins.graphhelm.hooks.test_lane_stop_hook",
   "journeys": []
 }

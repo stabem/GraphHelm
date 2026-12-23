@@ -2114,7 +2114,7 @@ class CoreModules(unittest.TestCase):
 
 
 class EvalSuites(unittest.TestCase):
-    """#3115: a case, grader or twin under `evals/` selects the tests that read the suites."""
+    """#3115: a case, grader or twin under `evals/` or the plugin's `evals/` selects the tests that read them."""
 
     def test_a_file_under_evals_selects_every_eval_test(self):
         names = ["test_eval_graders.py", "test_selection_report.py", "test_skill_twins.py"]
@@ -2133,7 +2133,7 @@ class EvalSuites(unittest.TestCase):
                     *_, tools, _, other = reach(changed, repo=repo)
                     self.assertEqual(tools, expected, changed)
                     self.assertEqual(other, [], changed)
-            # #3119: the plugin ships a suite of its own that the same tests read.
+            # The plugin ships a suite of its own that the same tests read.
             changed = "plugins/graphhelm/evals/case/prompt.md"
             *_, tools, _, other = reach(changed, repo=repo)
             self.assertEqual((tools, other), (expected, []), changed)
@@ -2197,11 +2197,12 @@ class SelectableTestsLoad(unittest.TestCase):
 
     def test_every_selectable_test_file_loads(self):
         runners = {}
-        for path in self.files("tools/*/test_*.py", "plugins/*/hooks/test_*.py"):
+        found = self.files("tools/*/test_*.py", "plugins/*/hooks/test_*.py")
+        self.assertTrue(found)
+        for path in found:
             runners.setdefault(rt.python_test_tool(self.ROOT, path).split()[2], []).append(path)
         runners["script"] = [p for p in rt.NAMED_OBSERVERS
                              if p.startswith(".graphhelm/") and Path(p).name.startswith("test_")]
-        self.assertTrue([path for paths in runners.values() for path in paths])
         broken = []
         for runner, paths in sorted(runners.items()):
             done = self.child([sys.executable, "-B", "-c", LOAD_CHILD, runner, *paths])

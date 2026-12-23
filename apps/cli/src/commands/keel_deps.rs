@@ -11,6 +11,9 @@ use toml::{Table, Value as Toml};
 
 const DEADLINE: Duration = Duration::from_secs(10);
 
+/// A longer manifest is not parsed: it counts as one that cannot be read.
+const MAX_MANIFEST_BYTES: usize = 1 << 20;
+
 /// What one manifest says: the packages it depends on and the packages it is.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Declared {
@@ -98,6 +101,9 @@ fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
 
 /// Parses a whole manifest. A listed key that holds another type declares nothing.
 fn read(ecosystem: Ecosystem, text: &str) -> Result<Declared, String> {
+    if text.len() > MAX_MANIFEST_BYTES {
+        return Err("longer than 1 MiB".to_owned());
+    }
     let text = text.trim_start_matches('\u{feff}');
     let toml = || toml::from_str::<Table>(text).map_err(|error| error.message().to_owned());
     Ok(match ecosystem {
@@ -291,6 +297,13 @@ mod tests {
         assert!(read(Ecosystem::Cargo, &format!("a = {deep}")).is_err());
         let dotted = format!("[{}a]\n", "a.".repeat(100_000));
         assert!(read(Ecosystem::Cargo, &dotted).is_err());
+    }
+
+    #[test]
+    fn a_manifest_over_the_size_limit_is_not_parsed() {
+        let long = |bytes: usize| format!("{{}}{}", " ".repeat(bytes - 2));
+        assert!(read(Ecosystem::Npm, &long(MAX_MANIFEST_BYTES)).is_ok());
+        assert!(read(Ecosystem::Npm, &long(MAX_MANIFEST_BYTES + 1)).is_err());
     }
 
     #[test]

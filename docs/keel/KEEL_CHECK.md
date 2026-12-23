@@ -120,7 +120,8 @@ lines.
    `keel-allow` excuses it: naming it is the answer. Whether the reason is good is the reviewer's.
 10. **Cannot be read.** A changed manifest that does not parse at the head is refused. One that does
     not parse at the base declares nothing, so the change that repairs it is asked for its names. If
-    git cannot list a tree or give a manifest, the check is refused.
+    git cannot list a tree or give a manifest, the check is refused. A manifest longer than 1 MiB
+    counts as one that does not parse.
 11. **Not seen.** Requirements files, `setup.py`, `setup.cfg`, `Pipfile`, `go.mod` and every other
     file; lockfiles and indirect dependencies; `[patch]`, `[replace]`, `overrides`, `resolutions`,
     `bundleDependencies` and other `tool.*` tables; a new source, version or feature of a name

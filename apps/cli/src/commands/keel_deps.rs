@@ -14,7 +14,7 @@ use toml::{Table, Value as Toml};
 
 /// The whole rule's time, well under the 60 s the Stop gate gives the whole check: a git call that
 /// runs out of it still spends up to 20 s being cleaned up.
-const TIME_LIMIT: Duration = Duration::from_secs(20);
+pub(super) const TIME_LIMIT: Duration = Duration::from_secs(20);
 
 /// A longer manifest is not parsed: it counts as one that cannot be read.
 const MAX_MANIFEST_BYTES: usize = 1 << 20;
@@ -184,13 +184,20 @@ fn manifests(repo: &Path, rev: &str, deadline: Instant) -> Result<Manifests, Str
         .collect())
 }
 
-/// The bytes of each of `ids`, from one `git cat-file --batch`. Its output comes through a pipe of
-/// this function's own: `run_bounded` gives text decoded lossily, which loses the byte counts.
+/// The bytes of each of `ids`, from one `git cat-file --batch`.
 fn blobs(repo: &Path, ids: &BTreeSet<String>, deadline: Instant) -> Result<Blobs, String> {
+    let asked: String = ids.iter().map(|id| format!("{id}\n")).collect();
+    let bytes = batch(repo, asked, deadline)?;
+    split_batch(&bytes, ids).ok_or_else(|| "git cat-file answered something else".to_owned())
+}
+
+/// What one `git cat-file --batch` answers to `asked`, one object name a line. Its output comes
+/// through a pipe of this function's own: `run_bounded` gives text decoded lossily, which loses the
+/// byte counts.
+pub(super) fn batch(repo: &Path, asked: String, deadline: Instant) -> Result<Vec<u8>, String> {
     let pipe = || std::io::pipe().map_err(|error| format!("no pipe to git: {error}"));
     let (request_end, mut request) = pipe()?;
     let (mut answer, answer_end) = pipe()?;
-    let asked: String = ids.iter().map(|id| format!("{id}\n")).collect();
     // A request git stops reading shows up as an answer that is too short.
     std::thread::spawn(move || request.write_all(asked.as_bytes()));
     let (sender, receiver) = mpsc::channel();
@@ -202,11 +209,10 @@ fn blobs(repo: &Path, ids: &BTreeSet<String>, deadline: Instant) -> Result<Blobs
     command.stdin(request_end).stdout(answer_end);
     // `run_bounded` drops the command, and with it this process's ends, before it returns.
     run(command, "cat-file", deadline)?;
-    let bytes = receiver
+    receiver
         .recv_timeout(time_left(deadline)?)
         .map_err(|_| "git cat-file timed out".to_owned())?
-        .map_err(|error| format!("git cat-file not read: {error}"))?;
-    split_batch(&bytes, ids).ok_or_else(|| "git cat-file answered something else".to_owned())
+        .map_err(|error| format!("git cat-file not read: {error}"))
 }
 
 /// Takes apart `<id> <type> <size>\n<bytes>\n`, or `<id> missing\n`, for each of `ids` in turn.

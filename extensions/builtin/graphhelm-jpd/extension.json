@@ -1003,7 +1003,7 @@
           "id": "skill/journey-contract",
           "kind": "skill",
           "path": "skills/journey-contract/SKILL.md",
-          "sha256": "sha256:b807196ab894eaee0069e2956d7ee5f72b118675f0a6516ac4ef7a631f377989",
+          "sha256": "sha256:6ad5a6d3e91364f8960a3c9bc202ecd573a60d5f7da106861ad11e60bef9e9df",
           "effects": [
             "artifact.local.write",
             "artifact.propose",

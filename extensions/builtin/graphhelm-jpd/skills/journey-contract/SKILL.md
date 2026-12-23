@@ -1,6 +1,6 @@
 ---
 name: journey-contract
-description: "Use when a behaviour change that matters to a user or operator is about to be planned and what they should see is not spelled out yet, like 'add a password reset':actors, actions, visible states, failures, recovery, timing, what counts as proof. Skip it if a current journey contract already covers that exact promise. Leaves a draft journey contract, not proof that it works; never approve a flow you changed. If the project has no journeys yet, use journey-map; to check whether journeys work, use journey-prove."
+description: "Use when a behaviour change that matters to a user or operator is about to be planned and what they should see is not spelled out yet, like 'add a password reset': actors, actions, visible states, failures, recovery, timing, what counts as proof. Skip it if a current journey contract already covers that exact promise. Leaves a draft journey contract, not proof that it works; never approve a flow you changed. If the project has no journeys yet, use journey-map; to check whether journeys work, use journey-prove."
 ---
 
 # Journey contract

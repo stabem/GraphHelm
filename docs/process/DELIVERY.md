@@ -49,8 +49,8 @@ PR; identify that PR from evidence rather than guessing. Preserve the failed rec
 and observed execution are operational work: this rule alone does not install a nightly job.
 
 **Pull request status.** `graphhelm/reached-tests` on a head is the reached plan, run by `main`'s
-runner: `success`, `failure` (first failing step named) or `error` (no verdict; retried twice). It
-is not a merge gate. A head from another repository stays unmarked until
+runner: `success`, `failure` (first failing step named) or `error` (no verdict; retried twice). The
+merge command (§5) reads it. A head from another repository stays unmarked until
 `python tools/reached-tests/pr_mark.py --pr <N>` names it. Turn it on with
 `tools/reached-tests/register_pr_mark.ps1`, off with `-Remove`.
 
@@ -314,7 +314,9 @@ The reviewer who approved merges (a blind subagent included). There is no separa
 
 The steps are in [`keel/KEEL_MERGE.md`](../../keel/KEEL_MERGE.md): pin the head, merge, check after,
 and clean up the PR's worktrees and branch (its step 5). It also defines the nightly full-main
-plan (not a per-merge run) and delivered. Two checks run from here:
+plan (not a per-merge run) and delivered.
+
+Merge here with `python tools/reached-tests/merge_if_green.py <N> <sha> --subject "<text>" --body "<text>"`, run from a checkout of current `main`, so that a branch cannot bring its own version of the rule and an old branch still has the command: it merges nothing unless the newest `graphhelm/reached-tests` mark on that commit is `success`. A `gh pr merge` typed by hand or the GitHub page is not stopped. Two checks run from here:
 
 1. Closing check: `ci/closing-keywords.ps1 -Number <N> -Repository stabem/GraphHelm -Closes <issues>`.
    It reads the body and the commit messages; their union must equal the intent (the keyword rule

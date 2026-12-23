@@ -279,8 +279,9 @@ LONG += [("download-deadline", script(f"{start}{run * LINES}{last}{end}\n{curl}"
          for last in ("", "curl -V") for curl, failed in BELOW]
 # A `$(` or `(` in a quoted substitution that could be stepped into or read over.
 LONG += [("download-deadline", script(f"{line}\n{curl}"), failed)
-         for line in ('ok="$(echo ' + "$(a) " * LINES + ')"', 'ok="$(' + '")"&"$(' * LINES + ')"') for curl, failed in BELOW]
-
+         for line in ('ok="$(echo ' + "$(a) " * LINES + ')"', 'ok="$(' + '")"&"$(' * LINES + ')"',
+                      'ok="$(' + '")"&"$(curl -V ' * LINES + ')"', 'ok="$(' + '"$(curl -V ")" ' * LINES + ')"')
+         for curl, failed in BELOW]
 
 class EvalGradersTest(unittest.TestCase):
     def test_every_case_has_both_kinds_of_answer(self):

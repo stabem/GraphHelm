@@ -3,7 +3,7 @@
   "kind": "Extension",
   "metadata": {
     "id": "graphhelm-development-contracts",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "publisher": "GraphHelm",
     "source": {
       "repository": "https://github.com/stabem/GraphHelm"
@@ -611,7 +611,7 @@
           "id": "host/claude",
           "kind": "host-adapter",
           "path": ".claude-plugin/plugin.json",
-      "sha256": "sha256:99f4c1c783d05dc2adfd25b2bbe7d999b2b086ef70eea0bf0542f9e3a858dfae",
+      "sha256": "sha256:75b86db5b44eb0c8a6ad53cbe870c0ae74724f2b4a99dde4a24cb9b314216b30",
           "effects": [
             "host.discover"
           ],
@@ -627,7 +627,7 @@
           "id": "host/codex",
           "kind": "host-adapter",
           "path": ".codex-plugin/plugin.json",
-      "sha256": "sha256:e955f81de94c32b77dc934de86c55433f0e825c3f0c0680d67e054cdd0df195e",
+      "sha256": "sha256:642a5b8443886b52077a7a95728cfc230e2832d7374962e5c3b8a4278c484d41",
           "effects": [
             "host.discover"
           ],
@@ -877,7 +877,7 @@
           "id": "skill/test-audit",
           "kind": "skill",
           "path": "skills/test-audit/SKILL.md",
-      "sha256": "sha256:d09b560af24c343821822017822351262ef6193af0c04619a86c47e2f03abe8d",
+      "sha256": "sha256:097d85d1924c37f07642f23f01f5ed4a5f14b260fd2ffe2495bcf748c34511d4",
           "effects": [],
           "permissions": [
             "package.read"

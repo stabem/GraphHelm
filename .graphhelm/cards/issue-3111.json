@@ -1,0 +1,10 @@
+{
+  "promise": "the two tests named in #3111 no longer fail because the computer is busy, and each still fails when the behaviour it protects breaks.",
+  "scopePaths": [
+    "apps/cli/tests/cli_smoke.rs",
+    "plugins/graphhelm/hooks/test_lane_stop_hook.py",
+    ".graphhelm/cards/issue-3111.json"
+  ],
+  "proof": "cargo test -p graphhelm-cli --test cli_smoke; python -m unittest plugins.graphhelm.hooks.test_lane_stop_hook",
+  "journeys": []
+}

@@ -11,6 +11,8 @@ import unittest
 
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import pr_mark  # noqa: E402  (found beside this file)
 
 FAKE_GH = r'''
 import json, sys
@@ -664,6 +666,14 @@ class PullRequestMarks(unittest.TestCase):
                 self.ok(world.mark())
                 self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
 
+    def test_an_empty_commondir_in_the_pass_tree_stops_no_mark(self):
+        world = self.world
+        _, own = self.with_a_pass_tree()
+        (own / "commondir").write_bytes(b"")  # git in the main repository dies on this one too
+        heads = [world.pull(2, "green"), world.pull(3, "green")]
+        self.ok(world.mark())
+        self.assertEqual([world.marks(sha)[-1] for sha in heads], [("success", "passed: 1 steps")] * 2)
+
     def test_a_lock_left_on_origin_main_stops_no_mark(self):
         world = self.world
         lock = world.repo / ".git" / "refs" / "remotes" / "origin" / "main.lock"
@@ -822,6 +832,42 @@ class PullRequestMarks(unittest.TestCase):
         self.assertIn("detached checkout", done.stdout)
         self.assertEqual(world.git(world.seed, "rev-parse", "HEAD"), before)
         self.assertEqual(world.marks(sha), [])
+
+
+class DamagedPassTree(unittest.TestCase):
+    def test_each_git_file_of_a_tree_missing_empty_or_holding_garbage_is_judged(self):
+        expected = {  # damaged when missing, empty, holding garbage
+            ".git": (True, True, True),
+            "HEAD": (True, True, True),
+            "commondir": (True, True, True),
+            "index": (False, True, True),  # git answers for an absent index
+        }
+        with tempfile.TemporaryDirectory(prefix="pr mark tree ", ignore_cleanup_errors=True) as temp:
+            repo = Path(temp) / "repo"
+
+            def git(cwd, *args):
+                done = run("git", "-c", "core.hooksPath=NUL", "-c", "user.name=Fixture",
+                           "-c", "user.email=fixture@example.invalid", *args, cwd=cwd)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                return done.stdout.strip()
+
+            git(temp, "init", "--initial-branch=main", repo)
+            git(repo, "commit", "--allow-empty", "-m", "fixture")
+            intact = repo / "intact"  # every tree is inside a repository, which must never answer for it
+            git(repo, "worktree", "add", "--detach", intact)
+            self.assertFalse(pr_mark.damaged(intact))
+            for name, answers in expected.items():
+                for how, answer in zip(("missing", "empty", "garbage"), answers):
+                    with self.subTest(name=name, how=how):
+                        tree = repo / f"{name.strip('.')}-{how}"
+                        git(repo, "worktree", "add", "--detach", tree)
+                        own = Path(git(tree, "rev-parse", "--absolute-git-dir"))
+                        path = tree / name if name == ".git" else own / name
+                        path.unlink()  # git hides `.git`, and Windows refuses to truncate a hidden file
+                        if how != "missing":
+                            path.write_bytes(b"" if how == "empty" else b"garbage\n")
+                        self.assertEqual(pr_mark.damaged(tree), answer)
+                        shutil.rmtree(own, ignore_errors=True)  # an empty commondir would stop the next `add`
 
 
 @unittest.skipUnless(os.name == "nt", "Windows Task Scheduler contract")

@@ -31,7 +31,6 @@ LONG_WAIT_SECONDS = 2 * 3600  # a head that waited longer goes before every shor
 WHOLE_REASON = "A pull request status covers everything the change reaches"
 SECRET_PARTS = {"PAT", "AUTH"}  # only as a whole word of the name: PATH and GIT_AUTHOR_NAME must pass
 SECRET_WORDS = ("TOKEN", "SECRET", "PASS", "KEY", "CREDENTIAL", "COOKIE", "DSN")
-HEAD_FILE = re.compile(rb"[0-9a-f]{40}|[0-9a-f]{64}|ref: refs/\S+")  # what a git HEAD file holds
 LEADING_PATH = re.compile(r"^([^=]*=)?(?:[A-Za-z]:[\\/]|[\\/]).*[\\/]")
 # A drive root, or a `/` root that opens a quoted string; folder names may hold spaces and apostrophes.
 EMBEDDED_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|(?<=['\"(=])/)(?:[^\\/\"]*[\\/])*")
@@ -238,39 +237,41 @@ def clear_left_locks(tree):
         print(f"pr_mark: removed {path.name}, left in the pass tree by a run that was cut short")
 
 
-def lost_git_folder(tree):
-    """True when the tree's `.git` file, or HEAD, commondir or index of the folder it names, is not what it is.
+def damaged(tree):
+    """True when git cannot answer about `tree`.
 
-    A power cut can leave a file missing, empty or full of NUL bytes. No git command heals that, while any
-    other git failure may pass, so only this rebuilds a tree. Only the form is read, and of the index only
-    its signature; an absent index is left to git."""
-    def held(path, size=-1):
-        if not path.is_file():
-            return b""
-        with path.open("rb") as stream:
-            return stream.read(size).strip()
-
-    named = held(tree / ".git")
-    if not named.startswith(b"gitdir:"):
+    A power cut can leave a git file missing, empty or full of NUL bytes, and no git command heals that.
+    The git folder is pinned to the tree's own `.git`, so no parent folder can answer for it."""
+    try:
+        nightly.git(tree, f"--git-dir={tree / '.git'}", f"--work-tree={tree}", "status", "--porcelain")
+    except FAILURES:
         return True
-    own = tree / os.fsdecode(named.removeprefix(b"gitdir:").strip())
-    common = os.fsdecode(held(own / "commondir"))
-    return not (HEAD_FILE.fullmatch(held(own / "HEAD")) and common and (own / common).is_dir()
-                and (not (own / "index").is_file() or held(own / "index", 4) == b"DIRC"))
+    return False
+
+
+def set_damaged_tree_aside(repo, work):
+    """Move a damaged pass tree out of the way. Runs before every other git command of the pass."""
+    tree = work / "tree"
+    if not tree.exists() or not damaged(tree):
+        return
+    common = Path(nightly.git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    for named in common.glob("worktrees/*/gitdir"):  # found from here: the tree's `.git` may be the lost file
+        if Path(named.read_text(encoding="utf-8", errors="replace").strip()) == tree / ".git":
+            # An empty one stops `fetch` in the repository; a missing one stops nothing.
+            (named.parent / "commondir").unlink(missing_ok=True)
+    aside = work / f"tree-dirty-{time.time_ns()}"
+    os.replace(tree, aside)
+    print(f"pr_mark: git cannot answer about the pass tree; set aside as {aside.name}")
 
 
 def checkout(args, work, number, sha):
     """The pass's own clean tree at `sha`. A tree a run left dirty is set aside, never cleaned."""
     tree = work / "tree"
     nightly.git(args.repo, "fetch", "--quiet", "origin", f"pull/{number}/head")
-    aside = work / f"tree-dirty-{time.time_ns()}"
-    # Cut short before it became a worktree, or damaged since.
-    if tree.exists() and (not (tree / ".git").is_file() or lost_git_folder(tree)):
-        os.replace(tree, aside)
-        print(f"pr_mark: an earlier run left a folder that is no worktree; set aside as {aside.name}")
-    elif tree.exists():
+    if tree.exists():
         clear_left_locks(tree)
         if nightly.git(tree, "status", "--porcelain"):
+            aside = work / f"tree-dirty-{time.time_ns()}"
             nightly.git(args.repo, "worktree", "move", str(tree), str(aside))
             print(f"pr_mark: an earlier run left the tree dirty; set aside as {aside.name}")
     if tree.exists():
@@ -554,6 +555,7 @@ def main(argv=None):
         return 0
     moved = False
     try:
+        set_damaged_tree_aside(args.repo, work)
         if args.follow_main and not os.environ.get("MAIN_WHOLE_RUN_REEXEC"):
             moved = follow_main(args)
         if not moved:

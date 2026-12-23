@@ -1,5 +1,5 @@
 {
-  "promise": "a pull request with a short test plan no longer queues behind longer ones for its mark, a head that arrives while the marker is working is planned and run as by a pass started then, no run goes on for a head that was already replaced, and neither a busy lock nor a pass tree whose git files were left missing, empty or full of NUL bytes leaves a pull request without a mark.",
+  "promise": "a pull request with a short test plan no longer queues behind longer ones for its mark, a head that arrives while the marker is working is planned and run as by a pass started then, no run goes on for a head that was already replaced, and neither a busy lock nor a pass tree with one of its `.git`, `HEAD`, `commondir` or `index` missing, empty or holding garbage when a pass starts leaves a pull request without a mark (an absent `index` is not seen as damage: git answers, and the tree is set aside as dirty).",
   "scopePaths": [
     "tools/reached-tests/pr_mark.py",
     "tools/reached-tests/test_pr_mark.py",

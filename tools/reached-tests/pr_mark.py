@@ -26,6 +26,8 @@ MOST_RUNS = 10  # after ATTEMPTS, one run for each change of the judging code, n
 DESCRIPTION_LIMIT = 140  # GitHub refuses a longer status description
 OVERRIDE = "owner override: "  # a success that starts so is the owner's word, not a run's
 LANE = "pr-mark"
+WATCH_SECONDS = 60  # how often a running head is checked against its pull request
+LONG_WAIT_SECONDS = 2 * 3600  # a head that waited longer goes before every shorter one
 WHOLE_REASON = "A pull request status covers everything the change reaches"
 SECRET_PARTS = {"PAT", "AUTH"}  # only as a whole word of the name: PATH and GIT_AUTHOR_NAME must pass
 SECRET_WORDS = ("TOKEN", "SECRET", "PASS", "KEY", "CREDENTIAL", "COOKIE", "DSN")
@@ -39,6 +41,7 @@ RECORD_FIELDS = {
     "steps": lambda value: type(value) is int and value >= 0,
     "red": lambda value: type(value) is bool,
     "judge": lambda value: isinstance(value, str),  # the code that judged the last counted attempt
+    "since": lambda value: type(value) in (int, float),  # when the head began to wait for a verdict
     "owed": lambda value: (isinstance(value, list) and len(value) == 2  # [state, description] to post
                            and value[0] in ("success", "failure", "error") and isinstance(value[1], str)),
 }
@@ -164,8 +167,20 @@ def stop_tree(child):
     child.wait(timeout=60)
 
 
-def run_runner(args, tree, work, base, sha, mode):
-    """Run the runner beside this file on `tree`; return its report, or {} when it wrote none."""
+def still_shows(args, number, sha):
+    """False only when GitHub answers that the pull request is closed or shows another head."""
+    try:
+        pull = json.loads(gh("pr", "view", str(number), "--repo", args.github, "--json", "state,headRefOid"))
+        return (pull["state"], pull["headRefOid"]) == ("OPEN", sha)
+    except (*FAILURES, KeyError, TypeError) as error:
+        print(f"pr_mark: no answer whether pull request {number} moved, so its run goes on: {error}")
+        return True
+
+
+def run_runner(args, tree, work, base, sha, mode, wanted=None):
+    """Run the runner beside this file on `tree`; return its report, or {} when it wrote none.
+
+    `wanted` is asked while the runner runs; once it says no, the whole run is stopped."""
     reports = work / "reports"
     reports.mkdir(parents=True, exist_ok=True)
     output = reports / f"{sha}{'-plan' if '--plan' in mode else ''}.json"
@@ -181,11 +196,19 @@ def run_runner(args, tree, work, base, sha, mode):
         child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                  env=clean_env(os.environ), creationflags=nightly.NO_WINDOW,
                                  start_new_session=os.name != "nt")
-        try:
-            child.wait(timeout=args.timeout)
-        except subprocess.TimeoutExpired:
-            stop_tree(child)
-            return {"status": "budgetExceeded"}
+        deadline = time.monotonic() + args.timeout
+        while True:
+            left = max(0, deadline - time.monotonic())
+            try:
+                child.wait(timeout=left if wanted is None else min(left, WATCH_SECONDS))
+                break
+            except subprocess.TimeoutExpired:
+                if wanted is None or time.monotonic() >= deadline:
+                    stop_tree(child)
+                    return {"status": "budgetExceeded"}
+                if not wanted() and child.poll() is None:  # a run that just ended keeps its verdict
+                    stop_tree(child)
+                    return {"status": "replaced"}
     try:
         return json.loads(output.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -214,17 +237,45 @@ def clear_left_locks(tree):
         print(f"pr_mark: removed {path.name}, left in the pass tree by a run that was cut short")
 
 
+def damaged(tree):
+    """True when git cannot answer about `tree`.
+
+    A power cut can leave a git file missing, empty or full of NUL bytes, and no git command heals that.
+    The git folder is pinned to the tree's own `.git`, so no parent folder can answer for it."""
+    try:
+        nightly.git(tree, f"--git-dir={tree / '.git'}", f"--work-tree={tree}", "status", "--porcelain")
+    except FAILURES:
+        return True
+    return False
+
+
+def set_damaged_tree_aside(repo, work):
+    """Move a damaged pass tree out of the way. Runs before every other git command of the pass."""
+    tree = work / "tree"
+    if not tree.exists() or not damaged(tree):
+        return
+    common = Path(nightly.git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+    for named in common.glob("worktrees/*/gitdir"):  # found from here: the tree's `.git` may be the lost file
+        if Path(named.read_text(encoding="utf-8", errors="replace").strip()) == tree / ".git":
+            # An empty one stops `fetch` in the repository; a missing one stops nothing.
+            (named.parent / "commondir").unlink(missing_ok=True)
+    aside = work / f"tree-dirty-{time.time_ns()}"
+    try:
+        os.replace(tree, aside)
+    except OSError as error:  # a file held open: the pass goes on, so `checkout` marks each head
+        print(f"pr_mark: git cannot answer about the pass tree, and it cannot be set aside: {error}")
+        return
+    print(f"pr_mark: git cannot answer about the pass tree; set aside as {aside.name}")
+
+
 def checkout(args, work, number, sha):
     """The pass's own clean tree at `sha`. A tree a run left dirty is set aside, never cleaned."""
     tree = work / "tree"
     nightly.git(args.repo, "fetch", "--quiet", "origin", f"pull/{number}/head")
-    aside = work / f"tree-dirty-{time.time_ns()}"
-    if tree.exists() and not (tree / ".git").is_file():  # cut short before it became a worktree
-        os.replace(tree, aside)
-        print(f"pr_mark: an earlier run left a folder that is no worktree; set aside as {aside.name}")
-    elif tree.exists():
+    if tree.exists():
         clear_left_locks(tree)
         if nightly.git(tree, "status", "--porcelain"):
+            aside = work / f"tree-dirty-{time.time_ns()}"
             nightly.git(args.repo, "worktree", "move", str(tree), str(aside))
             print(f"pr_mark: an earlier run left the tree dirty; set aside as {aside.name}")
     if tree.exists():
@@ -309,31 +360,22 @@ def load_state(state_file, dry_run):
     return {}
 
 
-def one_pass(args, work):
-    """Plan every chosen head, mark it queued, then run them smallest plan first."""
-    pulls = open_pulls(args)
-    state_file = work / "state.json"
-    state = load_state(state_file, args.dry_run)
-    if not args.pr:
-        state = {pull["headRefOid"]: state.get(pull["headRefOid"], {}) for pull in pulls}
-        pulls = [pull for pull in pulls if not pull["isCrossRepository"]]
+def latest_main(repo):
+    """origin's main, fetched without writing a ref, so no lock on `refs/remotes/origin/main` can stop it."""
+    sha = nightly.git(repo, "ls-remote", "--exit-code", "origin", "refs/heads/main").split()[0]
+    nightly.git(repo, "fetch", "--quiet", "--no-tags", "--refmap=", "origin", "refs/heads/main")
+    return sha
 
-    def save():
-        if not args.dry_run:
-            nightly.atomic_json(state_file, state)
 
-    queue = select(args, pulls, state)
-    save()
-    if not queue:
-        print("pr_mark: no head to run")
-        return 0
-    nightly.git(args.repo, "fetch", "--quiet", "origin", "main")
-    base = nightly.git(args.repo, "rev-parse", "origin/main")
+def queue_up(args, work, state, base, queue):
+    """Plan each head on `base`, keep that base with it and mark it queued; return those to run and the failures."""
     broken = 0
     planned = []
     for item in queue:
         try:
             record = state[item["sha"]]
+            item["base"] = base  # what it was planned on is what it runs on
+            item["since"] = record.setdefault("since", time.time())
             if "steps" not in record:
                 try:
                     tree = checkout(args, work, item["number"], item["sha"])
@@ -353,42 +395,113 @@ def one_pass(args, work):
         except FAILURES as error:
             broken += 1
             print(f"pr_mark: pull request {item['number']} skipped: {error}")
+    return planned, broken
+
+
+def run_head(args, work, state, item, save):
+    """Run one queued head and mark its verdict; return how many things failed."""
+    broken = 0
+    sha, record = item["sha"], state[item["sha"]]
+    try:
+        before = dict(record)
+        record["attempts"], record["judge"] = item["attempts"] + 1, item["judge"]
+        save()  # counted before the checkout, so a failed one or a killed pass still counts
+        why = None
+        try:
+            tree = checkout(args, work, item["number"], sha)
+        except FAILURES as error:
+            broken += 1
+            print(f"pr_mark: pull request {item['number']} could not be checked out: {error}")
+            report = {"status": "blocked"}
+            why = ("the pass tree has a lock that cannot be removed" if isinstance(error, StuckLock)
+                   else "the head could not be checked out")
+        else:
+            if not post_unless_overridden(args, sha, "pending", "running the reached tests"):
+                return broken
+            report = run_runner(args, tree, work, item["base"], sha, [],
+                                wanted=lambda: still_shows(args, item["number"], sha))
+            if report.get("status") == "replaced":  # no verdict for this head, and no attempt spent
+                record.clear()
+                record.update(before)
+                save()
+                post_unless_overridden(args, sha, "pending", "stopped: the pull request no longer shows this head")
+                return broken
+        status, description = verdict(report, sha, record["attempts"], why)
+        if status == "error" and report.get("error"):  # the whole of it stays on this machine
+            print(f"pr_mark: {sha[:8]} has no verdict: {report['error']}")
+        record["red"] = item["red"] or status == "failure"
+        if item["red"]:
+            description = f"earlier attempt was red; {description}"
+        record.pop("since", None)  # it has its mark; a retry starts to wait anew
+        record["owed"] = [status, description]
+        save()
+        post_unless_overridden(args, sha, status, description)
+        del record["owed"]
+        save()
+    except FAILURES as error:
+        broken += 1
+        print(f"pr_mark: pull request {item['number']} has no verdict: {error}")
+    return broken
+
+
+def turn(item, now):
+    """Sort key: heads that waited long, oldest first; then the smallest plan.
+
+    A head with no plan fails fast or not at all, so it counts as the smallest."""
+    long = now - item["since"] > LONG_WAIT_SECONDS
+    return (not long, item["since"] if long else 0, item["steps"] or 0, item["number"])
+
+
+def take_in(args, work, state, waiting, seen):
+    """The queue as GitHub shows it now: replaced heads dropped, heads that came since added.
+
+    A head that came is planned on the main of now. Without that answer the queue stays as it is."""
+    try:
+        pulls = open_pulls(args)
+        fresh = [pull for pull in pulls if pull["headRefOid"] not in seen and not pull["isCrossRepository"]]
+        chosen = select(args, fresh, state)
+        base = latest_main(args.repo) if chosen else None  # after the list: a head there may sit on a newer main
+    except FAILURES as error:
+        print(f"pr_mark: the queue could not be read again, so it stays as it is: {error}")
+        return waiting, 0
+    seen.update(pull["headRefOid"] for pull in fresh)
+    planned, broken = queue_up(args, work, state, base, chosen)
+    current = {pull["headRefOid"] for pull in pulls}
+    return [item for item in waiting if item["sha"] in current] + planned, broken
+
+
+def one_pass(args, work):
+    """Plan every chosen head, mark it queued, then run one at a time, asking before each which is next."""
+    pulls = open_pulls(args)
+    seen = {pull["headRefOid"] for pull in pulls}
+    state_file = work / "state.json"
+    state = load_state(state_file, args.dry_run)
+    if not args.pr:
+        state = {pull["headRefOid"]: state.get(pull["headRefOid"], {}) for pull in pulls}
+        pulls = [pull for pull in pulls if not pull["isCrossRepository"]]
+
+    def save():
+        if not args.dry_run:
+            nightly.atomic_json(state_file, state)
+
+    queue = select(args, pulls, state)
+    save()
+    if not queue:
+        print("pr_mark: no head to run")
+        return 0
+    planned, broken = queue_up(args, work, state, latest_main(args.repo), queue)
     save()
     if args.dry_run:
         return 1 if broken else 0
-    # A head with no plan fails fast or not at all, so it goes first.
-    for item in sorted(planned, key=lambda item: (item["steps"] or 0, item["number"])):
-        sha, record = item["sha"], state[item["sha"]]
-        try:
-            record["attempts"], record["judge"] = item["attempts"] + 1, item["judge"]
-            save()  # counted before the checkout, so a failed one or a killed pass still counts
-            why = None
-            try:
-                tree = checkout(args, work, item["number"], sha)
-            except FAILURES as error:
-                broken += 1
-                print(f"pr_mark: pull request {item['number']} could not be checked out: {error}")
-                report = {"status": "blocked"}
-                why = ("the pass tree has a lock that cannot be removed" if isinstance(error, StuckLock)
-                       else "the head could not be checked out")
-            else:
-                if not post_unless_overridden(args, sha, "pending", "running the reached tests"):
-                    continue
-                report = run_runner(args, tree, work, base, sha, [])
-            status, description = verdict(report, sha, record["attempts"], why)
-            if status == "error" and report.get("error"):  # the whole of it stays on this machine
-                print(f"pr_mark: {sha[:8]} has no verdict: {report['error']}")
-            record["red"] = item["red"] or status == "failure"
-            if item["red"]:
-                description = f"earlier attempt was red; {description}"
-            record["owed"] = [status, description]
+    while planned:
+        now = time.time()
+        item = min(planned, key=lambda item: turn(item, now))
+        planned.remove(item)
+        broken += run_head(args, work, state, item, save)
+        if planned and not args.pr:  # a head that came during the run may be the shortest
+            planned, failed = take_in(args, work, state, planned, seen)
+            broken += failed
             save()
-            post_unless_overridden(args, sha, status, description)
-            del record["owed"]
-            save()
-        except FAILURES as error:
-            broken += 1
-            print(f"pr_mark: pull request {item['number']} has no verdict: {error}")
     return 1 if broken else 0
 
 
@@ -397,8 +510,7 @@ def follow_main(args):
     own = HERE.parents[1]
     if nightly.git(own, "rev-parse", "--abbrev-ref", "HEAD") != "HEAD":
         raise RuntimeError("--follow-main moves only a detached checkout made for it")
-    nightly.git(own, "fetch", "--quiet", "origin", "main")
-    sha = nightly.git(own, "rev-parse", "origin/main")
+    sha = latest_main(own)
     if nightly.git(own, "rev-parse", "HEAD") == sha:
         return False
     nightly.prepare_tree(args.repo, own, sha)
@@ -447,6 +559,7 @@ def main(argv=None):
         return 0
     moved = False
     try:
+        set_damaged_tree_aside(args.repo, work)
         if args.follow_main and not os.environ.get("MAIN_WHOLE_RUN_REEXEC"):
             moved = follow_main(args)
         if not moved:

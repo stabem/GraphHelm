@@ -1,0 +1,10 @@
+{
+  "promise": "a pull request with a short test plan no longer queues behind longer ones for its mark, a head that arrives while the marker is working is planned and run as by a pass started then, no run goes on for a head that was already replaced, and neither a busy lock nor a pass tree with one of its `.git`, `HEAD`, `commondir` or `index` missing, empty or holding garbage when a pass starts leaves a pull request without a mark (an absent `index` is not seen as damage: git answers, and the tree is set aside as dirty).",
+  "scopePaths": [
+    "tools/reached-tests/pr_mark.py",
+    "tools/reached-tests/test_pr_mark.py",
+    ".graphhelm/cards/issue-3104.json"
+  ],
+  "proof": "python -m unittest tools/reached-tests/test_pr_mark.py (new cases red on the marker they were written against, green with the change); python tools/reached-tests/run_reached.py --base origin/main --head HEAD --stage implement; graphhelm keel check",
+  "journeys": []
+}

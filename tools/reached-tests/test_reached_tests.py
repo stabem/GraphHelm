@@ -4,6 +4,7 @@ Most cells use a small fake workspace, no cargo and no git: policy <- execution 
 nobody depends on, a cli test bundle, and one embedded schema. The repository-bundle cell reads
 offline Cargo metadata. Each case is a real diff shape from this repository.
 """
+import ast
 import json
 import re
 import subprocess
@@ -1402,6 +1403,156 @@ class Reach(unittest.TestCase):
         # A package that both depends and dev-depends is a normal dependent, and spreads.
         packages[1]["deps"] = ["a"]
         self.assertEqual(rt.dependents(packages, {"a"}), {"a", "b", "c", "d", "e", "f"})
+
+
+class RemovedObserver(unittest.TestCase):
+    """#3073: real git, real selector, real runner; only the fixture's own files are small."""
+
+    OBSERVER = "tools/reached-tests/test_no_console_window.py"
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.temp = Path(temp.name)
+        self.repo = self.temp / "repo"
+        self.write("Cargo.toml", '[workspace]\nmembers = ["a"]\n')
+        self.write("a/Cargo.toml", '[package]\nname = "a"\nversion = "0.0.0"\nedition = "2021"\n')
+        self.write("a/src/lib.rs", "")
+        self.git("init", "-q")
+
+    def write(self, path, text):
+        (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / path).write_text(text, encoding="utf-8")
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.test", *args], cwd=self.repo,
+                       check=True, capture_output=True, creationflags=rt.NO_WINDOW, timeout=30)
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-qm", "fixture", "--allow-empty")
+
+    def finish(self, runner_dir=Path(rt.__file__).resolve().parent):
+        """The end of a run of the last commit, by the runner in `runner_dir`."""
+        output = self.temp / "report.json"
+        subprocess.run([sys.executable, str(runner_dir / "run_reached.py"), "--repo", str(self.repo),
+                        "--base", "HEAD~1", "--output", str(output), "--no-resume"],
+                       capture_output=True, creationflags=rt.NO_WINDOW, timeout=300)
+        return json.loads(output.read_text(encoding="utf-8"))
+
+    def assert_red_naming(self, report, path):
+        planned = [step["argv"][-1] for step in report.get("plan", {}).get("steps", [])]
+        self.assertTrue(any(arg.startswith(path + ": ") for arg in planned), report.get("error"))
+        self.assertEqual(report["status"], "failed", report.get("error"))
+        red = [entry for entry in report["completed"] if entry["returncode"] != 0]
+        self.assertTrue(any(entry["argv"][-1].startswith(path + ": ") for entry in red), red)
+
+    def delete_in_a_commit(self, path):
+        self.write(path, "")
+        self.commit()
+        self.git("rm", "-q", path)
+        self.commit()
+
+    def test_deleting_a_tool_the_plan_runs_ends_the_run_red(self):
+        self.delete_in_a_commit(self.OBSERVER)
+        self.assert_red_naming(self.finish(), self.OBSERVER)
+
+    def test_renaming_it_ends_red_from_the_branch_own_tools_too(self):
+        beside = Path(rt.__file__).resolve().parent
+        for name in ("run_reached.py", "reached_tests.py"):
+            self.write(f"tools/reached-tests/{name}", (beside / name).read_text(encoding="utf-8"))
+        check = "tools/reached-tests/claude_plugin_check.py"
+        self.write(check, "")
+        self.commit()
+        self.git("mv", check, "tools/reached-tests/renamed_check.py")
+        self.commit()
+        self.assert_red_naming(self.finish(self.repo / "tools/reached-tests"), check)
+
+    def test_an_unmapped_stop_does_not_hide_the_red_step(self):
+        scenario = ".graphhelm/fixtures/keel-watchdog-routing/scenario.py"
+        self.delete_in_a_commit(scenario)
+        self.assert_red_naming(self.finish(), scenario)
+
+    def test_a_tree_that_never_had_the_tool_gets_no_step_and_no_failure(self):
+        self.delete_in_a_commit("keel/notes.md")
+        report = self.finish()
+        self.assertEqual(report["status"], "passed", report.get("error"))
+        self.assertEqual(report["plan"]["steps"], [])
+        self.assertEqual(report["completed"], [])
+
+    def test_deleting_a_rust_test_a_rule_names_ends_the_run_red(self):
+        # Its package loses a target, so the plan would be whole-package and stop before naming it.
+        check = "core/schema-evolution/tests/baseline_origin.rs"
+        self.write("Cargo.toml", '[workspace]\nmembers = ["a", "core/schema-evolution"]\n')
+        self.write("core/schema-evolution/Cargo.toml",
+                   '[package]\nname = "graphhelm-schema-evolution"\nversion = "0.0.0"\nedition = "2021"\n')
+        self.write("core/schema-evolution/src/lib.rs", "")
+        self.delete_in_a_commit(check)
+        self.assert_red_naming(self.finish(), check)
+
+    def test_every_named_observer_exists_in_this_repository(self):
+        root = Path(__file__).resolve().parents[2]
+        # The merge guard rule (#3072) names a test that has not landed yet.
+        missing = [path for path in rt.NAMED_OBSERVERS if not (root / path).is_file()]
+        self.assertEqual([path for path in missing if path != "plugins/keel/hooks/test_keel_merge_guard.py"], [])
+
+    def test_every_check_a_rule_names_is_in_the_list(self):
+        """A rule names a check as `root / <path>` or `target_of(packages, <package>, <stem>)`.
+        Read both out of the selector's source, so a new rule cannot name a file the list lacks."""
+        tree = ast.parse(Path(rt.__file__).read_text(encoding="utf-8"))
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
+        shared = [node for node in tree.body if node not in functions]
+
+        def held(body):
+            """What each name may hold: assignments and `for`s over a literal; None is any other binding."""
+            values, read = {}, set()
+            inside = [inner for outer in body for inner in ast.walk(outer)]
+            for node in inside:
+                if isinstance(node, ast.Assign):
+                    pairs = [(target, [node.value]) for target in node.targets]
+                elif isinstance(node, ast.For) and isinstance(node.iter, ast.Tuple):
+                    pairs = [(node.target, node.iter.elts)]
+                else:
+                    continue
+                for target, found in pairs:
+                    if isinstance(target, ast.Name):
+                        read.add(target)
+                        values.setdefault(target.id, set()).update(
+                            item.value if isinstance(item, ast.Constant) else None for item in found)
+            for node in inside:
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node not in read:
+                    values.setdefault(node.id, set()).add(None)
+            return values
+
+        root = Path(__file__).resolve().parents[2]
+        dirs = {package["name"]: package["dir"] for package in rt.workspace(root)}
+        # Paths worked out from the diff or the tree, not named by a rule.
+        derived = {"p['dir']", "package['dir']", "cli['dir']", "path", "'/'.join(path.split('/')[:2])",
+                   "'apps/studio-next'", "hooks_dir", "observed_hook_prefix", "specific", "consumer_test"}
+        named, unreadable = set(), []
+        scoped = [(node, {**held(shared), **held([function])}) for function in functions for node in ast.walk(function)]
+        for node, values in scoped:
+            if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and ast.unparse(node.left) == "root":
+                right, text = node.right, ast.unparse(node.right)
+                if text in derived:
+                    continue
+                found = {right.value} if isinstance(right, ast.Constant) else values.get(text, {None})
+                if None in found:
+                    unreadable.append(f"line {node.lineno}: root / {text}")
+                named |= found - {None}
+            elif isinstance(node, ast.Call) and ast.unparse(node.func) == "target_of":
+                package, stem = node.args[1], node.args[2]
+                if ast.unparse(stem) in {"f.stem", "stem"}:
+                    continue
+                if not isinstance(stem, ast.Constant):
+                    unreadable.append(f"line {node.lineno}: {ast.unparse(node)}")
+                    continue
+                # `cli_module` passes the CLI as `p["name"]`.
+                name = package.value if isinstance(package, ast.Constant) else rt.CLI
+                named.add(f"{dirs[name]}/tests/{stem.value}.rs")
+        named |= {f"{dirs[name]}/tests/{stem}.rs" for pairs in rt.RUNTIME_READERS.values() for name, stem in pairs}
+        self.assertEqual(unreadable, [], "name the check with a literal, so this test can read it")
+        self.assertEqual(sorted(named - set(rt.NAMED_OBSERVERS)), [], "add these to NAMED_OBSERVERS")
 
 
 class CliModules(unittest.TestCase):

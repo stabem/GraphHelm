@@ -103,6 +103,44 @@ JOURNEY_REVIEW_CHECK = "python tools/reached-tests/claude_plugin_check.py plugin
 STUDIO_VITEST = ["npx", "vitest", "run", "--maxWorkers=4"]
 # #1521: starts the Studio dev server the way the journey launcher does (`fixture.sh up`).
 STUDIO_START_SMOKE = "tools/studio-journey-fixture/test_studio_starts.py"
+# #3073: every check a rule names. A diff that removes or renames one would drop its own check, so
+# the plan is then only a step that fails. test_reached_tests.py reads the rules and refuses a name
+# that is missing here.
+NAMED_OBSERVERS = (
+    ".graphhelm/fixtures/install-first-use/test_run.py",
+    ".graphhelm/fixtures/keel-proportional-rows/test_run.py",
+    ".graphhelm/fixtures/keel-task-handoff/scenario.py",
+    ".graphhelm/fixtures/keel-task-handoff/test_scenario.py",
+    ".graphhelm/fixtures/keel-watchdog-routing/scenario.py",
+    "adapters/host-adoption/tests/release_packages.rs",
+    # The help golden and the browser modules are picked by a name filter, which passes on no match.
+    "apps/cli/src/args_help_golden.rs",
+    "apps/cli/tests/development_plugin.rs",
+    "apps/cli/tests/extension_cli.rs",
+    "apps/cli/tests/journey_backend_observer.rs",
+    "apps/cli/tests/journey_explore_browser.rs",
+    "apps/cli/tests/journey_live_browser.rs",
+    "apps/cli/tests/journey_preview_browser.rs",
+    "apps/cli/tests/journey_replay_browser.rs",
+    "apps/cli/tests/journey_scope_guard.rs",
+    "apps/cli/tests/jpd_plugin.rs",
+    "apps/cli/tests/mcp_stdio.rs",
+    "apps/cli/tests/workspace_cli.rs",
+    "core/process/tests/no_console_window.rs",
+    "core/protocols/tests/canonical_golden.rs",
+    "core/schema-evolution/tests/baseline_origin.rs",
+    "plugins/graphhelm/hooks/test_session_hook.py",
+    "plugins/keel/hooks/test_keel_merge_guard.py",
+    "tools/docs-guard/test_docs_reachable.py",
+    "tools/evals/test_skill_twins.py",
+    "tools/keel-effect/test_plant_defects.py",
+    "tools/keel-plugin/test_keel_plugin.py",
+    "tools/no-window/test_node_chain.ps1",
+    "tools/no-window/test_observe.ps1",
+    "tools/reached-tests/claude_plugin_check.py",
+    "tools/reached-tests/test_no_console_window.py",
+    "tools/studio-journey-fixture/test_studio_starts.py",
+)
 # The `#[ignore]` browser observers (docs/guides/journeys.md): the real proof of a change to the
 # journey driver, replay, explore or live play. Printed, never run for you: they need a browser.
 BROWSER_OBSERVERS = ("GRAPHHELM_JOURNEY_TOOLCHAIN_PROJECT=<dir with node_modules/@playwright/test> "
@@ -759,7 +797,7 @@ def reach(changed, packages, embedded, repo=None):
             hit = True
         proportional_fixture = ".graphhelm/fixtures/keel-proportional-rows"
         proportional_script = f"{proportional_fixture}/run.py"
-        proportional_test = f"{proportional_fixture}/test_run.py"
+        proportional_test = ".graphhelm/fixtures/keel-proportional-rows/test_run.py"
         if path in {proportional_script, proportional_test}:
             if root is not None and (root / proportional_test).is_file():
                 tools.add(f"python {proportional_test}")
@@ -866,9 +904,7 @@ def reach(changed, packages, embedded, repo=None):
             if manifest_path:
                 # Plugin manifest and version contracts are exercised by the existing
                 # plugin evaluators; validation runs only for builtin packages.
-                test_paths = ["tools/evals/test_skill_twins.py"]
-                test_paths.append("plugins/graphhelm/hooks/test_session_hook.py")
-                for test_path in test_paths:
+                for test_path in ("tools/evals/test_skill_twins.py", "plugins/graphhelm/hooks/test_session_hook.py"):
                     if (root / test_path).is_file():
                         tools.add(python_test_tool(root, test_path))
                 if plugin_parts[1] == "builtin" and len(plugin_parts) >= 3:
@@ -1370,6 +1406,14 @@ def steps(whole, single, studio, tools=(), validate=(), lint_packages=None, repo
     return out
 
 
+def _removed_observer_step(path):
+    """A step that always fails; it runs no file of the tree, so no copy of the tools can pass it."""
+    message = (f"{path}: this diff removed or renamed a check the selector runs. Restore it. To retire it, "
+               "first land the pull request that takes its rule out of the selector, then delete the file.")
+    return {"argv": ["python", "-c", "raise SystemExit(__import__('sys').argv[1])", message],
+            "cwd": ".", "slot": False}
+
+
 def keel_plan(repo, changed):
     configured = os.environ.get("GRAPHHELM_CLI")
     exe = str(Path(configured).resolve()) if configured else shutil.which("graphhelm")
@@ -1411,15 +1455,25 @@ def main(argv):
     packages = workspace(repo)
     embedded = embeds(repo, packages)
     whole, single, studio, tools, validate, other = reach(changed, packages, embedded, repo)
-    package_plans, unsupported = expand_whole_packages(whole, packages)
+    # Three dots compare against the merge base, so a file the tree never had is not in this list.
+    removed = run(["git", "diff", "--name-only", "--no-renames", "--diff-filter=D",
+                   f"{args.base}...{args.head}"], repo).splitlines()
+    red = [_removed_observer_step(path) for path in removed if path in NAMED_OBSERVERS]
     lint = lint_scope(changed, packages, embedded)
+    if red:
+        # Plan nothing else: a whole-package, unmapped or unsupported stop would end the run before
+        # the red step names the file.
+        whole, single, studio, tools, validate, other, lint = set(), set(), [], [], [], [], set()
+        plugin_version_refs = None
+    package_plans, unsupported = expand_whole_packages(whole, packages)
     unsupported_hook_observers = [item for item in other if isinstance(item, dict)]
     unmapped = [item for item in other if isinstance(item, str)]
     result = {"changed": changed, "packages": sorted(whole), "broadPackages": sorted(whole),
               "targets": [{"package": p, "test": t, "module": m} for p, t, m in sorted(single, key=lambda s: (s[0], s[1], s[2] or ""))],
               "studio": studio, "tools": tools, "validate": validate, "unmapped": unmapped,
-              "commands": commands(whole, single, studio, tools, validate, lint, package_plans, packages, plugin_version_refs),
-              "steps": steps(whole, single, studio, tools, validate, lint, repo, package_plans, packages, plugin_version_refs),
+              "commands": [_argv_text(step["argv"]) for step in red]
+                          + commands(whole, single, studio, tools, validate, lint, package_plans, packages, plugin_version_refs),
+              "steps": red + steps(whole, single, studio, tools, validate, lint, repo, package_plans, packages, plugin_version_refs),
               "lintPackages": sorted(lint),
               "unsupported": unsupported + unsupported_hook_observers,
               "keelPlan": keel_plan(repo, changed)}

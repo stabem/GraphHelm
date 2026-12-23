@@ -31,6 +31,7 @@ LONG_WAIT_SECONDS = 2 * 3600  # a head that waited longer goes before every shor
 WHOLE_REASON = "A pull request status covers everything the change reaches"
 SECRET_PARTS = {"PAT", "AUTH"}  # only as a whole word of the name: PATH and GIT_AUTHOR_NAME must pass
 SECRET_WORDS = ("TOKEN", "SECRET", "PASS", "KEY", "CREDENTIAL", "COOKIE", "DSN")
+HEAD_FILE = re.compile(rb"[0-9a-f]{40}|[0-9a-f]{64}|ref: refs/\S+")  # what a git HEAD file holds
 LEADING_PATH = re.compile(r"^([^=]*=)?(?:[A-Za-z]:[\\/]|[\\/]).*[\\/]")
 # A drive root, or a `/` root that opens a quoted string; folder names may hold spaces and apostrophes.
 EMBEDDED_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|(?<=['\"(=])/)(?:[^\\/\"]*[\\/])*")
@@ -238,13 +239,24 @@ def clear_left_locks(tree):
 
 
 def lost_git_folder(tree):
-    """True when the git folder that the tree's `.git` file names has no HEAD or commondir.
+    """True when the tree's `.git` file, or HEAD, commondir or index of the folder it names, is not what it is.
 
-    No git command heals that, while any other git failure may pass, so only this rebuilds a tree."""
-    named = (tree / ".git").read_text(encoding="utf-8", errors="replace").strip()
-    own = tree / named.removeprefix("gitdir:").strip()
-    return named.startswith("gitdir:") and not all(
-        (own / name).is_file() and (own / name).stat().st_size for name in ("HEAD", "commondir"))
+    A power cut can leave a file missing, empty or full of NUL bytes. No git command heals that, while any
+    other git failure may pass, so only this rebuilds a tree. Only the form is read, and of the index only
+    its signature; an absent index is left to git."""
+    def held(path, size=-1):
+        if not path.is_file():
+            return b""
+        with path.open("rb") as stream:
+            return stream.read(size).strip()
+
+    named = held(tree / ".git")
+    if not named.startswith(b"gitdir:"):
+        return True
+    own = tree / os.fsdecode(named.removeprefix(b"gitdir:").strip())
+    common = os.fsdecode(held(own / "commondir"))
+    return not (HEAD_FILE.fullmatch(held(own / "HEAD")) and common and (own / common).is_dir()
+                and (not (own / "index").is_file() or held(own / "index", 4) == b"DIRC"))
 
 
 def checkout(args, work, number, sha):
@@ -351,12 +363,13 @@ def latest_main(repo):
 
 
 def queue_up(args, work, state, base, queue):
-    """Plan each head and mark it queued; return those to run and how many failed."""
+    """Plan each head on `base`, keep that base with it and mark it queued; return those to run and the failures."""
     broken = 0
     planned = []
     for item in queue:
         try:
             record = state[item["sha"]]
+            item["base"] = base  # what it was planned on is what it runs on
             item["since"] = record.setdefault("since", time.time())
             if "steps" not in record:
                 try:
@@ -380,7 +393,7 @@ def queue_up(args, work, state, base, queue):
     return planned, broken
 
 
-def run_head(args, work, state, base, item, save):
+def run_head(args, work, state, item, save):
     """Run one queued head and mark its verdict; return how many things failed."""
     broken = 0
     sha, record = item["sha"], state[item["sha"]]
@@ -400,7 +413,7 @@ def run_head(args, work, state, base, item, save):
         else:
             if not post_unless_overridden(args, sha, "pending", "running the reached tests"):
                 return broken
-            report = run_runner(args, tree, work, base, sha, [],
+            report = run_runner(args, tree, work, item["base"], sha, [],
                                 wanted=lambda: still_shows(args, item["number"], sha))
             if report.get("status") == "replaced":  # no verdict for this head, and no attempt spent
                 record.clear()
@@ -434,12 +447,15 @@ def turn(item, now):
     return (not long, item["since"] if long else 0, item["steps"] or 0, item["number"])
 
 
-def take_in(args, work, state, base, waiting, seen):
-    """The queue as GitHub shows it now: replaced heads dropped, heads that came since added."""
+def take_in(args, work, state, waiting, seen):
+    """The queue as GitHub shows it now: replaced heads dropped, heads that came since added.
+
+    A head that came is planned on the main of now. Without that answer the queue stays as it is."""
     try:
         pulls = open_pulls(args)
         fresh = [pull for pull in pulls if pull["headRefOid"] not in seen and not pull["isCrossRepository"]]
         chosen = select(args, fresh, state)
+        base = latest_main(args.repo) if chosen else None  # after the list: a head there may sit on a newer main
     except FAILURES as error:
         print(f"pr_mark: the queue could not be read again, so it stays as it is: {error}")
         return waiting, 0
@@ -468,8 +484,7 @@ def one_pass(args, work):
     if not queue:
         print("pr_mark: no head to run")
         return 0
-    base = latest_main(args.repo)
-    planned, broken = queue_up(args, work, state, base, queue)
+    planned, broken = queue_up(args, work, state, latest_main(args.repo), queue)
     save()
     if args.dry_run:
         return 1 if broken else 0
@@ -477,9 +492,9 @@ def one_pass(args, work):
         now = time.time()
         item = min(planned, key=lambda item: turn(item, now))
         planned.remove(item)
-        broken += run_head(args, work, state, base, item, save)
+        broken += run_head(args, work, state, item, save)
         if planned and not args.pr:  # a head that came during the run may be the shortest
-            planned, failed = take_in(args, work, state, base, planned, seen)
+            planned, failed = take_in(args, work, state, planned, seen)
             broken += failed
             save()
     return 1 if broken else 0

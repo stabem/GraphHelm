@@ -47,14 +47,27 @@ tree, head = Path(value("--repo")), value("--head")
 actual = subprocess.run(["git", "-C", str(tree), "rev-parse", "HEAD"], capture_output=True, text=True,
                         timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
 plan = json.loads((tree / "plan.json").read_text(encoding="utf-8"))
+with (beside / "bases.log").open("a", encoding="utf-8") as log:
+    log.write(f"{'plan' if '--plan' in args else 'run'} {head} {value('--base')}\n")
 if "--plan" in args:
-    report = {"status": "planned", "plan": {"steps": [{}] * plan["steps"]}}
+    steps = plan["steps"]
+    if steps == "diff":  # one step for each file that differs from the base the pass named
+        changed = subprocess.run(["git", "-C", str(tree), "diff", "--name-only", value("--base") + "..." + head],
+                                 capture_output=True, text=True, timeout=60, check=True,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.split()
+        steps = len(changed)
+    report = {"status": "planned", "plan": {"steps": [{}] * steps}}
 else:
     with (beside / "runs.log").open("a", encoding="utf-8") as log:
         log.write(head + "\n")
     (beside / "env.json").write_text(json.dumps(dict(os.environ)), encoding="utf-8")
     (beside / "base.txt").write_text(value("--base"), encoding="utf-8")
     act = plan["act"]
+    if "main" in plan:  # origin's main moves while this head runs; an empty value takes it away
+        ref = "refs/heads/main"
+        moved = ["update-ref", ref, plan["main"]] if plan["main"] else ["update-ref", "-d", ref]
+        subprocess.run(["git", "-C", str(beside.parents[2] / "origin.git"), *moved], timeout=60, check=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if act == "arrive":  # another pull request is opened while this one runs
         data = json.loads((beside / "gh.json").read_text(encoding="utf-8"))
         data["pulls"].append(plan["arrives"])
@@ -179,6 +192,15 @@ class World:
         self.load()
         return [(row["state"], row["description"]) for row in reversed(self.data["statuses"].get(sha, []))]
 
+    def newer_main(self, files):
+        """A commit of `files` new files on top of main, held by origin and not yet main."""
+        return self.commit({f"main-{index}": "main gained this" for index in range(files)}, "next")
+
+    def bases(self, sha):
+        """(plan or run, base) for each call of the runner on `sha`, oldest first."""
+        lines = (self.tools / "bases.log").read_text(encoding="utf-8").splitlines()
+        return [(mode, base) for mode, head, base in map(str.split, lines) if head == sha]
+
     def runs(self):
         log = self.tools / "runs.log"
         return log.read_text(encoding="utf-8").split() if log.exists() else []
@@ -221,6 +243,38 @@ class PullRequestMarks(unittest.TestCase):
         longer = world.pull(2, "green", steps=9)
         self.ok(world.mark())
         self.assertEqual(world.runs(), [first, short, longer])
+
+    def test_a_head_that_arrives_after_main_moved_is_planned_and_run_on_the_new_main(self):
+        world = self.world
+        old = world.main
+        world.main = newer = world.newer_main(20)
+        short = world.pull(3, "green", steps="diff")
+        arrives = world.data["pulls"].pop()
+        world.save()
+        world.main = old
+        first = world.pull(1, "arrive", steps=1, arrives=arrives, main=newer)
+        longer = world.pull(2, "green", steps=9)
+        self.ok(world.mark())
+        self.assertEqual(world.marks(short)[0], ("pending", "queued: 2 steps"))
+        self.assertEqual(world.bases(short), [("plan", newer), ("run", newer)])
+        self.assertEqual(world.bases(longer), [("plan", old), ("run", old)])
+        self.assertEqual(world.runs(), [first, short, longer])
+
+    def test_a_head_that_arrives_while_main_cannot_be_read_is_taken_in_at_the_next_reading(self):
+        world = self.world
+        old = world.main
+        world.main = newer = world.newer_main(20)
+        late = world.pull(4, "green", steps="diff")
+        arrives = world.data["pulls"].pop()
+        world.save()
+        world.main = old
+        first = world.pull(1, "arrive", steps=1, arrives=arrives, main="")
+        second = world.pull(2, "green", steps=5, main=newer)
+        third = world.pull(3, "green", steps=9)
+        self.ok(world.mark())
+        self.assertEqual(world.runs(), [first, second, late, third])
+        self.assertEqual(world.bases(late), [("plan", newer), ("run", newer)])
+        self.assertEqual([words for _, words in world.marks(late) if words.startswith("queued")], ["queued: 2 steps"])
 
     def test_a_head_that_waited_more_than_two_hours_goes_before_a_shorter_one(self):
         world = self.world
@@ -591,6 +645,21 @@ class PullRequestMarks(unittest.TestCase):
                 world = self.world
                 _, own = self.with_a_pass_tree()
                 (own / lost).unlink()
+                sha = world.pull(2, "green")
+                self.ok(world.mark())
+                self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
+
+    def test_a_tree_whose_git_files_were_left_full_of_nul_bytes_is_rebuilt(self):
+        for name in ("HEAD", "commondir", "index", ".git"):
+            with self.subTest(name=name):
+                self.setUp()
+                world = self.world
+                tree, own = self.with_a_pass_tree()
+                path = tree / name if name == ".git" else own / name
+                size = path.stat().st_size
+                with path.open("r+b") as stream:  # git hides `.git`, and Windows refuses to truncate a hidden file
+                    stream.write(bytes(size))
+                self.assertEqual(path.read_bytes(), bytes(size))
                 sha = world.pull(2, "green")
                 self.ok(world.mark())
                 self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))

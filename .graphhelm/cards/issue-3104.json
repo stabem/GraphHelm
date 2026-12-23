@@ -1,10 +1,10 @@
 {
-  "promise": "a pull request with a short test plan no longer queues behind longer ones for its mark, no run goes on for a head that was already replaced, and a damaged work tree or a busy lock never leaves a pull request without a mark.",
+  "promise": "a pull request with a short test plan no longer queues behind longer ones for its mark, a head that arrives while the marker is working is planned and run as by a pass started then, no run goes on for a head that was already replaced, and neither a busy lock nor a pass tree whose git files were left missing, empty or full of NUL bytes leaves a pull request without a mark.",
   "scopePaths": [
     "tools/reached-tests/pr_mark.py",
     "tools/reached-tests/test_pr_mark.py",
     ".graphhelm/cards/issue-3104.json"
   ],
-  "proof": "python -m unittest tools/reached-tests/test_pr_mark.py (new cases red on origin/main's pr_mark.py, green with the change); python tools/reached-tests/run_reached.py --base origin/main --head HEAD --stage implement; graphhelm keel check",
+  "proof": "python -m unittest tools/reached-tests/test_pr_mark.py (new cases red on the marker they were written against, green with the change); python tools/reached-tests/run_reached.py --base origin/main --head HEAD --stage implement; graphhelm keel check",
   "journeys": []
 }

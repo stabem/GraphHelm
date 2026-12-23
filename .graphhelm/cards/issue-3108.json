@@ -1,0 +1,9 @@
+{
+  "promise": "on a busy PC the test shared_admission_serializes_children_across_slot_roots no longer fails because its first child process was slow to start; it still fails when the two children overlap.",
+  "scopePaths": [
+    "apps/cli/src/commands/workspace_slot_tests.rs",
+    ".graphhelm/cards/issue-3108.json"
+  ],
+  "proof": "cargo +1.97.1 test --locked -p graphhelm-cli --bin graphhelm -- workspace_slot_tests --test-threads=2; a 5 second delay before the first child's start line fails before the fix and passes after it",
+  "journeys": []
+}

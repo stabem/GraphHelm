@@ -122,14 +122,14 @@ def cause(report, sha):
     for said, words in CAUSES:
         if said in error:
             return words
-    if any(report.get(key) not in (None, sha) for key in ("headBefore", "headAfter")):
+    if any((report.get(key) or sha) != sha for key in ("headBefore", "headAfter")):
         return "the report is for another head"
     completed = report.get("completed") or []
     if report.get("skipped") or any(entry.get("unobserved") for entry in completed):
         return "a step could not be observed"
     if (report.get("preflight") or {}).get("problems"):
         return "the preflight check failed"
-    if report.get("status") in ("budgetExceeded", "crashed", None):
+    if report.get("status", "crashed") in ("budgetExceeded", "crashed"):
         return None
     return "cause not recognised, see the pass report"
 

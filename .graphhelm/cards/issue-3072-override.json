@@ -6,5 +6,6 @@
     ".graphhelm/cards/issue-3072-override.json"
   ],
   "proof": "python -m unittest tools/reached-tests/test_pr_mark.py (command line, fake gh and runner, temporary repository); tools/reached-tests/test_no_console_window.py; new behaviour red on the parent; the spent-pending, run cap and own-folder lock cases seen red with the code broken",
+  "exportedSymbols": ["StuckLock", "cause", "verdict", "clear_left_locks", "judge_print"],
   "journeys": []
 }

@@ -1,6 +1,6 @@
 ---
 name: graphhelm-team
-description: Use when an orchestrator session puts another agent to work on a GraphHelm project (an author, a reviewer, any lane), with truthful task records under its own lane: admit implementation authors before work and preserve exact-head reviewer assignments.
+description: Use when a user or orchestrator puts another agent to work on a GraphHelm project, as in "spawn an author", "assign a reviewer" or "start a lane"; also to resume or reuse an agent, check lane progress, pick its model or send the owner a decision. Leaves truthful task records under each lane's own name, with authors admitted before work and reviewers held to the exact head. An agent handed a task id uses graphhelm-work; a brand-new project uses graphhelm-kickoff; starting the Studio uses graphhelm-setup.
 ---
 
 # GraphHelm team

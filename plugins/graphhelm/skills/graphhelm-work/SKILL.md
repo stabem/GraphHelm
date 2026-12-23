@@ -1,6 +1,6 @@
 ---
 name: graphhelm-work
-description: Use when a GraphHelm task is handed to you by id, or the orchestrator says "use graphhelm-work". It asks GraphHelm for the next step, loads the skill it names, and loops until the task is done.
+description: Use when you are handed a GraphHelm task by id, are told to "use graphhelm-work", or need the next step on your task, such as after recording one. Takes the task through each step and its record until it is done or must stop, never acting for another actor. To put another agent to work use graphhelm-team; to resume or choose what to do next without a task id use graphhelm-resume; for how the flow works use graphhelm-guide.
 ---
 
 # GraphHelm work (entry)

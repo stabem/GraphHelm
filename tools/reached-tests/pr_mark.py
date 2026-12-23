@@ -260,7 +260,11 @@ def set_damaged_tree_aside(repo, work):
             # An empty one stops `fetch` in the repository; a missing one stops nothing.
             (named.parent / "commondir").unlink(missing_ok=True)
     aside = work / f"tree-dirty-{time.time_ns()}"
-    os.replace(tree, aside)
+    try:
+        os.replace(tree, aside)
+    except OSError as error:  # a file held open: the pass goes on, so `checkout` marks each head
+        print(f"pr_mark: git cannot answer about the pass tree, and it cannot be set aside: {error}")
+        return
     print(f"pr_mark: git cannot answer about the pass tree; set aside as {aside.name}")
 
 

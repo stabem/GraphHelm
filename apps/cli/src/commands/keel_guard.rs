@@ -22,7 +22,14 @@ pub(super) fn findings(
     });
     match answer {
         Ok(None) => Vec::new(),
-        Ok(Some(Ok(protected))) => check_protected_named(changed, &protected, body),
+        Ok(Some(Ok(mut protected))) => {
+            // A list protects its own file whether it says so or not, as the edit hook has it:
+            // otherwise one change empties it in silence and the next one is free.
+            if !protected.is_empty() {
+                protected.push(GUARD_FILE.to_owned());
+            }
+            check_protected_named(changed, &protected, body)
+        }
         Ok(Some(Err(reason))) => vec![list_finding(
             "keel.scope.protected_list_unreadable",
             format!("protected files not checked: the list at the base cannot be read ({reason})"),

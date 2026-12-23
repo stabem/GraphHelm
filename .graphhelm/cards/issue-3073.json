@@ -1,5 +1,5 @@
 {
-  "promise": "A pull request that changes a file which decides what passes is refused by `graphhelm keel check` until its body names that exact file.",
+  "promise": "A pull request that changes a file which decides what passes is refused by `graphhelm keel check` until its body names that exact file, the protected list included: a project whose list does not name itself gets the same answer.",
   "scopePaths": [
     ".graphhelm/cards/issue-3073.json",
     ".graphhelm/keel-guard.json",
@@ -23,6 +23,6 @@
     "tools/reached-tests/plugin-shipped-digests.json"
   ],
   "exportedSymbols": ["protected_paths", "check_protected_named"],
-  "proof": "cargo test -p graphhelm-policy --test keel and -p graphhelm-cli --test keel_check: a real repository where the range changes a listed file is refused until the body names it, with the list read at the base",
+  "proof": "cargo test -p graphhelm-policy --test keel and -p graphhelm-cli --test cli keel_check:: must show that a real repository where the range changes a listed file is refused until the body names it, with the list read at the base",
   "journeys": []
 }

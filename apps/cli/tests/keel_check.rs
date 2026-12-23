@@ -3459,6 +3459,27 @@ fn a_list_emptied_at_the_head_is_still_in_force() {
     );
 }
 
+/// A project whose list does not name the guard file is protected the same way: otherwise one pull
+/// request empties the list in silence and the next one is free.
+#[test]
+fn a_list_that_does_not_name_itself_still_protects_itself() {
+    let repo = manifests(
+        &[(GUARD, r#"{"protectedPaths": ["ci/"]}"#)],
+        &[(GUARD, r#"{"protectedPaths": []}"#)],
+    );
+    assert_eq!(
+        scope_findings(repo.path(), "Tidies."),
+        (2, vec![unnamed(GUARD)])
+    );
+    assert_eq!(
+        scope_findings(repo.path(), &format!("Empties `{GUARD}`.")),
+        (0, Vec::new())
+    );
+    // An empty list is no list: it does not protect its own file.
+    let empty = manifests(&[(GUARD, r#"{"protectedPaths": []}"#)], &[(GUARD, "{}")]);
+    assert_eq!(scope_findings(empty.path(), "Tidies."), (0, Vec::new()));
+}
+
 #[test]
 fn a_base_without_the_list_has_no_protected_file() {
     let repo = manifests(

@@ -1199,18 +1199,22 @@ pub fn protected_paths(guard: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// An entry ending in `/` covers what is below it. ASCII case is ignored: on Windows two spellings
+/// An entry ending in `/` covers what is below it, and the path without the slash: a link or a
+/// submodule at that place stands for the folder. ASCII case is ignored: on Windows two spellings
 /// are one file.
 fn is_protected(path: &str, protected: &[String]) -> bool {
     let path = path.as_bytes();
     protected.iter().any(|entry| {
         let entry = entry.as_bytes();
-        let compared = if entry.ends_with(b"/") {
-            path.get(..entry.len())
-        } else {
-            Some(path)
-        };
-        compared.is_some_and(|compared| compared.eq_ignore_ascii_case(entry))
+        match entry.strip_suffix(b"/") {
+            Some(folder) => {
+                path.eq_ignore_ascii_case(folder)
+                    || path
+                        .get(..entry.len())
+                        .is_some_and(|below| below.eq_ignore_ascii_case(entry))
+            }
+            None => path.eq_ignore_ascii_case(entry),
+        }
     })
 }
 
@@ -1244,6 +1248,19 @@ fn spellings(path: &str) -> Vec<&str> {
     spellings
 }
 
+/// `body` without its HTML comments, which the rendered page does not show. One that is never closed
+/// hides the rest.
+fn shown(body: &str) -> String {
+    let mut shown = String::new();
+    let mut rest = body;
+    while let Some((before, comment)) = rest.split_once("<!--") {
+        shown.push_str(before);
+        rest = comment.split_once("-->").map_or("", |(_, after)| after);
+    }
+    shown.push_str(rest);
+    shown
+}
+
 /// Whether `body` holds `path` as a whole path: no path character beside it, a sentence's full stop
 /// aside.
 fn names_path(body: &str, path: &str) -> bool {
@@ -1259,17 +1276,18 @@ fn names_path(body: &str, path: &str) -> bool {
 }
 
 /// `keel.scope.protected_path_unnamed`: each changed file on the protected list whose exact path
-/// the body does not hold. A rename counts both its paths.
+/// the body does not hold outside an HTML comment. A rename counts both its paths.
 #[must_use]
 pub fn check_protected_named(
     changed: &[ChangedPath],
     protected: &[String],
     body: &str,
 ) -> Vec<Finding> {
+    let body = shown(body);
     let unnamed: BTreeSet<&str> = changed
         .iter()
         .flat_map(|entry| spellings(&entry.path))
-        .filter(|path| is_protected(path, protected) && !names_path(body, path))
+        .filter(|path| is_protected(path, protected) && !names_path(&body, path))
         .collect();
     unnamed
         .into_iter()

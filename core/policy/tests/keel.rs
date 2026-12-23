@@ -13,7 +13,7 @@ fn a_changed_deciding_file_is_found_in_every_shape_of_the_diff() {
         protected_paths(r#"{"protectedPaths": ["a/gate.rs", "tools/reached-tests/", 7, ""]}"#)
             .unwrap();
     let edit = |path: &str| format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n");
-    let cases: [(String, &[&str]); 8] = [
+    let cases: [(String, &[&str]); 9] = [
         (edit("a/gate.rs"), &["a/gate.rs"]),
         (edit("tools/reached-tests/x.py"), &["tools/reached-tests/x.py"]),
         (edit("Tools/Reached-Tests/x.py"), &["Tools/Reached-Tests/x.py"]),
@@ -29,6 +29,8 @@ fn a_changed_deciding_file_is_found_in_every_shape_of_the_diff() {
             "diff --git \"a/tools/reached-tests/x\\ty\" \"b/tools/reached-tests/x\\ty\"\n--- \"a/tools/reached-tests/x\\ty\"\n+++ \"b/tools/reached-tests/x\\ty\"\n".into(),
             &["tools/reached-tests/x\\ty"],
         ),
+        // A link or a submodule where a listed folder was: the diff names no file below it.
+        (edit("tools/reached-tests"), &["tools/reached-tests"]),
         (edit("tools/reached-tests-old/x.py"), &[]),
         (edit("a/gate.rs.bak"), &[]),
     ];
@@ -62,6 +64,9 @@ fn a_body_names_a_file_only_as_a_whole_path() {
         "a/gate.rs:12",
         "https://example.invalid/a/gate.rs and a/gate.rs",
         "see a/gate.rs...",
+        "<!-- a note --> a/gate.rs",
+        "a/gate.rs <!-- never closed",
+        "a/<!-- not rendered -->gate.rs",
     ];
     let unnamed = [
         "gate.rs",
@@ -73,6 +78,10 @@ fn a_body_names_a_file_only_as_a_whole_path() {
         "a/gate.rs-old",
         "A/Gate.rs",
         "https://example.invalid/blob/main/a/gate.rs",
+        "<!-- a/gate.rs -->",
+        "<!--\na/gate.rs\n-->",
+        "<!-- one --><!-- a/gate.rs -->",
+        "<!-- never closed\n\na/gate.rs",
     ];
     for body in named {
         let found = check_protected_named(&changed, &protected, body);

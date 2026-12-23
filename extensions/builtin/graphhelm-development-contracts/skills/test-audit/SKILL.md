@@ -1,6 +1,6 @@
 ---
 name: test-audit
-description: "Use when someone asks whether a test proves anything, wants existing tests judged or audited, wants to delete a slow or flaky test, or is about to add or change a test: four questions gate each new test, an audit lists the tests that prove nothing (self-comparison, a mock confirming itself), and each removal gets a deletion record naming what still covers the behavior."
+description: "Use when a test is judged, also as one step of planning or other work, or only for a verdict, nothing changed: whether it proves anything, auditing existing tests, deleting a slow or flaky one, adding or changing one. Four questions gate new tests, audits list what proves nothing (self-comparison, a mock confirming itself), deletion records name the remaining coverage."
 ---
 
 # Test audit

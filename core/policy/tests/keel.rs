@@ -1250,14 +1250,19 @@ const KEEL_TABLE: &str = include_str!("../../../KEEL.md");
 
 /// Every source that builds a `keel check` finding. `include_str!` also makes a change to any of
 /// them reach this test.
-const CHECK_SOURCES: [(&str, &str); 6] = [
+const CHECK_SOURCES: [(&str, &str); 8] = [
     ("keel.rs", include_str!("../src/keel.rs")),
     ("keel_lines.rs", include_str!("../src/keel_lines.rs")),
+    ("keel_deps.rs", include_str!("../src/keel_deps.rs")),
     ("keel_plan.rs", include_str!("../src/keel_plan.rs")),
     ("keel_prove.rs", include_str!("../src/keel_prove.rs")),
     (
         "keel.rs",
         include_str!("../../../apps/cli/src/commands/keel.rs"),
+    ),
+    (
+        "keel_deps.rs",
+        include_str!("../../../apps/cli/src/commands/keel_deps.rs"),
     ),
     (
         "keel_skills.rs",
@@ -1296,6 +1301,7 @@ const REFUSES: &[(&str, bool)] = &[
     ("keel.card.too_many_symbols", false),
     ("keel.comments", true),
     ("keel.deps", true),
+    ("keel.deps.fewer", true),
     ("keel.diff.unparseable", true),
     ("keel.invariant", false),
     ("keel.journey.card_missing_journey", false),
@@ -1462,6 +1468,11 @@ fn specimens(row: &str) -> Vec<graphhelm_policy::keel::Finding> {
             }],
         ),
         "keel.test" => unproven_test_findings(),
+        "keel.deps.fewer" => graphhelm_policy::keel_deps::check_new_dependencies(
+            &[],
+            &[("Cargo.toml".into(), vec!["left-pad".into()])],
+            &[],
+        ),
         _ => Vec::new(),
     }
 }
@@ -1523,10 +1534,7 @@ fn every_row_of_the_table_does_what_its_status_says() {
             .filter(|finding| row_of(&rows, &finding.rule).is_some_and(|own| own.id == row.id))
             .collect();
         assert!(
-            !found.is_empty()
-                || row.status == "review"
-                || row.status.starts_with("to build")
-                || row.id == "keel.dead",
+            !found.is_empty() || row.status == "review" || row.id == "keel.dead",
             "`{}` has no specimen, so its status is not checked",
             row.id
         );
@@ -1569,16 +1577,10 @@ fn every_row_of_the_table_does_what_its_status_says() {
                 row.id
             ),
             "review" => {}
-            status => {
-                let issue = status
-                    .strip_prefix("to build (#")
-                    .and_then(|rest| rest.strip_suffix(')'));
-                assert!(
-                    issue.is_some_and(|number| number.parse::<u64>().is_ok()),
-                    "`{}` has status `{status}`: blocks, warns, review or to build (#issue)",
-                    row.id
-                );
-            }
+            status => panic!(
+                "`{}` has status `{status}`: blocks, warns or review",
+                row.id
+            ),
         }
     }
 }
@@ -2109,4 +2111,48 @@ fn the_line_rules_read_odd_spellings_as_their_rows_say() {
         false,
     );
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// `keel.deps.fewer`, the decision on sets: new is new to its own registry, and a name is a word.
+#[test]
+fn a_new_name_is_refused_unless_it_was_had_or_is_named() {
+    use graphhelm_policy::keel_deps::{Ecosystem, check_new_dependencies};
+    let had = [
+        (Ecosystem::Cargo, "serde_json".to_owned()),
+        (Ecosystem::Python, "Zope.Interface".to_owned()),
+    ];
+    let changed = [
+        (
+            "a/Cargo.toml".to_owned(),
+            vec![
+                "Serde-JSON".to_owned(),
+                "tokio".to_owned(),
+                "log".to_owned(),
+            ],
+        ),
+        ("b/Cargo.toml".to_owned(), vec!["log".to_owned()]),
+        (
+            "package.json".to_owned(),
+            vec!["serde_json".to_owned(), "@types/node".to_owned()],
+        ),
+        (
+            "pyproject.toml".to_owned(),
+            vec!["zope-interface".to_owned()],
+        ),
+    ];
+    let texts = ["uses Tokio@1.2, `@types/node`, tokio/log and catalog.".to_owned()];
+    let found: Vec<(String, String)> = check_new_dependencies(&had, &changed, &texts)
+        .into_iter()
+        .map(|finding| {
+            assert!(finding.blocking);
+            let name = finding.detail.split('`').nth(1).unwrap_or_default();
+            (finding.path.unwrap_or_default(), name.to_owned())
+        })
+        .collect();
+    // `log` once although two manifests add it; `serde_json` is had in Cargo, not in npm.
+    let expected = [("a/Cargo.toml", "log"), ("package.json", "serde_json")];
+    assert_eq!(
+        found,
+        expected.map(|(path, name)| (path.to_owned(), name.to_owned()))
+    );
 }

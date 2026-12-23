@@ -3131,3 +3131,93 @@ fn keel_check_reads_the_same_diff_under_any_git_settings() {
     assert_eq!(code, 2, "{reply}");
     assert_eq!(line_rules(&reply), ["keel.rel.no_panic"], "{reply}");
 }
+
+/// A repository that already has `serde` in one manifest, then adds `head` over the base.
+fn manifests(base: &[(&str, &str)], head: &[(&str, &str)]) -> TempDir {
+    let repo = tempfile::tempdir().unwrap();
+    git(repo.path(), &["init", "-q"]);
+    for (side, files) in [("base", base), ("head", head)] {
+        for (path, body) in files {
+            let full = repo.path().join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        }
+        git(repo.path(), &["add", "."]);
+        git(repo.path(), &["commit", "-q", "-m", side]);
+    }
+    repo
+}
+
+/// The `keel.deps.fewer` findings as `(path, detail)`.
+fn refused_dependencies(repo: &Path, card: Option<&Path>) -> Vec<(String, String)> {
+    let (_, reply) = run(repo, card);
+    reply["data"]["findings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"))
+        .iter()
+        .filter(|finding| finding["rule"] == "keel.deps.fewer")
+        .map(|finding| {
+            let text = |key: &str| finding[key].as_str().unwrap_or_default().to_owned();
+            (text("path"), text("detail"))
+        })
+        .collect()
+}
+
+#[test]
+fn a_dependency_the_card_does_not_name_is_refused_from_the_whole_manifests() {
+    let base = [
+        ("a/Cargo.toml", "[dependencies]\nserde = \"1\"\n"),
+        ("web/package.json", "{\"name\": \"web\"}"),
+    ];
+    let head = [
+        // A moved name and an own package are not new.
+        (
+            "b/Cargo.toml",
+            "[package]\nname = \"b\"\n[dev-dependencies]\nserde = \"2\"\n",
+        ),
+        (
+            "a/Cargo.toml",
+            "[dependencies]\nb = { path = \"../b\" }\nleftpad = \"1\"\n",
+        ),
+    ];
+    let repo = manifests(&base, &head);
+    let found = refused_dependencies(repo.path(), None);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "a/Cargo.toml");
+    assert!(found[0].1.contains("`leftpad`"), "{found:?}");
+
+    let scratch = tempfile::tempdir().unwrap();
+    let named = scratch.path().join("card.json");
+    let card = serde_json::json!({
+        "promise": "leftpad pads", "scopePaths": ["a", "b"], "proof": "cargo test",
+    });
+    fs::write(&named, serde_json::to_vec(&card).unwrap()).unwrap();
+    assert_eq!(
+        refused_dependencies(repo.path(), Some(&named)),
+        Vec::<(String, String)>::new()
+    );
+}
+
+#[test]
+fn a_manifest_that_does_not_parse_is_refused_at_the_head_and_empty_at_the_base() {
+    let good = "{\"dependencies\": {\"a\": \"1\"}}";
+    let broken = manifests(&[("package.json", good)], &[("package.json", "{")]);
+    let found = refused_dependencies(broken.path(), None);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.starts_with("dependencies not read"), "{found:?}");
+
+    let repaired = manifests(&[("package.json", "{")], &[("package.json", good)]);
+    let found = refused_dependencies(repaired.path(), None);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].1.contains("new dependency `a`"), "{found:?}");
+}
+
+#[test]
+fn a_git_attribute_cannot_hide_a_manifest() {
+    let repo = manifests(
+        &[(".gitattributes", "package.json -diff\n")],
+        &[("package.json", "{\"dependencies\": {\"a\": \"1\"}}")],
+    );
+    let found = refused_dependencies(repo.path(), None);
+    assert_eq!(found.len(), 1, "{found:?}");
+}

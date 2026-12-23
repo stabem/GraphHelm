@@ -60,9 +60,8 @@ nothing of its own reasoning. The reasons behind the rules live in
 ## The values
 
 Each rule has an id, a mechanism and a status. `blocks`: the mechanism refuses the change.
-`warns`: it reports and refuses nothing. `review`: the blind reviewer judges it. `to build`: the
-named issue builds its check, and until then the reviewer checks it. A test holds this table to the
-rule ids `graphhelm keel check` can emit.
+`warns`: it reports and refuses nothing. `review`: the blind reviewer judges it. A test holds this
+table to the rule ids `graphhelm keel check` can emit.
 
 | Id | Value | The rule | Mechanism | Status |
 |---|---|---|---|---|
@@ -75,7 +74,7 @@ rule ids `graphhelm keel check` can emit.
 | `keel.names` | Searchable names | A name says what the thing does. No `Manager`, `Util`, `Helper`, `Service`, `Common` or `Misc`. | `graphhelm keel check` (added lines) | blocks |
 | `keel.names.no_bare_flag` | Searchable names | A call never passes a bare `true`, `false` or `None` whose meaning lives in the callee: use an enum, a named argument or two named functions. | `graphhelm keel check` (added lines) | blocks |
 | `keel.types.boundary` | Explicit types | An added TypeScript or JavaScript line outside tests that starts with `export` has no `any` where a type can stand (not seen in a template literal or after a quote in a regular expression); a value named `any` there is refused too. | `graphhelm keel check` (added lines) | blocks |
-| `keel.deps.fewer` | Fewer dependencies | A small amount of own code beats a new dependency. A new dependency is named in the card and justified. | lockfile diff | to build (#3075) |
+| `keel.deps.fewer` | Fewer dependencies | A small amount of own code beats a new dependency. A name new to the repository's `Cargo.toml`, `package.json` and `pyproject.toml` files is named in the card or the body, with the reason (the reviewer judges it). `docs/keel/KEEL_CHECK.md` holds the closed list of what is read. | `graphhelm keel check` (whole manifests at base and head) | blocks |
 | `keel.rel.no_panic` | Reliability | Production code does not panic, `unwrap` or throw an uncaught error: every failure that can happen becomes a result with a code and a reason. `expect` is allowed on an invariant the code proves, with a message naming that invariant. | `graphhelm keel check` (added lines) | blocks |
 | `keel.rel.deadline` | Uptime | Every call that leaves the process (network, disk wait, child process, lock) has a deadline. | `graphhelm keel check` (added lines) | blocks |
 | `keel.rel.no_swallow` | Reliability | No error is ignored in silence: it is handled, or it travels up with its reason. | `graphhelm keel check` (added lines) | blocks |
@@ -185,8 +184,8 @@ not run `/compact` or start a session itself, which are the owner's acts.
 
 ## Force and exceptions
 
-- A rule marked `blocks` blocks the merge. A rule marked `to build` is checked by the reviewer
-  against this table until its mechanism lands.
+- A rule marked `blocks` blocks the merge. A rule marked `review` is checked by the reviewer
+  against this table.
 - An exception is written in the code, next to what it excuses: the rule id, the reason, and an
   expiry date or issue. The blind reviewer accepts or refuses it, and the list can only shrink.
   Each mechanism prints the exceptions it honoured once it lands (#1404 is the first).

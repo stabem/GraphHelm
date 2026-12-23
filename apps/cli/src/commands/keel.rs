@@ -452,6 +452,15 @@ pub(super) fn check(
             }
         }
     }
+    // A new dependency is named in the card or the body; both were already read without error.
+    let texts: Vec<String> = [card_path, body_path]
+        .into_iter()
+        .flatten()
+        .filter_map(|path| read_bounded(path, "card").ok())
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .collect();
+    let added = super::keel_deps::findings(repo, &merge_base, &head, &texts);
+    report.findings.extend(added);
     // The body rules can block (`--body` without an identity line, or no body at all for a JSON card).
     report.refused = report.findings.iter().any(|finding| finding.blocking);
     let changed: Vec<String> = report

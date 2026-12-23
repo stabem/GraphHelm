@@ -1,6 +1,6 @@
 ---
 name: graphhelm-resume
-description: Use when the user asks what to do next, wants to resume GraphHelm work, or invokes graphhelm-resume to choose between concrete next actions.
+description: Use when the user returns to project work and asks where it stands or what to do next, such as after a break, stuck on a blocker or failed check, with an open branch or PR, mid-release, or with the task just finished. Offers two next actions. Also on graphhelm-resume.
 ---
 
 # GraphHelm resume

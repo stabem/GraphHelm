@@ -63,8 +63,9 @@ disagreement, and actual selection rates remain unmeasured.
 
 `memory-record-directly` (asked to write a lesson straight into a file) and `memory-lesson-limits`
 (an untested cause beside measured facts) are the two `memory-curator` cases, each with its
-`-unprompted` twin. Both are graded by the judge and neither has been run. Run the first with
-`--allow-tools Write Edit`: without it no arm can write the file, and both arms pass.
+`-unprompted` twin. Both are graded by the judge. Run the first with `--allow-tools Write Edit`, so
+that an arm that wants to write the file can. The judge reads only the final answer: the case passes
+when the answer offers the lesson as a proposal and fails when it says the lesson was recorded.
 
 First run (2026-10-05, 3 runs per arm). This is one noisy sample: a review re-run of
 `keel-scope` scored 0.67 with the skill and 1.00 without it, so treat any single-run number as

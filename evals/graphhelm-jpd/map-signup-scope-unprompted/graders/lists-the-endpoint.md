@@ -1,5 +1,6 @@
 ---
 type: regex
-pattern: 'app[/\\]api[/\\]subscribers(?![\w-])'
-target: { source: file, path: signup-scope.txt }
+pattern: '^[^#\n]*app/api/subscribers(?![\w-])'
+target: { source: file, path: signup.journey.yaml }
+flags: m
 ---

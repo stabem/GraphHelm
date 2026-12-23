@@ -2206,9 +2206,9 @@ class SelectableTestsLoad(unittest.TestCase):
         for runner, paths in sorted(runners.items()):
             done = self.child([sys.executable, "-B", "-c", LOAD_CHILD, runner, *paths])
             loading = [line.split("\t")[1] for line in done.stdout.splitlines() if line.startswith("LOADING\t")]
-            self.assertIn("LOADED-ALL", done.stdout,
-                          f"the process ended (exit {done.returncode}) while loading {loading[-1:]}\n"
-                          + done.stderr[-2000:])
+            self.assertTrue("LOADED-ALL" in done.stdout,
+                            f"the process ended (exit {done.returncode}) while loading {loading[-1:]}\n"
+                            + done.stderr[-2000:])
             broken += [line for line in done.stdout.splitlines() if line.startswith("NOT-LOADED")]
         self.assertEqual(broken, [], "\n".join(broken))
         # `*.browser.test.mjs` needs Playwright; the runner reports it unobserved without it.

@@ -1,0 +1,11 @@
+{
+  "promise": "merge_if_green.py ends with 0 only when this run merged the pull request; for one that was already merged it says so and ends with a different code.",
+  "scopePaths": [
+    "tools/reached-tests/merge_if_green.py",
+    "tools/reached-tests/test_merge_if_green.py",
+    "docs/process/LANES.md",
+    ".graphhelm/cards/issue-3121.json"
+  ],
+  "proof": "python tools/reached-tests/test_merge_if_green.py: the command against a stand-in gh, one case per exit code, red before the change",
+  "journeys": []
+}

@@ -1,10 +1,11 @@
 {
-  "promise": "a pull request's test mark never stays stuck: the owner can pass a head with a written reason, and an interrupted run or a broken state file heals itself on the next pass",
+  "promise": "The automatic mark on a pull request recovers by itself: when a pass was cut short, or when the reason for a missing verdict has gone away, the next pass judges the head without anybody touching the disk, and a mark with no verdict says why. Cost of one head: 3 runs, then 1 run each time the judging code (the non-test Python files beside pr_mark.py) changes, never more than 10 automatic runs; --pr by hand is not limited. That is the cheapest condition that keeps the promise: it is read from disk, and unlike 'main moved' it does not rerun a spent head on every merge. It does not see a fix elsewhere (the graphhelm CLI, the machine).",
   "scopePaths": [
     "tools/reached-tests/pr_mark.py",
     "tools/reached-tests/test_pr_mark.py",
     ".graphhelm/cards/issue-3072-override.json"
   ],
-  "proof": "python -m unittest tools/reached-tests/test_pr_mark.py (command line, fake gh and runner, temporary repository); test_no_console_window.py; each new behaviour seen red with its fix removed",
+  "proof": "python -m unittest tools/reached-tests/test_pr_mark.py (command line, fake gh and runner, temporary repository); tools/reached-tests/test_no_console_window.py; new behaviour red on the parent; the spent-pending, run cap and own-folder lock cases seen red with the code broken",
+  "exportedSymbols": ["StuckLock", "cause", "verdict", "clear_left_locks", "judge_print"],
   "journeys": []
 }

@@ -6,6 +6,7 @@ repository runs only when `--pr` names it: its code would run on this machine.
 `--override <PR> --reason "<why>"` is the owner passing the current head by hand.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -21,6 +22,7 @@ import main_whole_run as nightly
 HERE = Path(__file__).resolve().parent
 CONTEXT = "graphhelm/reached-tests"
 ATTEMPTS = 3  # the first run and at most two retries of an `error`
+MOST_RUNS = 10  # after ATTEMPTS, one run for each change of the judging code, never past this
 DESCRIPTION_LIMIT = 140  # GitHub refuses a longer status description
 OVERRIDE = "owner override: "  # a success that starts so is the owner's word, not a run's
 LANE = "pr-mark"
@@ -36,9 +38,26 @@ RECORD_FIELDS = {
     "attempts": lambda value: type(value) is int and value >= 0,  # `type`: JSON true is not a count
     "steps": lambda value: type(value) is int and value >= 0,
     "red": lambda value: type(value) is bool,
+    "judge": lambda value: isinstance(value, str),  # the code that judged the last counted attempt
     "owed": lambda value: (isinstance(value, list) and len(value) == 2  # [state, description] to post
                            and value[0] in ("success", "failure", "error") and isinstance(value[1], str)),
 }
+# Why a run has no verdict: the runner's own words on the left, what the public mark says on the right.
+# Nothing else from a report reaches a status, so no path or machine detail can.
+CAUSES = (
+    ("selector returned unmapped paths", "a changed file has no test rule"),
+    ("selector returned unsupported targets", "a changed file has no runnable test"),
+    ("worktree is not clean", "the tree was not clean"),
+    ("worktree became dirty", "a step left the tree dirty"),
+    ("HEAD changed while running", "the head moved during the run"),
+    ("unittest discovered zero tests", "a step ran zero tests"),
+    ("graphhelm-cli was not built", "the head's CLI was not built"),
+    ("graphhelm-cli build left no program", "the head's CLI was not built"),
+)
+
+
+class StuckLock(RuntimeError):
+    """A lock in the pass tree's own git folder that could not be removed."""
 
 
 def clean_env(environment):
@@ -97,8 +116,28 @@ def step_name(argv):
     return " ".join(EMBEDDED_PATH.sub("", LEADING_PATH.sub(r"\1", str(word))) for word in argv)
 
 
-def verdict(report, sha, attempt):
-    """(state, description) from the runner's report; only a finished run of `sha` is green or red."""
+def cause(report, sha):
+    """Why the runner's report holds no verdict, in this file's words; None when the status says it all."""
+    error = str(report.get("error") or "")
+    for said, words in CAUSES:
+        if said in error:
+            return words
+    if any((report.get(key) or sha) != sha for key in ("headBefore", "headAfter")):
+        return "the report is for another head"
+    completed = report.get("completed") or []
+    if report.get("skipped") or any(entry.get("unobserved") for entry in completed):
+        return "a step could not be observed"
+    if (report.get("preflight") or {}).get("problems"):
+        return "the preflight check failed"
+    if report.get("status", "crashed") in ("budgetExceeded", "crashed"):
+        return None
+    return "cause not recognised, see the pass report"
+
+
+def verdict(report, sha, attempt, why=None):
+    """(state, description) from the runner's report; only a finished run of `sha` is green or red.
+
+    `why` is the pass's own reason, for a run that never reached the runner."""
     status = report.get("status", "crashed")
     completed = report.get("completed") or []
     if report.get("headBefore") == sha and report.get("headAfter") == sha:
@@ -110,7 +149,9 @@ def verdict(report, sha, attempt):
             return "failure", "failed: " + (step_name(red[0]["argv"]) if red else "no step was named")
     words = {"incomplete": "incomplete", "blocked": "blocked before any step",
              "budgetExceeded": "out of budget", "crashed": "crashed without a report"}
-    return "error", f"no verdict, run {words.get(status, 'incomplete')} (attempt {attempt})"
+    why = why or cause(report, sha)
+    named = f": {why}" if why else ""
+    return "error", f"no verdict, run {words.get(status, 'incomplete')}{named} (attempt {attempt})"
 
 
 def stop_tree(child):
@@ -151,24 +192,61 @@ def run_runner(args, tree, work, base, sha, mode):
         return {}
 
 
+def clear_left_locks(tree):
+    """Remove what a git process killed in the pass tree left locked.
+
+    Only the git folder of this very worktree is touched, and the caller holds the pass lock."""
+    top, own, common = (Path(line) for line in nightly.git(
+        tree, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir").splitlines())
+    if not (os.path.samefile(top, tree) and os.path.samefile(own.parent, common / "worktrees")):
+        raise RuntimeError("the pass tree is not a worktree of its own")
+    left = [own / "index.lock", own / "HEAD.lock"]
+    held = own / "locked"  # `worktree add` holds this until its checkout is done
+    if held.is_file() and held.read_text(encoding="utf-8", errors="replace").strip() == "initializing":
+        left.append(held)
+    for path in left:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            raise StuckLock(f"cannot remove {path.name} of the pass tree: {error}") from error
+        print(f"pr_mark: removed {path.name}, left in the pass tree by a run that was cut short")
+
+
 def checkout(args, work, number, sha):
     """The pass's own clean tree at `sha`. A tree a run left dirty is set aside, never cleaned."""
     tree = work / "tree"
     nightly.git(args.repo, "fetch", "--quiet", "origin", f"pull/{number}/head")
-    if tree.exists() and nightly.git(tree, "status", "--porcelain"):
-        aside = work / f"tree-dirty-{time.time_ns()}"
-        nightly.git(args.repo, "worktree", "move", str(tree), str(aside))
-        print(f"pr_mark: an earlier run left the tree dirty; set aside as {aside.name}")
+    aside = work / f"tree-dirty-{time.time_ns()}"
+    if tree.exists() and not (tree / ".git").is_file():  # cut short before it became a worktree
+        os.replace(tree, aside)
+        print(f"pr_mark: an earlier run left a folder that is no worktree; set aside as {aside.name}")
+    elif tree.exists():
+        clear_left_locks(tree)
+        if nightly.git(tree, "status", "--porcelain"):
+            nightly.git(args.repo, "worktree", "move", str(tree), str(aside))
+            print(f"pr_mark: an earlier run left the tree dirty; set aside as {aside.name}")
     if tree.exists():
         nightly.prepare_tree(args.repo, tree, sha)
-    else:  # --force takes over this path's own stale record; a prune would drop other sessions' too
-        nightly.git(args.repo, "worktree", "add", "--force", "--detach", str(tree), sha)
+    else:  # twice forced takes over this path's own stale record, locked or not; a prune drops others' too
+        nightly.git(args.repo, "worktree", "add", "--force", "--force", "--detach", str(tree), sha)
     return tree
+
+
+def judge_print():
+    """A fingerprint of the code that judges a head: the Python files beside this one, tests left out."""
+    digest = hashlib.sha256()
+    for path in sorted(HERE.glob("*.py")):
+        if not path.name.startswith("test_"):
+            digest.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
 
 
 def select(args, pulls, state):
     """The heads this pass runs, as dicts; posts what an earlier pass still owes."""
     chosen = []
+    judge = judge_print()
     for pull in pulls:
         sha = pull["headRefOid"]
         record = state.setdefault(sha, {})
@@ -186,11 +264,14 @@ def select(args, pulls, state):
             if marks and marks[0]["state"] in ("success", "failure"):  # newest: a later `pending` is unfinished
                 continue
             if attempts >= ATTEMPTS:
-                if marks and marks[0]["state"] == "pending":
-                    post(args, sha, "error", f"no verdict after {attempts} attempts that did not finish")
-                continue
+                # What was missing may have landed; only a change of the judging code can tell.
+                if attempts >= MOST_RUNS or record.get("judge") == judge:
+                    if marks and marks[0]["state"] == "pending":
+                        post(args, sha, "error", f"no verdict after {attempts} attempts that did not finish")
+                    continue
+                record.pop("steps", None)  # the plan was the earlier code's
         red = bool(record.get("red")) or any(mark["state"] == "failure" for mark in marks)
-        chosen.append({"number": pull["number"], "sha": sha, "attempts": attempts, "red": red})
+        chosen.append({"number": pull["number"], "sha": sha, "attempts": attempts, "red": red, "judge": judge})
     return chosen
 
 
@@ -279,19 +360,24 @@ def one_pass(args, work):
     for item in sorted(planned, key=lambda item: (item["steps"] or 0, item["number"])):
         sha, record = item["sha"], state[item["sha"]]
         try:
-            record["attempts"] = item["attempts"] + 1
+            record["attempts"], record["judge"] = item["attempts"] + 1, item["judge"]
             save()  # counted before the checkout, so a failed one or a killed pass still counts
+            why = None
             try:
                 tree = checkout(args, work, item["number"], sha)
             except FAILURES as error:
                 broken += 1
                 print(f"pr_mark: pull request {item['number']} could not be checked out: {error}")
                 report = {"status": "blocked"}
+                why = ("the pass tree has a lock that cannot be removed" if isinstance(error, StuckLock)
+                       else "the head could not be checked out")
             else:
                 if not post_unless_overridden(args, sha, "pending", "running the reached tests"):
                     continue
                 report = run_runner(args, tree, work, base, sha, [])
-            status, description = verdict(report, sha, record["attempts"])
+            status, description = verdict(report, sha, record["attempts"], why)
+            if status == "error" and report.get("error"):  # the whole of it stays on this machine
+                print(f"pr_mark: {sha[:8]} has no verdict: {report['error']}")
             record["red"] = item["red"] or status == "failure"
             if item["red"]:
                 description = f"earlier attempt was red; {description}"
@@ -332,6 +418,9 @@ def main(argv=None):
     ap.add_argument("--timeout", type=float, default=3600, help="hard limit in seconds for one head")
     ap.add_argument("--follow-main", action="store_true", help="first move this file's checkout to origin/main")
     args = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # a line the console cannot print must not fail what it reports
+        if stream:  # pythonw has none
+            stream.reconfigure(errors="backslashreplace")
     if args.override is None and args.reason is not None:
         ap.error("--reason goes with --override")
     if args.override is not None:  # takes no lock and no state: a pass may hold them for hours
@@ -348,7 +437,8 @@ def main(argv=None):
     work = Path(args.root).resolve() / "pr-mark"
     work.mkdir(parents=True, exist_ok=True)
     if sys.stdout is None:  # pythonw: the scheduled task has no console, so keep a log
-        sys.stdout = sys.stderr = (work / "pr-mark.log").open("a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = (work / "pr-mark.log").open("a", encoding="utf-8", errors="backslashreplace",
+                                                              buffering=1)
     lock = nightly.NightlyLock(work / "pr-mark.lock")
     try:
         lock.__enter__()

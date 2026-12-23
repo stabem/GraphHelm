@@ -154,7 +154,7 @@ The owner's Studio Team tab is drawn from these records; their fields and rules 
 | Change the reviewer without a push | `$T --issue N review_assigned --pr P --head SHA --reviewer <other>` |
 | Reviewer, after posting the verdict | `$T --issue N review_verdict --pr P --head SHA --verdict APPROVE\|APPROVE-WITH-RISK\|BLOCK --comment-url URL` |
 | Reviewer: ack, wait or resume (below) | `$T --issue N review_activity --repo <owner/repo> --pr P --head FULL_SHA --review-context-sequence C --revision R --activity started` |
-| Merger, only after your own `python tools/reached-tests/merge_if_green.py` run exits 0 | `$T --issue N merged --pr P --merge-sha SHA --closes <issues the squash closed>` |
+| Merger, only after your own `python tools/reached-tests/merge_if_green.py` run exits 0; if an earlier run of yours ended with 3 or was cut off, read the message of the merge commit, and when it carries your own identity line the merge is yours and you record it | `$T --issue N merged --pr P --merge-sha SHA --closes <issues the squash closed>` |
 | PR closed unmerged (the reconciler does it; by hand only to repair) | `$T --issue N closed --pr P --reason superseded\|abandoned --by <PR>` |
 | Design round when the plan says `critic: design` | `$T --issue N critic_verdict --round R --score 0-10 --design-ref <path> --reason "<why>"` |
 | Coordinator: refresh the Lanes Backlog (#1469) | `$T queued` |
@@ -172,7 +172,8 @@ The owner's Studio Team tab is drawn from these records; their fields and rules 
   send it with `signal`. Confirm it in the tasks reply. An older Runtime's refusal has no fallback.
 - `--closes` is recorded as given: name every issue the squash closed, none for a `Refs` PR. All
   lanes merge under one account, so the exit code of your own `python tools/reached-tests/merge_if_green.py`
-  run is the evidence.
+  run is the evidence. If an earlier run of yours ended with 3 or was cut off, read the message of the
+  merge commit; when it carries your own identity line, the merge is yours and you record it.
 - **Record only as yourself.** The tool sends your lane credential
   (`graphhelm tasks credential`, once per lane) and without one sends nothing.
   `--allow-shared-token` sends the shared token instead, which a Runtime started with

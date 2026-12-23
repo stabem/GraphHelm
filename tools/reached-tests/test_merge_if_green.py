@@ -232,13 +232,20 @@ class Merge(unittest.TestCase):
                              "head bbbbbbbb", "This run merged nothing"):
                     self.assertIn(part, done.stderr)
 
-    def test_a_merge_by_somebody_else_after_the_question_is_not_claimed_as_certain(self):
-        # The known window: `gh` exits 0 on a pull request merged since it was read.
-        done, calls = self.merge(marks(("success", CONTEXT)),
-                                 merge={"err": "! Pull request example/fixture#7 was already merged\n"})
-        self.assertEqual((done.returncode, calls), (0, [API, PULL, MERGE]), done.stdout + done.stderr)
-        self.assertIn("not merged when this run asked", done.stdout)
-        self.assertIn("would end the same way", done.stdout)
+    def test_after_a_merge_call_that_ended_0_only_ghs_own_word_says_nothing_was_merged(self):
+        rows = {"already merged": ("! Pull request example/fixture#7 was already merged", 4),
+                "gh says nothing": ("", 0),
+                "another line": ("warning: a newer gh is available", 0)}
+        for name, (line, code) in rows.items():
+            with self.subTest(name):
+                done, calls = self.merge(marks(("success", CONTEXT)), merge={"err": line + "\n"})
+                self.assertEqual((done.returncode, calls), (code, [API, PULL, MERGE]), done.stdout + done.stderr)
+                self.assertIn(line, done.stderr)
+                self.assertEqual("gh accepted the merge" in done.stdout, code == 0, done.stdout)
+                if code:
+                    self.assertIn("This run merged nothing", done.stderr)
+                    self.assertIn("your own identity line", done.stderr)
+                    self.assertNotIn("dddddddd", done.stderr)  # the open pull request's test merge
 
     def test_an_unreadable_answer_makes_no_merge_call(self):
         rows = {"not JSON": {"out": "<html>502</html>"},

@@ -1,5 +1,5 @@
 {
-  "promise": "merge_if_green.py ends with 0 only when this run merged the pull request; for one that was already merged it says so and ends with a different code.",
+  "promise": "merge_if_green.py ends with 0 only when this run's own merge call merged the pull request; when GitHub or gh says it was already merged, it says so, claims no merge and ends with 4.",
   "scopePaths": [
     "tools/reached-tests/merge_if_green.py",
     "tools/reached-tests/test_merge_if_green.py",

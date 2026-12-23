@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Merge a pull request only when that exact commit has a green `graphhelm/reached-tests` mark.
 
-Run it from a checkout of current `main`. Exit 0: merged. 1: no merge reported. 2: bad arguments.
-3: `gh` never answered the merge, so look at the pull request. 4: the pull request was already merged
-when this run asked, so this run merged nothing.
+Run it from a checkout of current `main`. Exit 0: this run's merge call merged it. 1: no merge reported.
+2: bad arguments. 3: `gh` never answered the merge, so look at the pull request. 4: the pull request was
+already merged when this run asked, or when `gh` read it for the merge, so this run merged nothing.
+
+Left: somebody merges after `gh` itself read the pull request as open. `gh` then sends the request and
+passes on the error GitHub gives, so the run ends with 1 and `gh`'s reason; nobody has observed that answer.
 """
 import argparse
 import json
@@ -88,12 +91,10 @@ def refuse(reason):
     return NOT_MERGED
 
 
-def already_merged(number, pull):
-    by = (pull.get("merged_by") or {}).get("login") or "an account GitHub does not name"
-    print(f"merge_if_green: already merged: pull request {number} was merged before this run asked, by {by} at "
-          f"{pull.get('merged_at')}, as commit {str(pull.get('merge_commit_sha'))[:8]} from head "
-          f"{str((pull.get('head') or {}).get('sha'))[:8]}. This run merged nothing: whoever merged it records it.",
-          file=sys.stderr)
+def already_merged(how):
+    print(f"merge_if_green: already merged: {how}. This run merged nothing: whoever merged it records it. If an "
+          "earlier run of yours ended with 3 or was cut off, read the message of the merge commit; when it carries "
+          "your own identity line, the merge is yours and you record it.", file=sys.stderr)
     return ALREADY_MERGED
 
 
@@ -114,7 +115,10 @@ def main(argv=None):
         return refuse(f"the mark on {short} or pull request {args.number} could not be read ({error}). "
                       "Check `gh`, then run this again.")
     if pull["merged"]:  # before the mark: the marker no longer visits a merged pull request
-        return already_merged(args.number, pull)
+        by = (pull.get("merged_by") or {}).get("login") or "an account GitHub does not name"
+        return already_merged(f"pull request {args.number} was merged before this run asked, by {by} at "
+                              f"{pull.get('merged_at')}, as commit {str(pull.get('merge_commit_sha'))[:8]} from head "
+                              f"{str((pull.get('head') or {}).get('sha'))[:8]}")
     if state != "success":
         named = "no mark" if state is None else state
         step = NEXT.get(state if isinstance(state, str) else None, "Only a `success` mark merges.")
@@ -144,8 +148,11 @@ def main(argv=None):
         print(f"merge_if_green: gh pr merge failed (exit code {code}); its reason is above. Look at pull request "
               f"{args.number} before trying again.", file=sys.stderr)
         return NOT_MERGED
-    print(f"merge_if_green: gh accepted the merge of pull request {args.number} at {short}. It was not merged when "
-          "this run asked; a merge by somebody else between that question and the merge call would end the same way.")
+    # `gh` ends with 0 and sends no merge when it reads the pull request as merged; without a terminal
+    # that sentence is what it writes then, and a merge it did make writes nothing.
+    if f"#{args.number} was already merged" in err:
+        return already_merged(f"gh read pull request {args.number} as merged and sent no merge; its words are above")
+    print(f"merge_if_green: gh accepted the merge of pull request {args.number} at {short}.")
     return 0
 
 

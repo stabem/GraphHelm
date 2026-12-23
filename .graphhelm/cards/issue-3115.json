@@ -1,0 +1,12 @@
+{
+  "promise": "a change runs the tests that read it: a file under evals/ selects the tests in tools/evals/, and every Python and Node test file the selector can pick loads from the repository root, the way the selector starts it.",
+  "scopePaths": [
+    "tools/reached-tests/test_reached_tests.py",
+    "tools/reached-tests/reached_tests.py",
+    "tools/hook-wiring-check/test_hook_wiring_check.py",
+    "tools/wake-webhook-check/test_wake_webhook_check.py",
+    ".graphhelm/cards/issue-3115.json"
+  ],
+  "proof": "python -m unittest tools/reached-tests/test_reached_tests.py; the new evals and load tests are red before their fixes and green after",
+  "journeys": []
+}

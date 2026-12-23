@@ -1,12 +1,15 @@
 import contextlib
 import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import wake_webhook_check as check
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import wake_webhook_check as check  # noqa: E402
 
 URL = "https://signal.openbot.run/v1/webhooks/0fe3b54f-c2c9-433d-a2b1-1bc1004b79dc"
 

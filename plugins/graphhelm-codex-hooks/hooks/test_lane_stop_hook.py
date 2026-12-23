@@ -22,7 +22,7 @@ import urllib.request
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from plugins.graphhelm.hooks import session_hook
 from plugins.graphhelm.hooks.test_lane_stop_hook import (HANG_BOUND, now_as_identity,
-                                                         stop_waiter_pid, time_scale)
+                                                         remove_busy_tmp, stop_waiter_pid, time_scale)
 
 # Owner rule: children run hidden in the calling terminal, never in a new console window.
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
@@ -44,7 +44,7 @@ class LaneStopTests(unittest.TestCase):
         self.hang_bound = HANG_BOUND * time_scale()
         self.started = now_as_identity()
         self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(self.remove_tmp)
         root = Path(self.tmp.name)
         self.env = {**os.environ, "GRAPHHELM_EVENTS_KEY": "12" * 32,
                     "GRAPHHELM_EXECUTION_ID": "lane-test", "GRAPHHELM_ACTOR": "codex-4",
@@ -96,6 +96,9 @@ class LaneStopTests(unittest.TestCase):
                 pid_file.unlink(missing_ok=True)
             except (OSError, ValueError):
                 pass
+
+    def remove_tmp(self):
+        remove_busy_tmp(self.tmp, self.stop_waiters if hasattr(self, "hook_state_dir") else (lambda: None))
 
     def assert_real_state_unchanged(self):
         after = set(self.real_state_root.iterdir()) if self.real_state_root.exists() else set()

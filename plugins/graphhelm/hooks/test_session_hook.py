@@ -1657,7 +1657,7 @@ class SessionHookTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "end", "--host", "codex"],
             input=json.dumps({"hook_event_name": "SessionEnd", "session_id": "session-123"}),
-            text=True, capture_output=True, env={**self.env, "GRAPHHELM_HOOK_FIRST_LINE": "1"}, timeout=deadline(6), check=False, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env={**self.env, "GRAPHHELM_HOOK_FIRST_LINE": "1"}, timeout=deadline(30), check=False, creationflags=NO_WINDOW)
         elapsed = time.monotonic() - started
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("unobserved", result.stderr)
@@ -2138,7 +2138,7 @@ class SessionHookTests(unittest.TestCase):
             [sys.executable, str(SCRIPT), "end", "--host", "codex"],
             input=json.dumps({"hook_event_name": "SessionEnd", "session_id": "session-123"}),
             text=True, capture_output=True, env={**self.env, "GRAPHHELM_HOOK_FIRST_LINE": "1"},
-            timeout=deadline(6), check=False, creationflags=NO_WINDOW)
+            timeout=deadline(30), check=False, creationflags=NO_WINDOW)
         attempts = marker.read_text(encoding="utf-8").splitlines() if marker.exists() else []
         self.assertEqual(attempts, [], "a Codex end started a helper")
         self.assertEqual(codex.returncode, 0, codex.stderr)
@@ -2225,10 +2225,12 @@ class SessionHookTests(unittest.TestCase):
         end = self.run_hook_timed("end")
         self.assertEqual((end.returncode, end.stdout), (0, ""))
         self.assertIn("end unobserved (no answer 6 s after the first line)", end.stderr)
+        # The staged hang makes the hook use its whole own limit, so what `deadline` adds to that limit is
+        # all a slow start gets: give it room. A hook that never leaves is still red (the hang is 120 s).
         portable = subprocess.run(
             [sys.executable, str(SCRIPT), "end", "--host", "third-party-agent"],
             input=json.dumps({"hook_event_name": "SessionEnd", "session_id": "session-123"}),
-            text=True, capture_output=True, env=self.env, timeout=deadline(6), check=False, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=deadline(30), check=False, creationflags=NO_WINDOW)
         self.assertEqual(portable.returncode, 0, portable.stderr)
         self.assertEqual(json.loads(portable.stdout)["activation"], "unobserved")
         self.assertEqual(json.loads(portable.stdout)["delivery"], "unobserved")
@@ -2238,7 +2240,7 @@ class SessionHookTests(unittest.TestCase):
         codex = subprocess.run(
             [sys.executable, str(SCRIPT), "end", "--host", "codex"],
             input=json.dumps({"hook_event_name": "SessionEnd", "session_id": "session-123"}),
-            text=True, capture_output=True, env={**self.env, "GRAPHHELM_HOOK_FIRST_LINE": "1"}, timeout=deadline(6), check=False, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env={**self.env, "GRAPHHELM_HOOK_FIRST_LINE": "1"}, timeout=deadline(30), check=False, creationflags=NO_WINDOW)
         elapsed = time.monotonic() - started
         self.assertEqual(codex.returncode, 0, codex.stderr)
         self.assertIn("end unobserved (no answer 1 s after the first line)", codex.stderr)

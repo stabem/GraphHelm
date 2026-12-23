@@ -133,6 +133,23 @@ class LaneStopTests(unittest.TestCase):
             answer = json.load(response)
             self.assertTrue(answer["ok"], answer)
 
+    def run_session_hook_in_time(self, phase, payload):
+        """Runs one Claude session hook step until the hook answers inside its own time limit."""
+        # Asking again is right: a hook that ran out of its own time exits 0 before it finishes the
+        # step, so it says nothing about the file; one that answered in time is judged at once.
+        give_up_at = time.monotonic() + self.hang_bound
+        asked = 0
+        while True:
+            asked += 1
+            result = subprocess.run([sys.executable, str(HERE / "session_hook.py"), phase, "--host", "claude"],
+                input=json.dumps(payload), text=True, capture_output=True, env=self.env,
+                timeout=self.hang_bound, creationflags=NO_WINDOW)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            if f"{phase} unobserved (no answer" not in result.stderr:
+                return
+            self.assertLess(time.monotonic(), give_up_at,
+                            f"the {phase} hook ran out of its own time; asked {asked} times: {result.stderr}")
+
     def stop(self, manifest, active=False):
         # Drive the registered Stop commands, not an unregistered helper. On the parent
         # the Keel hook allows this repeated stop and the addressed note is lost.
@@ -230,15 +247,10 @@ class LaneStopTests(unittest.TestCase):
         self.env.pop("GRAPHHELM_EVENTS_KEY", None)
         payload = {"hook_event_name": "SessionStart", "session_id": "ended-session",
                    "session_title": "codex-4", "cwd": str(root)}
-        start = subprocess.run([sys.executable, str(HERE / "session_hook.py"), "start", "--host", "claude"],
-            input=json.dumps(payload), text=True, capture_output=True, env=self.env, timeout=self.hang_bound, creationflags=NO_WINDOW)
-        self.assertEqual(start.returncode, 0, start.stderr)
+        self.run_session_hook_in_time("start", payload)
         lane_file = home / ".graphhelm/lane-sessions/ended-session.json"
         self.assertTrue(lane_file.exists())
-        end = subprocess.run([sys.executable, str(HERE / "session_hook.py"), "end", "--host", "claude"],
-            input=json.dumps({"hook_event_name": "SessionEnd", "session_id": "ended-session"}),
-            text=True, capture_output=True, env=self.env, timeout=self.hang_bound, creationflags=NO_WINDOW)
-        self.assertEqual(end.returncode, 0, end.stderr)
+        self.run_session_hook_in_time("end", {"hook_event_name": "SessionEnd", "session_id": "ended-session"})
         self.assertFalse(lane_file.exists())
 
     def test_env_binding_wins_over_desktop_session_identity(self):

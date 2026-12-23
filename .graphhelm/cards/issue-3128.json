@@ -1,0 +1,10 @@
+{
+  "promise": "two hook tests stay green when Python starts or runs slowly, and still go red when the hook really hangs or leaves the lane file behind.",
+  "scopePaths": [
+    "plugins/graphhelm/hooks/test_session_hook.py",
+    "plugins/graphhelm-codex-hooks/hooks/test_lane_stop_hook.py",
+    ".graphhelm/cards/issue-3128.json"
+  ],
+  "proof": "staged slow start and slow run red on base and green on head; the hook broken on purpose red on head; python -m unittest of both test files",
+  "journeys": []
+}

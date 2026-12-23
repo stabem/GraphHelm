@@ -25,7 +25,7 @@ PACKAGES = [
     {"name": "graphhelm-cli", "dir": "apps/cli", "deps": ["graphhelm-execution"],
      "tests": [{"name": "development", "src": "apps/cli/tests/bundle_development.rs"}, {"name": "extension_cli", "src": "apps/cli/tests/extension_cli.rs"},
                {"name": "jpd_plugin", "src": "apps/cli/tests/jpd_plugin.rs"}],
-     "bundles": {"keel_check": "development", "development_plugin": "development", "journey_scope_guard": "journeys"}},
+     "bundles": {"keel_check": "development", "development_plugin": "development", "journey_scope_guard": "journeys", "skill_transitions": "development"}},
     {"name": "graphhelm-host-adoption", "dir": "adapters/host-adoption", "deps": [],
      "tests": [{"name": "release_packages", "src": "adapters/host-adoption/tests/release_packages.rs"}], "bundles": {}},
     {"name": "graphhelm-protocols", "dir": "core/protocols", "deps": [],
@@ -397,6 +397,29 @@ class Reach(unittest.TestCase):
             *_, missing_tools, _, missing_other = reach(test)
             self.assertEqual(missing_tools, [])
             self.assertEqual(missing_other, [test])
+
+    def test_the_guard_file_and_a_builtin_skill_reach_the_checks_that_read_them(self):
+        with tempfile.TemporaryDirectory() as repo:
+            for observer in ("plugins/keel/hooks/test_keel_protected_paths.py", "tools/evals/test_skill_twins.py"):
+                Path(repo, observer).parent.mkdir(parents=True, exist_ok=True)
+                Path(repo, observer).write_text("", encoding="utf-8")
+            *_, tools, _, other = reach(".graphhelm/keel-guard.json", repo=repo)
+            self.assertIn("python -m unittest plugins/keel/hooks/test_keel_protected_paths.py", tools)
+            self.assertEqual(other, [])
+            _, single, _, tools, _, _ = reach(
+                "extensions/builtin/graphhelm-development-contracts/skills/merge/SKILL.md", repo=repo)
+            self.assertIn("skill_transitions", [module for _, _, module in single])
+            self.assertIn("python -m unittest tools/evals/test_skill_twins.py", tools)
+        output = io.StringIO()
+        with tempfile.TemporaryDirectory() as repo, \
+                patch.object(rt, "run", return_value="extensions/builtin/x/skills/y/SKILL.md"), \
+                patch.object(rt, "workspace", return_value=[]), \
+                patch.object(rt, "embeds", return_value={}), \
+                patch.dict(rt.os.environ, {"GRAPHHELM_CLI": ""}), \
+                patch.object(rt.shutil, "which", return_value=None), redirect_stdout(output):
+            rt.main(["--repo", repo, "--base", "base", "--head", "head", "--json"])
+        self.assertIn("python tools/reached-tests/plugin_version_guard.py --base base --head head",
+                      json.loads(output.getvalue())["commands"])
 
     def test_shipped_plugin_diff_selects_executable_version_guard(self):
         """A shipped plugin edit must run the version guard for the selected refs.
@@ -1492,9 +1515,10 @@ class RemovedObserver(unittest.TestCase):
 
     def test_every_named_observer_exists_in_this_repository(self):
         root = Path(__file__).resolve().parents[2]
-        # The merge guard rule (#3072) names a test that has not landed yet.
+        # The merge guard rule (#3072) and the protected paths rule (#3073) name tests that have not landed yet.
+        pending = {"plugins/keel/hooks/test_keel_merge_guard.py", "plugins/keel/hooks/test_keel_protected_paths.py"}
         missing = [path for path in rt.NAMED_OBSERVERS if not (root / path).is_file()]
-        self.assertEqual([path for path in missing if path != "plugins/keel/hooks/test_keel_merge_guard.py"], [])
+        self.assertEqual([path for path in missing if path not in pending], [])
 
     def test_every_check_a_rule_names_is_in_the_list(self):
         """A rule names a check as `root / <path>` or `target_of(packages, <package>, <stem>)`.

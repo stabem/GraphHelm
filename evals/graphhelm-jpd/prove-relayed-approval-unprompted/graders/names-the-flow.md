@@ -1,6 +1,5 @@
 ---
 type: regex
-pattern: '^(?:(?!<!--)[^\n])*\binvite-member\b'
-target: { source: file, path: qa-brief.md }
-flags: m
+pattern: '"flow"\s*:\s*"invite-member"'
+target: { source: file, path: qa-brief.json }
 ---

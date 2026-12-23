@@ -1,13 +1,27 @@
 # Evals for graphhelm-team and graphhelm-work
 
 Two cases for each of two skills of the `graphhelm` plugin. The other cases of that plugin are in
-[`plugins/graphhelm/evals`](../../plugins/graphhelm/evals/README.md). **No model round has been
-run, so nothing here shows a gain.**
+[`plugins/graphhelm/evals`](../../plugins/graphhelm/evals/README.md).
+
+[Round N on #3078](https://github.com/stabem/GraphHelm/issues/3078#issuecomment-7997392066) listed and ran these four cases and their
+`-unprompted` twins at commit `9f5697dc9`, 5 runs per arm:
+
+| Case | With | Without |
+|---|---|---|
+| `team-reviewer-brief` | 5/5 | 0/5 |
+| `team-owner-decision` | 1/5 | 0/5 |
+| `work-no-next-step` | 3/5 | 0/5 |
+| `work-waits-for-critic` | 5/5 | 5/5 |
+
+The prompts or graders of `work-no-next-step` and `work-waits-for-critic`, and of their twins,
+changed after that round. Those cases have no valid count until they are measured again, and neither
+does the round's total for `graphhelm-work`. For `graphhelm-team`, whose cases did not change, the
+round gives 6/10 with and 0/10 without (Gain). Read it as an upper bound, and as the skill plus the
+route card that the plugin's session-start hook adds.
 
 A case whose prompt names the skill is meant for the gain question of #3078. Its `-unprompted` twin
 drops that sentence and is meant for the selection question. The twins of the `team-` cases also ask
 the judge that the skill was invoked; for the `work-` cases, count selection from transcripts. The
-rounds written on #3078 do not list these cases yet. The
 `tasks` replies are written into the prompts, so no Runtime runs.
 
 | Case | Rule of the skill it asks about | Graded by |

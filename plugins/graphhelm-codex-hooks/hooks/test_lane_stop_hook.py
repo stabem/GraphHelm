@@ -147,8 +147,8 @@ class LaneStopTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             if f"{phase} unobserved (no answer" not in result.stderr:
                 return
-            self.assertLess(time.monotonic(), give_up_at,
-                            f"the {phase} hook ran out of its own time; asked {asked} times: {result.stderr}")
+            if time.monotonic() >= give_up_at:
+                self.fail(f"the {phase} hook ran out of its own time; asked {asked} times: {result.stderr}")
 
     def stop(self, manifest, active=False):
         # Drive the registered Stop commands, not an unregistered helper. On the parent

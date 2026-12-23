@@ -1332,10 +1332,6 @@ def steps(whole, single, studio, tools=(), validate=(), lint_packages=None, repo
             out.append({"argv": ["cargo", TOOLCHAIN, "test", "--locked", "-p", CLI, "--bin", "graphhelm",
                                   *TEST_THREADS.split(), "commands::studio::tests::the_launcher_"],
                         "cwd": ".", "slot": True})
-        elif tool == LAUNCHER_TESTS:
-            out.append({"argv": ["cargo", TOOLCHAIN, "test", "--locked", "-p", "graphhelm-cli", "--bin", "graphhelm",
-                                  *TEST_THREADS.split(), "commands::studio::tests::the_launcher_"],
-                        "cwd": ".", "slot": True})
         elif tool.startswith("python -m unittest "):
             test_path = tool[len("python -m unittest "):]
             out.append({"argv": ["python", "-m", "unittest", test_path], "cwd": ".", "slot": False})

@@ -1,0 +1,10 @@
+{
+  "promise": "a change under plugins/graphhelm/evals/ selects every test file in tools/evals, as a change under evals/ does.",
+  "scopePaths": [
+    "tools/reached-tests/test_reached_tests.py",
+    "tools/reached-tests/reached_tests.py",
+    ".graphhelm/cards/issue-3119.json"
+  ],
+  "proof": "python -m unittest tools/reached-tests/test_reached_tests.py; the plugin eval row is red before the selector change and green after",
+  "journeys": []
+}

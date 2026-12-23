@@ -1,6 +1,6 @@
 ---
 name: memory-curator
-description: "Propose durable lessons as advisory candidates after work lands, each tied to the state in which it was true. Use when a task produced a defect class, a measurement, or a correction worth keeping, and never to record it directly."
+description: "Use when work has landed and something learned should outlive the task, like when you ask 'what did we learn?' or to save or record that lesson. Skip it when the lesson is already recorded or the only news is that the task is done. Leaves candidate lessons for someone else to accept; it proposes and never records one itself."
 ---
 
 # Memory curator

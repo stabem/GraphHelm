@@ -1,5 +1,5 @@
 {
-  "promise": "the two tests named in #3111 no longer fail because the computer is busy, and each still fails when the behaviour it protects breaks.",
+  "promise": "these causes of a red test on a busy computer are fixed, each staged red before and green after: (1) the stand-in Studio in cli_smoke.rs read a request once, so a head and body sent apart reset the connection; (2) that stand-in stopped accepting after 10 s, before a command that started late; (3) PowerShell past its 30 s limit failed the clean-up of test_lane_stop_hook.py; (4) a taskkill past its 5 s limit left a waiter alive; (5) a hook process that starts 13 s late outlasted a 12 s wait that only catches a hang; (6) the redirect stand-in answered a POST before reading a body that arrived late. Each test still fails when the behaviour it protects breaks. A cause found later belongs to #3114.",
   "scopePaths": [
     "apps/cli/tests/cli_smoke.rs",
     "plugins/graphhelm/hooks/test_lane_stop_hook.py",

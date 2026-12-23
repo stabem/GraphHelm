@@ -263,10 +263,17 @@ class ReconcileRunBudgetTests(unittest.TestCase):
         self.assertIn("offline", lines[1])
 
 
+def read_body(handler):
+    """The bytes the client posted, none for a GET. A stand-in reads them before it answers: a close
+    with bytes unread resets the connection, and the client sends the body after the head."""
+    return handler.rfile.read(int(handler.headers.get("Content-Length", 0)))
+
+
 class RedirectSink(BaseHTTPRequestHandler):
     seen = []
 
     def do_GET(self):
+        read_body(self)
         self.seen.append(self.headers.get("Authorization"))
         raw = json.dumps({"ok": True, "data": {}}).encode()
         self.send_response(200)
@@ -284,6 +291,7 @@ class RedirectFront(BaseHTTPRequestHandler):
     target = ""
 
     def do_GET(self):
+        read_body(self)
         self.send_response(302)
         self.send_header("Location", self.target + self.path)
         self.send_header("Content-Length", "0")
@@ -306,9 +314,9 @@ class ReconcileRedirectTests(unittest.TestCase):
             threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{front.server_port}"
         try:
-            with self.assertRaises(urllib.error.HTTPError) as refused:
+            with self.assertRaises(urllib.error.HTTPError, msg="the redirect was followed") as refused:
                 tasks_reconcile.get(base + "/v1/executions/e/tasks", "secret-token-value", "lane-a")
-            with self.assertRaises(urllib.error.HTTPError):
+            with self.assertRaises(urllib.error.HTTPError, msg="the redirect was followed"):
                 tasks_reconcile.post_end(base, "secret-token-value", "e", "merged", "issue-1",
                                          "stabem/GraphHelm", "lane-a", {"pr": 1})
         finally:
@@ -1358,6 +1366,10 @@ class LaneStopTests(unittest.TestCase):
     def test_slow_event_pages_still_remind_at_stop(self):
         """A 1.5 s head and page read must fit the Stop scan budget."""
         class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                read_body(self)
+                self.send_error(501)
+
             def do_GET(self):
                 if "/events?" not in self.path:
                     self.send_error(404)
@@ -1416,6 +1428,10 @@ class LaneStopTests(unittest.TestCase):
         digest = hashlib.sha256(content.encode()).hexdigest()
 
         class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                read_body(self)
+                self.send_error(501)
+
             def do_GET(self):
                 from urllib.parse import parse_qs, urlparse
                 calls.append(self.path)
@@ -1908,7 +1924,7 @@ class ReconcileRefusedRecordTests(unittest.TestCase):
 
         class Stub(BaseHTTPRequestHandler):
             def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                body = json.loads(read_body(self))
                 written.append(json.loads(body["signal"]["description"])["pr"])
                 refuse = refuse_first and len(written) == 1
                 payload = ({"ok": False, "diagnostics": [{"severity": "error", "code": "GHE003_STUB_CONFLICT",

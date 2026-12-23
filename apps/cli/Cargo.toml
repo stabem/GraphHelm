@@ -58,6 +58,7 @@ semver.workspace = true
 regex = "=1.13.1"
 serde.workspace = true
 serde_json.workspace = true
+toml.workspace = true
 serde_yaml_ng.workspace = true
 sqlx = { workspace = true, optional = true }
 # net/io-util are the serve wake sweep's own (serve/wake.rs rings over tokio::net):
@@ -80,7 +81,6 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Securit
 
 [dev-dependencies]
 graphhelm-test-shims = { path = "../../tools/test-shims" }
-toml.workspace = true
 graphhelm-development-benchmark = { path = "../../tools/development-benchmark" }
 tokio = { workspace = true, features = ["net", "rt", "time", "io-util"] }
 hex.workspace = true

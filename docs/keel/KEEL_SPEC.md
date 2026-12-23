@@ -93,8 +93,7 @@ case; the analysis is [MISSED_FINDINGS_ZUVEMO.md](MISSED_FINDINGS_ZUVEMO.md).
 
 ## Limits, kept open
 
-- A rule in `KEEL.md` marked `review` or `to build` is checked by reading, which is the weaker
-  instrument.
+- A rule in `KEEL.md` marked `review` is checked by reading, which is the weaker instrument.
 - The file split and merge, duplication, complexity and Big O checks have no row: they need analysis
   this repository does not have. The values stay in the prose of `KEEL.md` and its step files.
 - Token savings from these rules are expected from the sources above, not yet measured on Keel's

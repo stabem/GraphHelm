@@ -65,16 +65,18 @@ declared at planning time: it is added to `keel.yaml` `surface` and capped by `m
 | `keel.diff.unparseable` | Yes |
 | `keel.rel.no_panic`, `keel.rel.no_swallow`, `keel.rel.deadline`, `keel.names`, `keel.names.no_bare_flag`: line rules on added production lines | Yes |
 | `keel.purpose`: a new Rust or Python source file, outside tests, whose first line is not a comment. A byte-order mark is ignored. A shebang, a Python coding line (`-*- coding .. -*-`, or a `#` comment that starts `coding:`, `coding=`, `encoding:`, `encoding=` or `vim:`) and a Rust inner attribute (over one line or several) may come first; a Python string there, in any quotes, with or without an `r` or `u` prefix, counts. Not judged: what the line says (any comment passes), and a file that opens with a `#[cfg(test)]` item. | Yes |
-| `keel.comments`: an added line that is a `//` comment (Rust, TypeScript, JavaScript) or a `#` comment (Python) and whose text is one of these forms; nothing else is refused. **Rust, TypeScript and JavaScript, ending in `;`**, with no two plain words side by side outside a string: `return;`, `break;`, `continue;`; a `let`, `const`, `var`, `use`, `import`, `return`, `pub` or `export` statement of one word, or holding `=`, `(`, `::` or `{`; one call or macro call with its chain and nothing after it; a name followed by ` = `, ` += ` or ` -= `; any of these after `if (..)`, `await`, `throw` or `new`. **Ending in `{`**: a `fn` or `function` header with `(`; a line that starts `if`, `while`, `match`, `for` or `} else` and holds `(`, `==`, `!=`, `&&` or `\|\|`; a `struct`, `enum`, `trait`, `impl`, `mod`, `class` or `interface` header of one name, or of `X for Y`, `X extends Y`, `X implements Y`. Before a `fn`, `function` or block header, only `export`, `default`, `pub`, `pub(crate)`, `pub(super)`, `abstract`, `unsafe` and `async` are skipped, in any order. `////` and `##` lines are plain comments, and a line inside a multi-line string that looks like a comment is read as one. **Python**: a `def name(..):`, `class Name:` or `class Name(..):` header; `import` and `from .. import` of single names; `return` of `True`, `False`, `None`, one word holding `(`, `.` or `[`, or one whole call; one call with its chain, also after `await` or `raise`; `if`, `elif` or `while` whose condition is one word holding `.`, `_`, `(` or `[`, a whole call, a comparison, or one word `is None` / `is not None`; an assignment (` = `, ` += `, ` -= `) whose value is all digits or ends in a bracket or quote with no two plain words side by side, or is any one word assigned to a dotted name. A sentence shaped exactly like one of these is refused (`return early;`). **Not seen, so the reviewer reads it**: doc comments and `/* */` comments; `if x:` and `x = y` with bare names, `else:`, `try:`, `for` and `with` headers in Python; a statement without its `;` in Rust and TypeScript; a line ending in `,`, `)` or `}` there (`if x { return; }`); a call with more after it (`a() + b();`); a header whose generics hold a space. | Yes |
+| `keel.comments`: an added line that is a `//` comment (Rust, TypeScript, JavaScript) or a `#` comment (Python) and whose text is one of these forms; nothing else is refused. **Rust, TypeScript and JavaScript, ending in `;`**, with no two plain words side by side outside a string: `return;`, `break;`, `continue;`; a `let`, `const`, `var`, `use`, `import`, `return`, `pub` or `export` statement of one word, or holding `=`, `(`, `::` or `{`; one call or macro call with its chain and nothing after it; a name followed by ` = `, ` += ` or ` -= `; any of these after `if (..)`, `await`, `throw` or `new`. **Ending in `{`**: a `fn` or `function` header with `(`; a line that starts `if`, `while`, `match`, `for` or `} else` and holds `(`, `==`, `!=`, `&&` or `\|\|`; a `struct`, `enum`, `trait`, `impl`, `mod`, `class` or `interface` header of one name, or of `X for Y`, `X extends Y`, `X implements Y`. Before a `fn`, `function` or block header, only `export`, `default`, `pub`, `pub(crate)`, `pub(super)`, `abstract`, `unsafe` and `async` are skipped, in any order. `////` and `##` lines are plain comments, and a line inside a multi-line string that looks like a comment is read as one. **Python**: a `def name(..):`, `class Name:` or `class Name(..):` header; `import` and `from .. import` of single names; `return` of `True`, `False`, `None`, one word holding `(`, `.` or `[`, or one whole call; one call with its chain, also after `await` or `raise`; `if`, `elif` or `while` whose condition is one word holding `.`, `_`, `(` or `[`, a whole call, a comparison, or one word `is None` / `is not None`; an assignment (` = `, ` += `, ` -= `) whose value is all digits or ends in a bracket or quote with no two plain words side by side, or is any one word assigned to a dotted name. A sentence shaped exactly like one of these is refused (`return early;`). **Not seen, so the reviewer reads it**: doc comments and `/* */` comments; `if x:` and `x = y` with bare names, `else:`, `try:`, `for` and `with` headers in Python; a statement without its `;` in Rust and TypeScript; a line ending in `,`, `)` or `}` there (`if x { return; }`); a call with more after it (`a() + b();`); a header whose generics hold a space. A call whose turbofish holds `->` (`// foo::<fn() -> u8>();`) is not seen. | Yes |
 | `keel.types.boundary`: an added TypeScript or JavaScript line that starts with `export` and holds the word `any` after `: < \| & , [ ( = ?`, `=>`, `...`, `as`, `extends`, `satisfies`, `keyof`, `readonly`, `is` or `in`, and before punctuation that can follow a type, `as`, `extends`, `satisfies`, `is` or the end of the line (after `as`, also before `+ - * / % ^ !=`, `instanceof`, `in`, or a `<` followed by a space, `=` or `<`, so JSX text such as `as any - none` is refused too). So comments, strings, longer identifiers, property and method names, `const any` and `function any` are not read, nor is a line that opens `export {`. Refused though no type is there: a value, an enum member or a destructured name `any` in those positions, and `any` inside a regular expression or between commas in JSX text. Not seen: a line of a signature that does not itself start with `export`, `any` inside a template literal type, and anything on the line after a quote that opens no string (in a regular expression, an apostrophe in JSX text). A line inside a comment opened on an earlier line is read as code. | Yes |
 | `keel.rel.atomic`: an added `fs::write(` call (also `std::fs::` and `tokio::fs::`, not `my_fs::`) under `apps/cli/src`, outside `*tests.rs` and `#[cfg(test)]` items, when the tree has `commands/atomic.rs`. Other ways of writing (`File::create`, `OpenOptions`, an imported `write`) are not read. | Yes |
-| `keel.deps`: a line added to a `core/**/Cargo.toml` that names `graphhelm-cli` or `graphhelm` (as a key, a `package =` or a dependency's own table header) or holds a path through a folder named `apps` (either slash) outside a `#` comment. An app crate of another name taken from the workspace table is not seen. | Yes |
+| `keel.deps`: a line added to a `core/**/Cargo.toml` that names `graphhelm-cli` or `graphhelm` (as a key, a `package =` or a dependency's own table header) or holds a path through a folder named `apps` (either slash) outside a `#` comment. An app crate of another name taken from the workspace table is not seen, and neither is `dependencies = { graphhelm-cli = { workspace = true } }` written on one line. | Yes |
+| `keel.deps.fewer`: a new dependency named neither in the card nor in the body, or a manifest that cannot be read. The closed list is [below](#keeldepsfewer-the-closed-list). | Yes |
 | `keel.surface.<kind>_over_budget`, `keel.body.oversized_change` | No while `surfaceEnforcement: signal` (the shipped value) |
 | `keel.journey.no_fresh_capture`: the card names a journey, its scope touches a screen's scope path (equal, under, or containing), and that screen's newest capture is not fresh at the range head | No (warning) |
 | `keel.journey.contract_unreadable`: a journey the card names has no readable contract at `.graphhelm/journeys/<id>.json` | No (warning) |
 
 The diff rules read git's text diff: a file that a git attributes file marks `binary` or `-diff`
-shows no added lines, so no line or dependency rule reads it. The check overrides the reader's git
+shows no added lines, so no line rule or surface count reads it (`keel.deps.fewer` reads the
+trees). The check overrides the reader's git
 settings for colour, path prefixes, quoting, relative paths, context, algorithm, submodule form and
 rename limit in the diff.
 
@@ -82,6 +84,52 @@ A card may name journeys in an optional `journeys` array (in a markdown card, a 
 `keel check` then folds those contracts at the range head; pass `--events <dir> --execution <id>
 --keyring <dir> --key-id <id>` (all four together) to read the run's screen captures, or every
 touched screen is reported as having no capture read.
+
+## `keel.deps.fewer`: the closed list
+
+The rule reads whole manifests from git's trees at the merge base and at the head, never diff
+lines.
+
+1. **Files.** Every file named `Cargo.toml`, `package.json` or `pyproject.toml`, at any depth, test
+   fixtures included. No other file.
+2. **Changed.** A manifest is changed when the head holds at its path content the base did not hold
+   there: added, edited or moved to that path. With no changed manifest the rule reports nothing.
+3. **Parsing.** The whole file, as TOML 1.1 or JSON. A byte-order mark is ignored. A listed key that
+   holds another type declares nothing.
+4. **Cargo names.** The keys of `dependencies`, `dev-dependencies`, `build-dependencies`,
+   `dev_dependencies` and `build_dependencies`, at the top and under each `target.<name>`, and the
+   keys of `workspace.dependencies`. An entry with `package = "x"` is `x`. An entry with
+   `workspace = true` declares nothing: the workspace table is read where it is written.
+5. **npm names.** The keys of `dependencies`, `devDependencies`, `peerDependencies` and
+   `optionalDependencies`. A value `npm:x@1` is `x`.
+6. **Python names.** The leading name of each string in `project.dependencies`, each
+   `project.optional-dependencies` group, each `dependency-groups` group and
+   `build-system.requires`; the keys of `tool.poetry.dependencies`, `tool.poetry.dev-dependencies`
+   and each `tool.poetry.group.<name>.dependencies`, without `python`.
+7. **One name.** Letter case is ignored; `-` and `_` are one in Cargo; `-`, `_` and `.` are one in
+   Python. Cargo, npm and Python names are kept apart.
+8. **New.** A name a changed manifest declares at the head is new unless a manifest of the same
+   kind declares it as a dependency at the base, or a package has it as its own name
+   (`package.name`, `name`, `project.name`, `tool.poetry.name`) in any manifest at the base or in
+   a changed one at the head. So none of these is new: a moved manifest, a name moved between
+   tables, a new version, a name the workspace or another manifest already has, a name removed and
+   added back, an own crate.
+9. **Named.** The name is a word of the `--card` file or the `--body` file. A card that is JSON is
+   read as its strings, keys included, with the escapes resolved. A final `.` and a version after
+   `@` are dropped, and item 7 applies. `/` joins a word (`serde/derive` does not name
+   `serde`). With neither file, every new name is refused. A new name is reported once, and no
+   `keel-allow` excuses it: naming it is the answer. Whether the reason is good is the reviewer's.
+10. **Cannot be read.** A changed manifest that does not parse at the head is refused. One that does
+    not parse at the base declares nothing, so the change that repairs it is asked for its names. A
+    manifest that is not UTF-8, or is longer than 1 MiB, counts as one that does not parse. If git
+    cannot list a tree or give a manifest, the check is refused. The rule has 20 seconds; when they
+    are over, the check is refused. Git is started a fixed number of times, whatever the number of
+    manifests: two tree listings and one `git cat-file --batch`.
+11. **Not seen.** Requirements files, `setup.py`, `setup.cfg`, `Pipfile`, `go.mod` and every other
+    file; lockfiles and indirect dependencies; `[patch]`, `[replace]`, `overrides`, `resolutions`,
+    `bundleDependencies` and other `tool.*` tables; a new source, version or feature of a name
+    already had; a name that is also a package of the repository (a new manifest can give itself
+    that name). A name the card or body mentions for another reason counts as named.
 
 ## Output and exit codes
 

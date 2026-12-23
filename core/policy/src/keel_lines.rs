@@ -120,6 +120,10 @@ pub fn check_lines_except_shipped(
         } else {
             Vec::new()
         };
+        let purpose = file
+            .is_new
+            .then(|| purpose_line(language, &file.added))
+            .flatten();
         for (number, raw) in &file.added {
             let index = usize::try_from(*number)
                 .unwrap_or(usize::MAX)
@@ -132,7 +136,7 @@ pub fn check_lines_except_shipped(
                 .and_then(|above| lines.get(above))
                 .copied();
             let mut found = Vec::new();
-            if file.is_new && lacks_purpose(language, *number, raw, &file.added) {
+            if purpose == Some(*number) && lacks_purpose(language, raw) {
                 found.push((
                     PURPOSE,
                     "start the file with one comment line saying what it is for",
@@ -257,10 +261,10 @@ fn judge_core_manifest(file: &AddedFile, today: &str, report: &mut LineReport) {
     }
 }
 
-/// Whether `raw` is the line that should say what a new Rust or Python file is for, and does not.
-/// Blank lines, a shebang, Rust inner attributes (over one line or several) and a Python coding
-/// line may come first. A Python docstring counts as the comment.
-fn lacks_purpose(language: Language, number: u32, raw: &str, added: &[(u32, String)]) -> bool {
+/// The number of the added line that should say what a new Rust or Python file is for: the first
+/// one that is not preamble. Blank lines, a shebang, Rust inner attributes (over one line or
+/// several) and a Python coding line may come first. Looked up once per file.
+fn purpose_line(language: Language, added: &[(u32, String)]) -> Option<u32> {
     let coding = |line: &str| {
         line.strip_prefix('#').is_some_and(|comment| {
             let text = comment.trim_start();
@@ -277,6 +281,8 @@ fn lacks_purpose(language: Language, number: u32, raw: &str, added: &[(u32, Stri
     // Brackets still open in a Rust inner attribute that started on an earlier line.
     let mut open = 0_usize;
     let first = added.iter().find(|(_, line)| {
+        #[cfg(test)]
+        PURPOSE_STEPS.with(|steps| steps.set(steps.get() + 1));
         if language == Language::Rust && (open > 0 || line.trim_start().starts_with("#![")) {
             let code = strip(language, line);
             open = (open + code.matches('[').count()).saturating_sub(code.matches(']').count());
@@ -284,12 +290,18 @@ fn lacks_purpose(language: Language, number: u32, raw: &str, added: &[(u32, Stri
         }
         !preamble(line)
     });
-    let Some((first, _)) = first else {
-        return false;
-    };
-    if *first != number {
-        return false;
-    }
+    first.map(|(number, _)| *number)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Observer: added lines `purpose_line` has looked at on this thread.
+    static PURPOSE_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether `raw`, the line that should say what the file is for, does not. A Python docstring
+/// counts as the comment.
+fn lacks_purpose(language: Language, raw: &str) -> bool {
     let line = raw.trim_start_matches('\u{feff}').trim_start();
     match language {
         Language::Rust => !(line.starts_with("//") || line.starts_with("/*")),
@@ -1238,4 +1250,24 @@ fn excuse(raw: &str, above: Option<&str>, rule: &str, today: &str) -> Excuse {
         };
     }
     Excuse::None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_blank_opening_is_scanned_once_not_once_per_line() {
+        let mut diff = String::from(
+            "diff --git a/src/a.rs b/src/a.rs\nnew file mode 100644\n--- /dev/null\n\
+             +++ b/src/a.rs\n@@ -0,0 +1,2001 @@\n",
+        );
+        diff.push_str(&"+\n".repeat(2000));
+        diff.push_str("+fn a() {}\n");
+        PURPOSE_STEPS.with(|steps| steps.set(0));
+        let report = check_lines(&diff, &|_| None, "2026-01-01");
+        assert_eq!(report.findings.len(), 1, "{:?}", report.findings);
+        assert_eq!(report.findings[0].rule, PURPOSE);
+        assert_eq!(PURPOSE_STEPS.with(std::cell::Cell::get), 2001);
+    }
 }

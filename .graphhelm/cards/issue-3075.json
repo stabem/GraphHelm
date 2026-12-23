@@ -1,20 +1,27 @@
 {
-  "promise": "keel.purpose, keel.comments, keel.deps, keel.types.boundary and keel.rel.atomic each refuse a change that breaks them, and the keel.deps.fewer row and dependency reading stay as they were.",
+  "promise": "A change that adds a dependency its card does not name is stopped by graphhelm keel check, and no row of the rule table in KEEL.md says \"to build\".",
   "scopePaths": [
     "KEEL.md",
     "docs/keel/KEEL_CHECK.md",
     "docs/keel/KEEL_SPEC.md",
+    "core/policy/src/keel_deps.rs",
     "core/policy/src/keel_lines.rs",
+    "core/policy/src/lib.rs",
     "core/policy/tests/keel.rs",
+    "apps/cli/Cargo.toml",
+    "apps/cli/src/commands/keel_deps.rs",
     "apps/cli/src/commands/keel.rs",
-    "apps/cli/src/commands/execution/tasks.rs",
+    "apps/cli/src/commands/mod.rs",
     "apps/cli/tests/keel_check.rs",
-    "adapters/tool-host/tests/context_quality.rs",
-    "plugins/keel",
+    "plugins/keel/.claude-plugin/plugin.json",
+    "plugins/keel/.codex-plugin/plugin.json",
+    "plugins/keel/setup/files/KEEL.md",
+    "plugins/keel/setup/known_digests.json",
+    "plugins/keel/skills/keel/SKILL.md",
     "tools/reached-tests/plugin-shipped-digests.json",
     ".graphhelm/cards/issue-3075.json"
   ],
-  "exportedSymbols": ["PURPOSE", "COMMENTS", "TYPED_BOUNDARY", "ATOMIC", "INWARD_DEPS"],
-  "proof": "cargo +1.97.1 test --locked -p graphhelm-policy; cargo +1.97.1 test --locked -p graphhelm-cli --test cli keel_",
+  "exportedSymbols": ["FEWER_DEPS", "Ecosystem", "of_manifest", "unread_manifest", "check_new_dependencies", "keel_deps"],
+  "proof": "cargo +1.97.1 test --locked -p graphhelm-policy --lib and --test keel; cargo +1.97.1 test --locked -p graphhelm-cli --bin graphhelm --test cli -- keel",
   "journeys": []
 }

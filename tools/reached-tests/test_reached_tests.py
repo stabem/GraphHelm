@@ -2189,7 +2189,7 @@ class SelectableTestsLoad(unittest.TestCase):
         return subprocess.run(argv, cwd=self.ROOT, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=240, creationflags=rt.NO_WINDOW)
 
-    def test_every_python_test_file_loads(self):
+    def test_every_selectable_test_file_loads(self):
         runners = {}
         for path in self.files("tools/*/test_*.py", "plugins/*/hooks/test_*.py"):
             runners.setdefault(rt.python_test_tool(self.ROOT, path).split()[2], []).append(path)
@@ -2202,13 +2202,12 @@ class SelectableTestsLoad(unittest.TestCase):
             self.assertIn("LOADED-ALL", done.stdout, done.stderr[-2000:])
             broken += [line for line in done.stdout.splitlines() if line.startswith("NOT-LOADED")]
         self.assertEqual(broken, [], "\n".join(broken))
-
-    @unittest.skipUnless(shutil.which("node"), "node is not installed")
-    def test_every_node_test_file_loads(self):
         # `*.browser.test.mjs` needs Playwright; the runner reports it unobserved without it.
-        paths = [p for p in self.files("tools/*/*.test.mjs") if ".browser." not in p]
-        self.assertTrue(paths)
-        done = self.child(["node", "--test", "--test-name-pattern=a name that no test has", *paths])
+        node = [p for p in self.files("tools/*/*.test.mjs") if ".browser." not in p]
+        self.assertTrue(node)
+        if not shutil.which("node"):
+            self.skipTest("the Python files load; node is not installed for the rest")
+        done = self.child(["node", "--test", "--test-name-pattern=a name that no test has", *node])
         self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
 
 

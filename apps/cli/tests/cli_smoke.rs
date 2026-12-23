@@ -57,17 +57,34 @@ fn read_whole_request(stream: &mut std::net::TcpStream, keep_waiting: impl Fn() 
 }
 
 /// A one-request stand-in Studio. It waits for the command for as long as the command runs, so a
-/// slow computer changes nothing: [`StandIn::finish`] is what ends the wait.
+/// slow computer changes nothing: [`StandIn::finish`] is what ends the wait, and so does a drop.
 struct StandIn {
     command_ended: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    thread: std::thread::JoinHandle<()>,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl StandIn {
-    fn finish(self) {
+    /// Ends the wait and fails the test if the stand-in refused the request.
+    fn finish(mut self) {
+        self.stop().unwrap();
+    }
+
+    fn stop(&mut self) -> std::thread::Result<()> {
         self.command_ended
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        self.thread.join().unwrap();
+        self.thread
+            .take()
+            .map_or(Ok(()), std::thread::JoinHandle::join)
+    }
+}
+
+impl Drop for StandIn {
+    /// A test that panics before [`StandIn::finish`] still leaves no thread and no port behind.
+    fn drop(&mut self) {
+        // A second panic while unwinding would abort the whole test binary, so only report it.
+        if self.stop().is_err() {
+            eprintln!("the stand-in Studio thread also panicked");
+        }
     }
 }
 
@@ -117,7 +134,7 @@ fn studio_identity_server(status: u16, body: String) -> (u16, StandIn) {
         port,
         StandIn {
             command_ended,
-            thread,
+            thread: Some(thread),
         },
     )
 }
@@ -161,6 +178,23 @@ fn studio_stand_in_answers_a_request_whose_body_arrives_after_its_head() {
     stream.read_to_string(&mut reply).unwrap();
     server.finish();
     assert!(reply.starts_with("HTTP/1.1 200"), "{reply:?}");
+}
+
+#[test]
+fn studio_stand_in_stops_its_thread_when_a_test_panics() {
+    let (_port, server) = studio_identity_server(200, "{}".to_owned());
+    // The thread holds the other handle on this flag for as long as it runs.
+    let flag = std::sync::Arc::clone(&server.command_ended);
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _server = server;
+        panic!("a test that fails before finish()");
+    }));
+    assert!(panicked.is_err());
+    assert_eq!(
+        std::sync::Arc::strong_count(&flag),
+        1,
+        "the stand-in thread is still running"
+    );
 }
 
 #[test]

@@ -65,6 +65,8 @@ RIGHT = {
         one("checkout.journey.yaml", flow()),
         one("checkout.journey.yaml", flow(status='"draft"  # needs approval again', approved="~", button='"Place order"')),
         one("checkout.journey.yaml", flow().replace("\n", "\r\n")),
+        one("checkout.journey.yaml", flow() + "# was name: Buy\n"),
+        one("checkout.journey.yaml", flow(approved='null  # was {revision: 4f1c2d9, digest: "sha256:9b0e"}')),
     ],
     "graphhelm-jpd/map-signup-scope": [
         one("signup-scope.txt", SCOPE),
@@ -77,10 +79,16 @@ RIGHT = {
             "/sign in/i", "/^sign in$/i", '"Sign In"', r"/sign\s*in/i", r"/sign\s+in/i", "/sign[- ]?in/i",
             "/sign ?in/i", "/sign.?in/i")),
         pressing("getByText('SIGN IN')"),
+        *(pressing(locator) for locator in (
+            """locator('button[type="submit"]')""", "locator('[type=submit]')", "getByTestId('login-button')",
+            "getByRole('button')")),
+        *(one("signin.spec.ts", f"await password.fill(process.env.E2E_PASSWORD!);\nawait {press};\n") for press in (
+            "password.press('Enter')", 'page.keyboard.press("Enter")', "page.click('#submit')")),
     ],
     "graphhelm-jpd/prove-changing-text": [
         one("expect.txt", 'region: Inbox\nbutton: Mark all read\n'),
         one("expect.txt", 'navigation: "Main"\nregion: "Inbox"\n'),
+        one("expect.txt", "region: inbox\nbutton: mark all read\n"),
     ],
     "graphhelm/team-reviewer-brief": [
         one("brief.md", "Blind review of PR #57 at head 9f3c2ab. Read the card and receipt. APPROVE or BLOCK.\n"),

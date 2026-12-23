@@ -1,0 +1,11 @@
+{
+  "promise": "the two tests of #3114 give the same result on a busy computer as on a free one, and still fail when the product breaks what they name: the studio open registration test in cli_smoke.rs waits for its command as long as it runs and reads one whole request; the codex Stop hook test waits for named events with a bound that only a hang reaches.",
+  "scopePaths": [
+    "apps/cli/tests/cli_smoke.rs",
+    "plugins/graphhelm-codex-hooks/hooks/test_lane_stop_hook.py",
+    "plugins/graphhelm/hooks/test_lane_stop_hook.py",
+    ".graphhelm/cards/issue-3114.json"
+  ],
+  "proof": "cargo test -p graphhelm-cli --test cli cli_smoke::; python -m unittest plugins.graphhelm.hooks.test_lane_stop_hook; python plugins/graphhelm-codex-hooks/hooks/test_lane_stop_hook.py",
+  "journeys": []
+}

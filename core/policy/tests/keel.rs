@@ -1279,6 +1279,51 @@ const NOT_A_RULE: [&str; 6] = [
     "keel.yaml",
 ];
 
+/// Every rule id the check emits, with whether it refuses the change under the shipped policy. A
+/// new id fails the test until it is written here, and a refusing one needs a `blocks` row.
+const REFUSES: &[(&str, bool)] = &[
+    ("keel.body.oversized_change", false),
+    ("keel.card.body_unread", true),
+    ("keel.card.identity_line_missing", true),
+    ("keel.card.identity_ref_unknown", false),
+    ("keel.card.list_unreadable", true),
+    ("keel.card.scope_empty", true),
+    ("keel.card.scope_not_a_path", true),
+    ("keel.card.scope_too_wide", false),
+    ("keel.card.skill_not_loaded", false),
+    ("keel.card.skills_line_missing", false),
+    ("keel.card.too_large", false),
+    ("keel.card.too_many_symbols", false),
+    ("keel.comments", true),
+    ("keel.deps", true),
+    ("keel.diff.unparseable", true),
+    ("keel.invariant", false),
+    ("keel.journey.card_missing_journey", false),
+    ("keel.journey.contract_unreadable", false),
+    ("keel.journey.flow_draft", false),
+    ("keel.journey.flow_invalid", false),
+    ("keel.journey.no_fresh_capture", false),
+    ("keel.journey.none", false),
+    ("keel.journey.replay_not_green", false),
+    ("keel.names", true),
+    ("keel.names.no_bare_flag", true),
+    ("keel.purpose", true),
+    ("keel.rel.atomic", true),
+    ("keel.rel.deadline", true),
+    ("keel.rel.no_panic", true),
+    ("keel.rel.no_swallow", true),
+    ("keel.scope.path_outside_card", true),
+    ("keel.surface.new_dependency_over_budget", false),
+    ("keel.surface.new_module_over_budget", false),
+    ("keel.surface.new_public_fn_over_budget", false),
+    ("keel.surface.new_test_over_budget", false),
+    ("keel.surface.new_type_over_budget", false),
+    ("keel.test.green_on_parent", false),
+    ("keel.test.red_on_head", false),
+    ("keel.test.unproven", false),
+    ("keel.types.boundary", true),
+];
+
 struct Row {
     id: &'static str,
     mechanism: &'static str,
@@ -1330,16 +1375,47 @@ fn emitted_ids() -> std::collections::BTreeSet<&'static str> {
     ids
 }
 
+/// A head that holds only the CLI's atomic writer.
+fn writer_only(path: &str) -> Option<String> {
+    (path == "apps/cli/src/commands/atomic.rs").then(String::new)
+}
+
+/// A new TypeScript test with no command to run it: unproven, so no worktree is made and no runner
+/// is called.
+fn unproven_test_findings() -> Vec<graphhelm_policy::keel::Finding> {
+    let repo = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let options = graphhelm_policy::keel_prove::ProveOptions {
+        repo: repo.clone(),
+        base: "HEAD".into(),
+        head: "HEAD".into(),
+        target_dir: repo.join("unused-target"),
+        scratch_root: repo.join("unused-scratch"),
+        timeout: std::time::Duration::from_secs(30),
+        command: None,
+    };
+    let added = diff("src/a.test.ts", true, "it('adds', () => {});\n");
+    graphhelm_policy::keel_prove::prove_new_tests(&added, &options, |_, _| {
+        Err("no test is run".into())
+    })
+    .unwrap()
+    .findings
+}
+
 /// Diffs and bodies that break the rule of one row, run through the check's public functions under
 /// the shipped policy.
 fn specimens(row: &str) -> Vec<graphhelm_policy::keel::Finding> {
     use graphhelm_policy::keel::{
-        BodySource, body_unread, changed_paths, check_identity_line, check_scope,
+        BodySource, JourneyScreen, body_unread, changed_paths, check_identity_line,
+        check_invariants, check_journeys, check_scope,
     };
     let policy = shipped_policy();
     let line = |path: &str, text: &str| {
-        graphhelm_policy::keel_lines::check_lines(&diff(path, true, text), &|_| None, "2026-01-01")
-            .findings
+        graphhelm_policy::keel_lines::check_lines(
+            &diff(path, true, text),
+            &writer_only,
+            "2026-01-01",
+        )
+        .findings
     };
     let over_budget = || {
         let lines = usize::try_from(policy.body.max_file_lines_delta).unwrap() + 1;
@@ -1364,6 +1440,28 @@ fn specimens(row: &str) -> Vec<graphhelm_policy::keel::Finding> {
         "keel.rel.deadline" => line("src/a.rs", "let done = child.wait();\n"),
         "keel.rel.no_swallow" => line("src/a.rs", "let _ = remove(path);\n"),
         "keel.surface" | "keel.body" => over_budget(),
+        "keel.purpose" => line("src/a.rs", "fn main_loop() {}\n"),
+        "keel.comments" => line("src/a.rs", "// let old = read(path);\n"),
+        "keel.types.boundary" => line("src/a.ts", "export const read = (value: any) => value;\n"),
+        "keel.rel.atomic" => line("apps/cli/src/a.rs", "std::fs::write(path, text)?;\n"),
+        "keel.deps" => line(
+            "core/graph/Cargo.toml",
+            "graphhelm-cli = { path = \"../../apps/cli\" }\n",
+        ),
+        "keel.invariant" => check_invariants(
+            &changed_paths(&diff("src/a.rs", true, "fn a() {}\n")),
+            &[("events".to_owned(), vec!["src".to_owned()])].into(),
+        ),
+        "keel.journey" => check_journeys(
+            &["apps/studio".to_owned()],
+            &[JourneyScreen {
+                contract_id: "checkout".into(),
+                step_id: "pay".into(),
+                scope_paths: vec!["apps/studio".into()],
+                not_fresh: Some("no capture".into()),
+            }],
+        ),
+        "keel.test" => unproven_test_findings(),
         _ => Vec::new(),
     }
 }
@@ -1371,6 +1469,17 @@ fn specimens(row: &str) -> Vec<graphhelm_policy::keel::Finding> {
 #[test]
 fn every_rule_id_the_check_can_emit_has_a_row_that_admits_it() {
     let rows = rows();
+    assert_eq!(
+        emitted_ids(),
+        REFUSES.iter().map(|(id, _)| *id).collect(),
+        "REFUSES lists every id the check emits, no more and no fewer"
+    );
+    for (id, refuses) in REFUSES {
+        assert!(
+            !refuses || row_of(&rows, id).is_some_and(|row| row.status == "blocks"),
+            "`{id}` refuses a change and its row does not say blocks"
+        );
+    }
     for id in emitted_ids() {
         let row = row_of(&rows, id)
             .unwrap_or_else(|| panic!("the check emits `{id}` and KEEL.md has no row for it"));
@@ -1413,6 +1522,28 @@ fn every_row_of_the_table_does_what_its_status_says() {
             .into_iter()
             .filter(|finding| row_of(&rows, &finding.rule).is_some_and(|own| own.id == row.id))
             .collect();
+        assert!(
+            !found.is_empty()
+                || row.status == "review"
+                || row.status.starts_with("to build")
+                || row.id == "keel.dead",
+            "`{}` has no specimen, so its status is not checked",
+            row.id
+        );
+        for finding in &found {
+            // An id built at run time (`keel.invariant.<class>`) is listed by its stem.
+            let listed = REFUSES
+                .iter()
+                .filter(|(id, _)| finding.rule.starts_with(id))
+                .max_by_key(|(id, _)| id.len());
+            // A count blocks only under the block policy; the shipped one reports it.
+            assert_eq!(
+                listed.map(|(_, refuses)| *refuses),
+                Some(finding.blocking),
+                "`{}` disagrees with REFUSES",
+                finding.rule
+            );
+        }
         match row.status {
             "blocks" if row.mechanism.contains("keel check") => assert!(
                 found.iter().any(|finding| finding.blocking),
@@ -1450,4 +1581,532 @@ fn every_row_of_the_table_does_what_its_status_says() {
             }
         }
     }
+}
+
+/// Each rule of #3075: the change that breaks it is refused under its id, and the same change
+/// repaired passes.
+#[test]
+fn each_added_line_rule_refuses_the_break_and_passes_the_repair() {
+    let found = |path: &str, is_new: bool, body: &str| -> Vec<String> {
+        graphhelm_policy::keel_lines::check_lines(
+            &diff(path, is_new, body),
+            &writer_only,
+            "2026-01-01",
+        )
+        .findings
+        .into_iter()
+        .map(|finding| finding.rule)
+        .collect()
+    };
+    let cases: [(&str, &str, bool, &str, &str); 9] = [
+        (
+            "keel.purpose",
+            "src/a.rs",
+            true,
+            "use std::fs;",
+            "//! Reads the card.",
+        ),
+        (
+            "keel.purpose",
+            "tools/a.py",
+            true,
+            "#!/usr/bin/env python3\nimport os",
+            "#!/usr/bin/env python3\n\"\"\"Reads the card.\"\"\"",
+        ),
+        (
+            "keel.comments",
+            "src/a.rs",
+            false,
+            "// store.append(event)?;",
+            "// The store is append-only; a retry is safe.",
+        ),
+        (
+            "keel.comments",
+            "src/a.ts",
+            false,
+            "// const total = sum(items);",
+            "/// const total = sum(items);",
+        ),
+        (
+            "keel.comments",
+            "a.py",
+            false,
+            "# import os",
+            "# import the module lazily: it is slow",
+        ),
+        (
+            "keel.types.boundary",
+            "src/a.ts",
+            false,
+            "export function read(value: any) {}",
+            "export function read(value: unknown) {}",
+        ),
+        (
+            "keel.rel.atomic",
+            "apps/cli/src/a.rs",
+            false,
+            "std::fs::write(path, text)?;",
+            "atomic_write(path, text)?;",
+        ),
+        (
+            "keel.deps",
+            "core/graph/Cargo.toml",
+            false,
+            "graphhelm-cli.workspace = true",
+            "graphhelm-events.workspace = true",
+        ),
+        (
+            "keel.deps",
+            "core/graph/Cargo.toml",
+            false,
+            "other = { path = \"../../apps/cli\" }",
+            "other = { path = \"../events\" }",
+        ),
+    ];
+    for (rule, path, is_new, broken, repaired) in cases {
+        assert_eq!(found(path, is_new, broken), [rule], "{path}: {broken}");
+        assert!(
+            found(path, is_new, repaired).is_empty(),
+            "{path}: {repaired}"
+        );
+    }
+    // A tree without the writer is not told to call it, and attributes may precede the purpose.
+    assert!(
+        graphhelm_policy::keel_lines::check_lines(
+            &diff("apps/cli/src/a.rs", false, "std::fs::write(path, text)?;"),
+            &|_| None,
+            "2026-01-01",
+        )
+        .findings
+        .is_empty()
+    );
+    assert!(
+        found(
+            "src/a.rs",
+            true,
+            "#![forbid(unsafe_code)]\n\n//! Reads the card."
+        )
+        .is_empty()
+    );
+    // An edit to an existing file owes no purpose line, and a core writer has no shared one to call.
+    assert!(found("src/a.rs", false, "use std::fs;").is_empty());
+    assert!(
+        found(
+            "core/events/src/a.rs",
+            false,
+            "std::fs::write(path, text)?;"
+        )
+        .is_empty()
+    );
+    assert!(
+        found(
+            "apps/cli/src/a_tests.rs",
+            false,
+            "std::fs::write(path, text)?;"
+        )
+        .is_empty()
+    );
+}
+
+/// The line-rule ids `check_lines` reports for one file of `body` added lines, its text at the head.
+fn line_hits(path: &str, is_new: bool, body: &str) -> Vec<String> {
+    let text = body.to_owned();
+    graphhelm_policy::keel_lines::check_lines(
+        &diff(path, is_new, body),
+        &move |asked| (asked == path).then(|| text.clone()),
+        "2026-01-01",
+    )
+    .findings
+    .into_iter()
+    .map(|finding| finding.rule)
+    .collect()
+}
+
+/// `keel.types.boundary` refuses the word `any` on an `export` line wherever a type can stand, and
+/// not in a comment, a string, a longer identifier or a property, method or declaration name.
+#[test]
+fn an_exported_any_is_refused_wherever_a_type_stands_and_nowhere_else() {
+    let refused = [
+        "export type Payload = any;",
+        "export type Reader = (path: string) => any;",
+        "export type Pair = [any, string];",
+        "export type List = Array<string> | (any)[];",
+        "export type Later = Promise<any>;",
+        "export type Bag = Record<string, any>;",
+        "export type Middle = Map<string, any, number>;",
+        "export type Either = any | string;",
+        "export type Or = string | any;",
+        "export type Frozen = readonly any[];",
+        "export type Fallback<T = any> = T[];",
+        "export type Bound<T extends any> = T;",
+        "export type Keys = keyof any;",
+        "export type Other<T> = T extends string ? T : any;",
+        "export type Then<T> = T extends string ? any : T;",
+        "export type Field = { value?: any };",
+        "export type Spread = [string, ...any[]];",
+        "export function read(value: any) {}",
+        "export function read(): any {}",
+        "export function is(value: unknown): value is any {}",
+        "export const cast = value as any;",
+        "export const twice = value as any as Payload;",
+        "export const first = <any>value;",
+        "export type Noted = any /* why */;",
+        "export const sum = a as any + 1;",
+        "export const rest = a as any % 2;",
+        "export const same = a as any !== b;",
+        "export const kind = a as any instanceof Store;",
+    ];
+    // No type stands in these, and the check's limits name each as refused.
+    let named_limits = [
+        "export enum Kind { all, any }",
+        "export const { all, any } = combinators;",
+        "export const WORDS = /\\b(any|all)\\b/;",
+        "export const Note = () => <p>one, any, two</p>;",
+    ];
+    for line in named_limits {
+        assert_eq!(
+            line_hits("src/a.tsx", false, line),
+            ["keel.types.boundary"],
+            "{line}"
+        );
+    }
+    let allowed = [
+        "export type Payload = unknown; // any later",
+        "export type Payload = unknown; /* shape: any */",
+        "export const kind = \"any\";",
+        "export const hint = 'Pick: any';",
+        "export const anyOf = (list: string[]) => list;",
+        "export const many: Company = make();",
+        "export type Field = { any: string };",
+        "export type Maybe = { readonly any?: string };",
+        "export const loose = schema.any();",
+        "export const first = Promise.any(tries);",
+        "export const rule = any(list);",
+        "export function any(list: string[]) {}",
+        "export type Box = { any<T>(value: T): T };",
+        "export const any = 1;",
+        "export { all, any } from \"./combinators\";",
+        "export type { any, all } from \"./combinators\";",
+        "export { value as any };",
+        "export const Note = () => <p>Pick any item</p>;",
+        "export const Tail = () => <p>any</p>;",
+        "export const A = () => <p>same as any</p>;",
+        "export const B = () => <p>as good as any!</p>;",
+    ];
+    let missed: Vec<&str> = refused
+        .into_iter()
+        .filter(|line| line_hits("src/a.ts", false, line) != ["keel.types.boundary"])
+        .collect();
+    let wrong: Vec<&str> = allowed
+        .into_iter()
+        .filter(|line| !line_hits("src/a.tsx", false, line).is_empty())
+        .collect();
+    assert!(
+        missed.is_empty() && wrong.is_empty(),
+        "not refused: {missed:#?}\nwrongly refused: {wrong:#?}"
+    );
+}
+
+/// `keel.deps` reads a dependency written as its own table header, and a renamed one.
+#[test]
+fn a_dependency_table_header_is_read_by_the_inward_rule() {
+    let mut wrong = Vec::new();
+    for header in [
+        "[dependencies.graphhelm-cli]",
+        "[dev-dependencies.graphhelm-cli]",
+        "[target.'cfg(unix)'.dependencies.graphhelm]",
+        "dependencies.graphhelm-cli = \"1\"",
+        "helm={package=\"graphhelm-cli\"}",
+        "helm = { package = 'graphhelm-cli', version = \"1\" }",
+    ] {
+        let found = line_hits("core/graph/Cargo.toml", false, header);
+        if found != ["keel.deps"] {
+            wrong.push(format!("{header}: {found:?}"));
+        }
+    }
+    assert!(
+        line_hits(
+            "core/graph/Cargo.toml",
+            false,
+            "[dependencies.graphhelm-events]"
+        )
+        .is_empty()
+    );
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A multi-line inner attribute and any spelling of a docstring may open a new file, and prose that
+/// ends in `;` is not commented-out code.
+#[test]
+fn a_long_attribute_a_prefixed_docstring_and_prose_pass() {
+    let mut wrong = Vec::new();
+    for (path, body) in [
+        (
+            "src/a.rs",
+            "#![allow(\nclippy::a,\nclippy::b\n)]\n//! Reads the card.",
+        ),
+        ("a.py", "u'''Reads the card.'''"),
+        ("a.py", "U\"\"\"Reads the card.\"\"\""),
+        ("a.py", "R'''Reads the card.'''"),
+        ("a.py", "'Reads the card.'"),
+    ] {
+        if !line_hits(path, true, body).is_empty() {
+            wrong.push(format!("{path}: {body}"));
+        }
+    }
+    for line in [
+        "// let the caller decide (it knows the root);",
+        "// return early when the list is empty (see above);",
+        "// use the helper in keel::lines (it is shared);",
+        "// total = the sum of every part;",
+    ] {
+        if !line_hits("src/a.rs", false, line).is_empty() {
+            wrong.push(line.to_owned());
+        }
+    }
+    // What stays code.
+    for line in [
+        "// let total = sum(items);",
+        "// let mut seen = BTreeSet::new();",
+        "// use std::fs::write;",
+        "// return Err(Error::new(\"not a card\"));",
+        "// store.append(event)?;",
+        "// const kind = value as unknown as Kind;",
+        "// export default new Store(root);",
+        "// let name: &'a str = entry.name();",
+    ] {
+        if line_hits("src/a.rs", false, line) != ["keel.comments"] {
+            wrong.push(format!("not refused: {line}"));
+        }
+    }
+    // The purpose line is still owed after the attribute.
+    assert_eq!(
+        line_hits("src/a.rs", true, "#![allow(\nclippy::a\n)]\nuse std::fs;"),
+        ["keel.purpose"]
+    );
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Each form of commented-out code that `keel.comments` reads is refused, and a sentence that only
+/// starts like one passes.
+#[test]
+fn commented_out_code_is_refused_and_a_sentence_is_not() {
+    let rust = [
+        "println!(\"x\");",
+        "dbg!(value);",
+        "assert!(ok);",
+        "x.y().await;",
+        "store.lock()?.append(event)?;",
+        "items.iter().collect::<Vec<_>>();",
+        "return;",
+        "break;",
+        "continue;",
+        "struct Foo {",
+        "pub struct Foo<T> {",
+        "pub(crate) enum Kind {",
+        "impl Display for Foo {",
+        "mod tests {",
+        "pub(crate) fn run() {",
+        "async fn run() {",
+        "pub(super) struct Foo {",
+        "unsafe impl Send for Foo {",
+        "impl<T> Show for Foo<T> {",
+    ];
+    let typescript = [
+        "await save(x);",
+        "throw new Error(\"x\");",
+        "new Store(root).open();",
+        "if (x) return;",
+        "if (done) return value;",
+        "if (!ok) throw new Error(\"x\");",
+        "if (ready) start();",
+        "export class Store extends Base {",
+        "interface Card {",
+        "export async function run() {",
+        "x += 1;",
+    ];
+    let python = [
+        "x += 1",
+        "total -= tax(x)",
+        "raise ValueError(\"x\")",
+        "await save(x)",
+        "if a.ready:",
+        "if not ok(x):",
+        "if x == 1:",
+        "if x is None:",
+        "elif self.done:",
+        "while queue.pop():",
+        "self.a = b",
+        "main()",
+        "store.open(root).close()  # later",
+        "return save(x, y)",
+    ];
+    // A sentence that starts with a call, a keyword or a name is not code.
+    let braced_prose = [
+        "main() reads the card (see above)",
+        "main() reads the card (see above);",
+        "read() then write() (in that order);",
+        "if a lock is held, wait for it;",
+        "if (and only if) the lock is held, wait;",
+        "return the first one that matches",
+        "await the reply before writing",
+        "await the reply (with a deadline);",
+        "throw away what is left (all of it);",
+        "new() is the only constructor (see below);",
+        "struct of arrays, see the loop {",
+        "class of errors {",
+        "continue with the next one;",
+        // Forms named as not seen.
+        "foo(bar)",
+        "if x { return; }",
+    ];
+    let python_prose = [
+        "main() reads the card (see above)",
+        "read() then write() (in that order)",
+        "if a lock is held, wait for it;",
+        "if the card is missing:",
+        "if the list is None:",
+        "if needed (see below):",
+        "while the lock is held:",
+        "return the first one that matches",
+        "await the reply before writing",
+        "raise the limit (only once)",
+        "total = the sum of every part (see above)",
+        "self.a = the reply (if any)",
+        "key = value",
+        "x = y, then z.",
+        "class of errors we retry:",
+        "def is short for define:",
+        // Forms named as not seen.
+        "if x:",
+        "x = y",
+        "else:",
+    ];
+    let mut wrong = Vec::new();
+    let mut judge = |path: &str, marker: &str, lines: &[&str], code: bool| {
+        for line in lines {
+            let found = line_hits(path, false, &format!("{marker} {line}"));
+            if (found == ["keel.comments"]) != code {
+                wrong.push(format!("{path}: {marker} {line}"));
+            }
+        }
+    };
+    judge("src/a.rs", "//", &rust, true);
+    judge("src/a.ts", "//", &typescript, true);
+    judge("a.py", "#", &python, true);
+    judge("src/a.rs", "//", &braced_prose, false);
+    judge("src/a.ts", "//", &braced_prose, false);
+    judge("a.py", "#", &python_prose, false);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn the_line_rules_read_odd_spellings_as_their_rows_say() {
+    let mut wrong = Vec::new();
+    let mut judge = |path: &str, new: bool, body: &str, rule: &str, refused: bool| {
+        if line_hits(path, new, body).iter().any(|hit| hit == rule) != refused {
+            wrong.push(format!("{path} {rule} {refused}: {body}"));
+        }
+    };
+    let any = "keel.types.boundary";
+    judge(
+        "src/a.ts",
+        false,
+        "export const l = a as any < b;",
+        any,
+        true,
+    );
+    judge(
+        "src/a.ts",
+        false,
+        "export const l = a as any <= b;",
+        any,
+        true,
+    );
+    judge(
+        "src/a.ts",
+        false,
+        "export const h = k as any in o;",
+        any,
+        true,
+    );
+    let comments = "keel.comments";
+    judge(
+        "src/a.rs",
+        false,
+        "// pub async unsafe fn run() {",
+        comments,
+        true,
+    );
+    judge("src/a.rs", false, "//// let x = read();", comments, true);
+    judge("a.py", false, "## x = load()", comments, true);
+    let deps = "keel.deps";
+    let core = "core/graph/Cargo.toml";
+    judge(
+        core,
+        false,
+        "x = { package = 'graphhelm', version = \"1\" }",
+        deps,
+        true,
+    );
+    judge(
+        core,
+        false,
+        "x = { path = '..\\..\\apps\\cli' }",
+        deps,
+        true,
+    );
+    judge(
+        core,
+        false,
+        "x = { path = \"../../webapps/x\" }",
+        deps,
+        false,
+    );
+    // `keel.rel.atomic` speaks only where the tree has the shared writer, so every file is there.
+    for (line, refused) in [
+        ("tokio::fs::write(path, text).await?;", true),
+        ("my_fs::write(path, text)?;", false),
+    ] {
+        let added = diff("apps/cli/src/a.rs", false, line);
+        let hit = graphhelm_policy::keel_lines::check_lines(
+            &added,
+            &|_| Some(line.to_owned()),
+            "2026-01-01",
+        )
+        .findings
+        .iter()
+        .any(|finding| finding.rule == "keel.rel.atomic");
+        assert_eq!(hit, refused, "{line}");
+    }
+    let purpose = "keel.purpose";
+    judge(
+        "a.py",
+        true,
+        "\u{feff}#!/usr/bin/env python\nimport os",
+        purpose,
+        true,
+    );
+    judge(
+        "a.py",
+        true,
+        "# vim: set fileencoding=utf-8 :\nimport os",
+        purpose,
+        true,
+    );
+    judge(
+        "a.py",
+        true,
+        "# -*- coding=utf-8 -*-\nimport os",
+        purpose,
+        true,
+    );
+    judge(
+        "a.py",
+        true,
+        "# Notes on coding: the wire format.\nimport os",
+        purpose,
+        false,
+    );
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

@@ -1,4 +1,4 @@
-//! Keel's line rules: reliability and naming breaks judged on the lines a diff adds.
+//! Keel's line rules: reliability, naming and read-cost breaks judged on the lines a diff adds.
 //!
 //! Only added production lines are judged, so code that already exists never blocks a change (the
 //! ratchet). Test code is out of scope: `#[cfg(test)]` items in Rust and every test path
@@ -21,6 +21,16 @@ pub const NO_SWALLOW: &str = "keel.rel.no_swallow";
 pub const DEADLINE: &str = "keel.rel.deadline";
 pub const NAMES: &str = "keel.names";
 pub const NO_BARE_FLAG: &str = "keel.names.no_bare_flag";
+pub const PURPOSE: &str = "keel.purpose";
+pub const COMMENTS: &str = "keel.comments";
+pub const TYPED_BOUNDARY: &str = "keel.types.boundary";
+pub const ATOMIC: &str = "keel.rel.atomic";
+pub const INWARD_DEPS: &str = "keel.deps";
+
+/// The one crate tree with a shared atomic writer every file in it can call, and that writer. The
+/// rule applies only where the writer exists at the head, so another project is not told to call it.
+const ATOMIC_WRITER_TREE: &str = "apps/cli/src/";
+const ATOMIC_WRITER: &str = "apps/cli/src/commands/atomic.rs";
 
 /// An excuse the check honoured: where it sits, what it excuses, why and until when.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,7 +93,12 @@ pub fn check_lines_except_shipped(
     shipped: &dyn Fn(&str, &str) -> bool,
 ) -> LineReport {
     let mut report = LineReport::default();
+    let has_atomic_writer = head_text(ATOMIC_WRITER).is_some();
     for file in added_lines(diff) {
+        if file.path.starts_with("core/") && file.path.ends_with("/Cargo.toml") {
+            judge_core_manifest(&file, today, &mut report);
+            continue;
+        }
         let Some(language) = Language::of(&file.path) else {
             continue;
         };
@@ -112,41 +127,516 @@ pub fn check_lines_except_shipped(
             if test_lines.get(index).copied().unwrap_or(false) {
                 continue;
             }
-            let code = strip(language, raw);
-            if code.trim().is_empty() {
-                continue;
-            }
-            let context = window(&lines, index);
             let above = index
                 .checked_sub(1)
                 .and_then(|above| lines.get(above))
                 .copied();
-            for (rule, fix) in rules(language, &code, raw, &context, &lines, index) {
-                match excuse(raw, above, rule, today) {
-                    Excuse::Honoured { reason, until } => {
-                        report.exceptions.push(HonouredException {
-                            rule: rule.into(),
-                            path: file.path.clone(),
-                            line: *number,
-                            reason,
-                            until,
-                        })
-                    }
-                    Excuse::Expired(until) => report.findings.push(finding(
-                        rule,
-                        &file.path,
-                        *number,
-                        raw,
-                        &format!("the keel-allow for this line expired on {until}; {fix}"),
-                    )),
-                    Excuse::None => report
-                        .findings
-                        .push(finding(rule, &file.path, *number, raw, fix)),
+            let mut found = Vec::new();
+            if file.is_new && lacks_purpose(language, *number, raw, &file.added) {
+                found.push((
+                    PURPOSE,
+                    "start the file with one comment line saying what it is for",
+                ));
+            }
+            if commented_out(language, raw) {
+                found.push((COMMENTS, "delete the commented-out code; git holds history"));
+            }
+            let code = strip(language, raw);
+            if !code.trim().is_empty() {
+                let context = window(&lines, index);
+                found.extend(rules(language, &code, raw, &context, &lines, index));
+                if has_atomic_writer
+                    && file.path.starts_with(ATOMIC_WRITER_TREE)
+                    // A test module in its own file writes fixtures; no state survives it.
+                    && !file.path.ends_with("tests.rs")
+                    && has_word(&code, "fs::write(")
+                {
+                    found.push((
+                        ATOMIC,
+                        "write through commands::atomic::atomic_write, so a crash leaves the old file",
+                    ));
                 }
+            }
+            for (rule, fix) in found {
+                judge(
+                    &mut report,
+                    &Site {
+                        path: &file.path,
+                        line: *number,
+                        raw,
+                        above,
+                        today,
+                    },
+                    rule,
+                    fix,
+                );
             }
         }
     }
     report
+}
+
+/// The added line one finding sits on.
+struct Site<'a> {
+    path: &'a str,
+    line: u32,
+    raw: &'a str,
+    above: Option<&'a str>,
+    today: &'a str,
+}
+
+/// Records one broken rule at `site`: a finding, or the excuse written for it.
+fn judge(report: &mut LineReport, site: &Site<'_>, rule: &str, fix: &str) {
+    let Site {
+        path,
+        line,
+        raw,
+        above,
+        today,
+    } = *site;
+    match excuse(raw, above, rule, today) {
+        Excuse::Honoured { reason, until } => report.exceptions.push(HonouredException {
+            rule: rule.into(),
+            path: path.to_owned(),
+            line,
+            reason,
+            until,
+        }),
+        Excuse::Expired(until) => report.findings.push(finding(
+            rule,
+            path,
+            line,
+            raw,
+            &format!("the keel-allow for this line expired on {until}; {fix}"),
+        )),
+        Excuse::None => report.findings.push(finding(rule, path, line, raw, fix)),
+    }
+}
+
+/// The name in a Cargo dependency's own table header: `[dependencies.x]`, its `dev-`, `build-`,
+/// `workspace.` and `target.*.` forms.
+fn table_dependency(header: &str) -> Option<&str> {
+    let (_, rest) = header.strip_prefix('[')?.split_once("dependencies.")?;
+    let (name, _) = rest.split_once(']')?;
+    Some(name.trim_matches(['"', '\'']))
+}
+
+/// A manifest under `core/` may not name a crate under `apps/` (the CLI and the Studio). Only the
+/// added line is read, so the `keel-allow` for it sits on that line.
+fn judge_core_manifest(file: &AddedFile, today: &str, report: &mut LineReport) {
+    for (number, raw) in &file.added {
+        let entry = raw.split('#').next().unwrap_or(raw).trim();
+        let compact = entry
+            .replace(char::is_whitespace, "")
+            .replace('\'', "\"")
+            .replace('\\', "/");
+        // `graphhelm-cli = ..`, `graphhelm.workspace = ..` and `dependencies.graphhelm-cli = ..`.
+        let app = |part: &str| matches!(part.trim_matches('"'), "graphhelm-cli" | "graphhelm");
+        let names_app = table_dependency(entry).map_or_else(
+            || compact.split('=').next().unwrap_or("").split('.').any(app),
+            app,
+        ) || compact.match_indices("apps/").any(|(at, _)| {
+            !compact[..at].ends_with(|c: char| c.is_alphanumeric() || c == '-' || c == '_')
+        }) || ["graphhelm-cli", "graphhelm"]
+            .iter()
+            .any(|name| compact.contains(&format!("package=\"{name}\"")));
+        if names_app {
+            judge(
+                report,
+                &Site {
+                    path: &file.path,
+                    line: *number,
+                    raw,
+                    above: None,
+                    today,
+                },
+                INWARD_DEPS,
+                "move what core needs into a core crate and let the app depend on it",
+            );
+        }
+    }
+}
+
+/// Whether `raw` is the line that should say what a new Rust or Python file is for, and does not.
+/// Blank lines, a shebang, Rust inner attributes (over one line or several) and a Python coding
+/// line may come first. A Python docstring counts as the comment.
+fn lacks_purpose(language: Language, number: u32, raw: &str, added: &[(u32, String)]) -> bool {
+    let coding = |line: &str| {
+        line.strip_prefix('#').is_some_and(|comment| {
+            let text = comment.trim_start();
+            (comment.contains("-*-") && comment.contains("coding"))
+                || ["coding:", "coding=", "encoding:", "encoding=", "vim:"]
+                    .iter()
+                    .any(|start| text.starts_with(start))
+        })
+    };
+    let preamble = |line: &str| {
+        let line = line.trim_start_matches('\u{feff}');
+        line.trim().is_empty() || line.starts_with("#!") || coding(line)
+    };
+    // Brackets still open in a Rust inner attribute that started on an earlier line.
+    let mut open = 0_usize;
+    let first = added.iter().find(|(_, line)| {
+        if language == Language::Rust && (open > 0 || line.trim_start().starts_with("#![")) {
+            let code = strip(language, line);
+            open = (open + code.matches('[').count()).saturating_sub(code.matches(']').count());
+            return false;
+        }
+        !preamble(line)
+    });
+    let Some((first, _)) = first else {
+        return false;
+    };
+    if *first != number {
+        return false;
+    }
+    let line = raw.trim_start_matches('\u{feff}').trim_start();
+    match language {
+        Language::Rust => !(line.starts_with("//") || line.starts_with("/*")),
+        Language::Python => {
+            let text = line.strip_prefix(['r', 'R', 'u', 'U']).unwrap_or(line);
+            !(line.starts_with('#') || text.starts_with(['"', '\'']))
+        }
+        Language::TypeScript => false,
+    }
+}
+
+/// Whether an added line is a plain comment whose text is a line of code. Doc comments are left
+/// alone, because they carry examples.
+fn commented_out(language: Language, raw: &str) -> bool {
+    let line = raw.trim();
+    let marker = match language {
+        Language::Python => "#",
+        Language::Rust | Language::TypeScript => "//",
+    };
+    let Some(body) = line.strip_prefix(marker) else {
+        return false;
+    };
+    // `///` and `//!` are doc comments; `////` and `##` are plain ones.
+    let body = if language == Language::Python {
+        body.trim_start_matches('#')
+    } else if body.starts_with("//") {
+        body.trim_start_matches('/')
+    } else if body.starts_with('/') || body.starts_with('!') {
+        return false;
+    } else {
+        body
+    };
+    let body = body.trim();
+    match language {
+        Language::Python => python_code(body),
+        Language::Rust | Language::TypeScript => braced_code(language, body),
+    }
+}
+
+/// Whether two plain words stand side by side outside a string: `the caller` is prose, while code
+/// puts a keyword or a sign between two names.
+fn reads_as_prose(language: Language, body: &str) -> bool {
+    const KEYWORDS: &str = " abstract as async await break class const crate declare default delete \
+        dyn else enum export extends extern fn for from function if impl import in instanceof \
+        interface keyof let loop match mod move mut new of pub readonly ref return satisfies \
+        static struct throw trait type typeof unsafe use var void where while yield ";
+    const PYTHON_KEYWORDS: &str = " False None True and is lambda not or ";
+    let plain = |word: &str| {
+        let spaced = format!(" {word} ");
+        !word.is_empty()
+            && word.chars().all(char::is_alphabetic)
+            && !KEYWORDS.contains(&spaced)
+            && !(language == Language::Python && PYTHON_KEYWORDS.contains(&spaced))
+    };
+    let code = strip(language, body);
+    let words: Vec<&str> = code.split_whitespace().collect();
+    words.windows(2).any(|pair| {
+        let second = pair[1]
+            .split(|c: char| !c.is_alphabetic())
+            .next()
+            .unwrap_or("");
+        plain(pair[0].trim_start_matches('(')) && plain(second)
+    })
+}
+
+/// A name, possibly dotted or pathed, at the start of `text`, and what follows it.
+fn leading_name(text: &str) -> (&str, &str) {
+    let end = text
+        .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | ':')))
+        .unwrap_or(text.len());
+    text.split_at(end)
+}
+
+/// What follows the bracket group that opens `text`, or nothing when none opens there or it does
+/// not close. Angle brackets are counted alone, so an arrow inside round brackets closes nothing.
+fn after_group(text: &str) -> Option<&str> {
+    let (opens, closes): (&[char], &[char]) = match text.chars().next()? {
+        '(' | '[' => (&['(', '[', '{'], &[')', ']', '}']),
+        '<' => (&['<'], &['>']),
+        _ => return None,
+    };
+    let mut depth = 0_usize;
+    for (at, character) in text.char_indices() {
+        if opens.contains(&character) {
+            depth += 1;
+        } else if closes.contains(&character) {
+            depth = depth.saturating_sub(1);
+            if depth == 0 {
+                return Some(&text[at + 1..]);
+            }
+        }
+    }
+    None
+}
+
+/// Whether `code`, its strings emptied, is one call or macro call with its chain and nothing
+/// after it: a sentence that only starts with a call is not.
+fn whole_call(code: &str) -> bool {
+    let (name, mut rest) = leading_name(code);
+    let mut called = false;
+    while !name.is_empty() {
+        rest = rest.trim_start_matches(['!', '?']);
+        if rest.is_empty() {
+            return called;
+        }
+        if let Some(after) = after_group(rest) {
+            called = called || rest.starts_with('(') || code[name.len()..].starts_with('!');
+            rest = after;
+        } else if rest.starts_with(['.', ':']) {
+            rest = leading_name(rest).1;
+        } else {
+            break;
+        }
+    }
+    false
+}
+
+/// A line that ends in `{` and opens a block: a `fn` or `function` header; a `struct`, `enum`,
+/// `trait`, `impl`, `mod`, `class` or `interface` header naming one thing, possibly `for`, `extends`
+/// or `implements` another; or a condition or loop holding a sign of code.
+fn braced_header(body: &str) -> bool {
+    let mut rest = body.strip_suffix('{').unwrap_or(body);
+    let prefixes = [
+        "export ",
+        "default ",
+        "pub ",
+        "pub(crate) ",
+        "pub(super) ",
+        "abstract ",
+        "unsafe ",
+        "async ",
+    ];
+    while let Some(after) = prefixes.iter().find_map(|word| rest.strip_prefix(word)) {
+        rest = after;
+    }
+    if rest.starts_with("fn ") || rest.starts_with("function ") {
+        return rest.contains('(');
+    }
+    let mut words = rest.split_whitespace();
+    let kind = words.next().unwrap_or("").split('<').next();
+    let names: Vec<&str> = words.collect();
+    let declares = kind.is_some_and(|kind| {
+        [
+            "struct",
+            "enum",
+            "trait",
+            "impl",
+            "mod",
+            "class",
+            "interface",
+        ]
+        .contains(&kind)
+    }) && matches!(
+        names.as_slice(),
+        [_] | [_, "for" | "extends" | "implements", _]
+    );
+    declares
+        || (["if ", "while ", "match ", "for ", "} else "]
+            .iter()
+            .any(|word| body.starts_with(word))
+            && ["(", "==", "!=", "&&", "||"]
+                .iter()
+                .any(|sign| body.contains(sign)))
+}
+
+fn braced_code(language: Language, body: &str) -> bool {
+    if body.ends_with('{') {
+        return braced_header(body);
+    }
+    let Some(statement) = body.strip_suffix(';') else {
+        return false;
+    };
+    !reads_as_prose(language, body) && braced_statement(language, statement)
+}
+
+/// Whether the text before a `;` is one statement. A leading `if (..)`, `await`, `throw` or `new`
+/// is set aside and what follows is read.
+fn braced_statement(language: Language, statement: &str) -> bool {
+    let code = strip(language, statement);
+    let mut rest = code.trim();
+    loop {
+        let after = rest
+            .strip_prefix("if ")
+            .and_then(|condition| after_group(condition.trim_start()))
+            .or_else(|| {
+                ["await ", "throw ", "new "]
+                    .iter()
+                    .find_map(|word| rest.strip_prefix(word))
+            });
+        let Some(after) = after else {
+            break;
+        };
+        rest = after.trim_start();
+    }
+    if matches!(rest, "return" | "break" | "continue") {
+        return true;
+    }
+    let keywords = [
+        "let ", "const ", "var ", "use ", "import ", "return ", "pub ", "export ",
+    ];
+    if let Some(value) = keywords.iter().find_map(|word| rest.strip_prefix(word)) {
+        return !value.contains(' ')
+            || ["=", "(", "::", "{"]
+                .iter()
+                .any(|sign| value.contains(sign));
+    }
+    let (name, after) = leading_name(rest);
+    whole_call(rest)
+        || (!name.is_empty()
+            && [" = ", " += ", " -= "]
+                .iter()
+                .any(|sign| after.starts_with(sign)))
+}
+
+fn single(text: &str) -> bool {
+    !text.trim().is_empty() && !text.trim().contains(' ')
+}
+
+/// Whether what stands between `if`, `elif` or `while` and its `:` holds a sign of code. A bare
+/// name cannot be told from a word of a sentence, so it is not read.
+fn python_condition(condition: &str) -> bool {
+    let text = condition.strip_prefix("not ").unwrap_or(condition);
+    let compares = [" == ", " != ", " >= ", " <= ", " > ", " < "]
+        .iter()
+        .any(|sign| text.contains(sign));
+    let none = text
+        .strip_suffix(" is None")
+        .or_else(|| text.strip_suffix(" is not None"));
+    (single(text) && text.contains(['.', '_', '(', '[']) && !text.ends_with('.'))
+        || whole_call(text)
+        || (compares && !reads_as_prose(Language::Python, text))
+        || none.is_some_and(single)
+}
+
+/// Whether the right side of an assignment to `target` is code and not the rest of a sentence.
+fn python_value(target: &str, value: &str) -> bool {
+    let closed =
+        value.ends_with([')', ']', '}', '"', '\'']) || value.chars().all(|c| c.is_ascii_digit());
+    (closed && !reads_as_prose(Language::Python, value))
+        || (target.contains('.') && single(value) && !value.ends_with(['.', ',', ':']))
+}
+
+fn python_code(body: &str) -> bool {
+    if let Some(rest) = body
+        .strip_prefix("def ")
+        .or_else(|| body.strip_prefix("class "))
+    {
+        // `def name(` or `class Name:`; a sentence goes on with another word.
+        let after = rest.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
+        return body.ends_with(':')
+            && after.len() < rest.len()
+            && (after == ":" || after.starts_with('('));
+    }
+    if let Some(rest) = body.strip_prefix("import ") {
+        return rest.split(',').all(single);
+    }
+    if let Some(rest) = body.strip_prefix("from ") {
+        return rest
+            .split_once(" import ")
+            .is_some_and(|(module, names)| single(module) && names.split(',').all(single));
+    }
+    let stripped = strip(Language::Python, body);
+    let code = stripped.trim();
+    if let Some(rest) = code.strip_prefix("return ") {
+        return matches!(rest, "True" | "False" | "None")
+            || (single(rest) && rest.contains(['(', '.', '[']) && !rest.ends_with('.'))
+            || whole_call(rest);
+    }
+    if let Some(rest) = ["if ", "elif ", "while "]
+        .iter()
+        .find_map(|word| code.strip_prefix(word))
+    {
+        return rest.strip_suffix(':').is_some_and(python_condition);
+    }
+    let call = ["await ", "raise "]
+        .iter()
+        .find_map(|word| code.strip_prefix(word))
+        .unwrap_or(code);
+    if whole_call(call) {
+        return true;
+    }
+    let (name, rest) = leading_name(code);
+    !name.is_empty()
+        && [" = ", " += ", " -= "]
+            .iter()
+            .find_map(|sign| rest.strip_prefix(sign))
+            .is_some_and(|value| python_value(name, value))
+}
+
+/// Whether an `export` line holds the word `any` where a type can stand: after `: < | & , [ ( = ?`,
+/// `=>`, `...` or `as`, `extends`, `satisfies`, `keyof`, `readonly`, `is`, `in`, and before
+/// punctuation that can follow a type or the end of the line. A property, method, declaration or
+/// `export { .. }` name is not one; a value named `any` in those places cannot be told from the type.
+fn any_type(code: &str) -> bool {
+    let code = without_block_comments(code);
+    let exported = code.trim_start().trim_start_matches("export").trim_start();
+    if exported.starts_with('{') || exported.starts_with("type {") {
+        return false;
+    }
+    code.match_indices("any").any(|(at, _)| {
+        let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+        let (before, after) = (&code[..at], &code[at + 3..]);
+        if before.ends_with(word) || after.starts_with(word) {
+            return false;
+        }
+        let (before, after) = (before.trim_end(), after.trim_start());
+        let last = &before[before.trim_end_matches(word).len()..];
+        let next = &after[..after.len() - after.trim_start_matches(word).len()];
+        // `{ any: T }` names a property; `T extends U ? any : V` does not.
+        let property = (after.starts_with(':') || after.starts_with("?:"))
+            && (before.ends_with(['{', '(', ',', ';']) || last == "readonly");
+        let opens = before.ends_with([':', '<', '|', '&', ',', '[', '(', '=', '?'])
+            || before.ends_with("=>")
+            || before.ends_with("...")
+            || matches!(
+                last,
+                "as" | "extends" | "satisfies" | "keyof" | "readonly" | "is" | "in"
+            );
+        let closes = after.is_empty()
+            || after.starts_with([
+                ';', ',', ')', ']', '}', '>', '|', '&', '[', '=', '{', '?', ':',
+            ])
+            || matches!(next, "as" | "extends" | "satisfies" | "is")
+            // A cast may be an operand: `value as any + 1`.
+            || (last == "as"
+                && (after.starts_with(['+', '-', '*', '/', '%', '^'])
+                    || after.starts_with("!=")
+                    // `a as any < b`; `<b>` in JSX text opens a tag instead.
+                    || after
+                        .strip_prefix('<')
+                        .is_some_and(|rest| rest.starts_with([' ', '=', '<']))
+                    || matches!(next, "instanceof" | "in")));
+        opens && closes && !property
+    })
+}
+
+/// `code` without its `/* .. */` comments; one left open ends the line.
+fn without_block_comments(code: &str) -> String {
+    let mut out = String::with_capacity(code.len());
+    let mut rest = code;
+    while let Some((head, comment)) = rest.split_once("/*") {
+        out.push_str(head);
+        out.push(' ');
+        rest = comment.split_once("*/").map_or("", |(_, tail)| tail);
+    }
+    out.push_str(rest);
+    out
 }
 
 fn finding(rule: &str, path: &str, line: u32, raw: &str, fix: &str) -> Finding {
@@ -161,6 +651,7 @@ fn finding(rule: &str, path: &str, line: u32, raw: &str, fix: &str) -> Finding {
 
 struct AddedFile {
     path: String,
+    is_new: bool,
     /// (line number at the head, text without the leading `+`).
     added: Vec<(u32, String)>,
 }
@@ -170,10 +661,16 @@ fn added_lines(diff: &str) -> Vec<AddedFile> {
     let mut files: Vec<AddedFile> = Vec::new();
     let mut next: u32 = 0;
     let mut in_hunk = false;
+    let mut pending_new = false;
     for raw in diff.lines() {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         if line.starts_with("diff --git ") {
             in_hunk = false;
+            pending_new = false;
+            continue;
+        }
+        if !in_hunk && (line.starts_with("new file mode") || line == "--- /dev/null") {
+            pending_new = true;
             continue;
         }
         if let Some(path) = line.strip_prefix("+++ ") {
@@ -184,6 +681,7 @@ fn added_lines(diff: &str) -> Vec<AddedFile> {
             }
             files.push(AddedFile {
                 path: path.strip_prefix("b/").unwrap_or(path).to_owned(),
+                is_new: pending_new,
                 added: Vec::new(),
             });
             continue;
@@ -220,7 +718,8 @@ fn cfg_test_lines(lines: &[&str]) -> Vec<bool> {
     let mut inside = vec![false; lines.len()];
     let mut index = 0;
     while index < lines.len() {
-        if !lines[index].trim_start().starts_with("#[cfg(test)]") {
+        let attribute = lines[index].trim_start();
+        if !attribute.starts_with("#[cfg(test)]") && !attribute.starts_with("#[cfg(all(test") {
             index += 1;
             continue;
         }
@@ -394,6 +893,12 @@ fn rules(
             }
         }
         Language::TypeScript => {
+            if trimmed.starts_with("export ") && any_type(code) {
+                found.push((
+                    TYPED_BOUNDARY,
+                    "name the type, or take unknown and narrow it, instead of exporting any",
+                ));
+            }
             let thrown = raw.trim().strip_prefix("throw ").map(str::trim_start);
             if thrown.is_some_and(|value| {
                 value.starts_with(['"', '\'', '`', '{'])

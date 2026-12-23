@@ -19,7 +19,7 @@ and drops the ones that only helped a human eye.
 | Clean Code | comments are a failure, code explains itself | adapted: a comment carries only the why (`keel.comments`), and every file carries one purpose line (`keel.purpose`) |
 | Clean Code | leave the campsite cleaner | dropped: it pulls the agent out of its card; a neighbour's defect is named in the pull request |
 | Pragmatic Programmer | DRY | adapted: no duplicate knowledge, abstraction on the third copy, a linked same-name second copy |
-| Pragmatic Programmer | do not program by coincidence | kept: the cause comes before the fix (`keel.cause`) |
+| Pragmatic Programmer | do not program by coincidence | kept as guidance, with no rule: a fix explains its cause before its change, and no check can tell a fix from the diff, card and body |
 | Pragmatic Programmer | orthogonality | kept as cohesion: split what never talks, merge what always changes together |
 | Extreme Programming | YAGNI, simple design | kept: add only what the promise needs |
 | Extreme Programming | test first | adapted: the order is not checkable, so a test earns its place by catching a deliberate break, whenever it was written; the cheapest observer that proves the promise; a standalone unit test only as a regression test, except formats, security and pure algorithms |

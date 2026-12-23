@@ -143,11 +143,15 @@ the host loaded its plugin or MCP registration; step 7 checks the host connectio
 
 ## 5. Install the plugin in each requested host
 
+Install `graphhelm` and `keel` together: GraphHelm's texts tell the agent to load Keel's skills,
+and the `keel` plugin is what holds them.
+
 ### Claude Code
 
 ```sh
 claude plugin marketplace add stabem/GraphHelm
 claude plugin install graphhelm@graphhelm
+claude plugin install keel@graphhelm
 ```
 
 ### Codex
@@ -155,6 +159,7 @@ claude plugin install graphhelm@graphhelm
 ```sh
 codex plugin marketplace add stabem/GraphHelm
 codex plugin add graphhelm@graphhelm
+codex plugin add keel@graphhelm
 codex plugin add graphhelm-codex-hooks@graphhelm
 ```
 
@@ -172,6 +177,7 @@ host; a running session keeps the plugin it started with.
 ```sh
 claude plugin marketplace update graphhelm
 claude plugin update graphhelm@graphhelm
+claude plugin update keel@graphhelm
 ```
 
 Codex has no `plugin update`: refresh the marketplace snapshot, then remove and add the plugin
@@ -189,8 +195,8 @@ folder) with `git rev-parse origin/main` of `stabem/GraphHelm`.
 
 In the new session, the first context line says `GraphHelm FRESH` when the briefing was read, or `briefing deferred (slow host)` when the host was too slow to read it in time.
 
-The main plugin brings the `graphhelm-guide`, `graphhelm-setup` and `graphhelm-resume` skills.
-In Claude Code it also registers the main `graphhelm` MCP server; in Codex it does not, so step 6b
+The main plugin brings the `graphhelm-guide`, `graphhelm-setup` and `graphhelm-resume` skills; the
+`keel` plugin brings the Keel skills, its three agents and its hooks. In Claude Code it also registers the main `graphhelm` MCP server; in Codex it does not, so step 6b
 is required there. It does **not** install the CLI or start the Runtime: steps 2 and 4 do that. The hooks companion's task-handoff MCP is a separate
 surface; it does not replace the main Runtime tools.
 
@@ -237,24 +243,22 @@ PATH.
 
 ### Keel and Journey-Proven Development skills
 
-When adopting the Keel/JPD development method, install its two companion packages and the `keel`
-plugin, which holds Keel's skills, in each requested host. The main plugin and the Codex hooks
-companion do not contain these skills.
+When adopting the Keel/JPD development method, install its two companion packages in each requested
+host, beside the `keel` plugin installed above. The main plugin, `keel` and the Codex hooks
+companion do not contain these packages' skills.
 
 ```sh
 # Claude Code
 claude plugin install graphhelm-development-contracts@graphhelm
 claude plugin install graphhelm-jpd@graphhelm
-claude plugin install keel@graphhelm
 
 # Codex
 codex plugin add graphhelm-development-contracts@graphhelm
 codex plugin add graphhelm-jpd@graphhelm
-codex plugin add keel@graphhelm
 ```
 
-**Verify** with `claude plugin details graphhelm-development-contracts@graphhelm`,
-`claude plugin details graphhelm-jpd@graphhelm` and `claude plugin details keel@graphhelm`, or
+**Verify** with `claude plugin details graphhelm-development-contracts@graphhelm` and
+`claude plugin details graphhelm-jpd@graphhelm`, or
 `codex plugin list --marketplace graphhelm --json`. Confirm the installed companion packages and their skill inventory. In step 7, start
 a fresh session and confirm that Keel and the JPD skill family are discoverable in that host.
 Report installed bytes, session discovery, and observed invocation separately. None proves
@@ -272,19 +276,24 @@ graphhelm skills sync --host codex             # install or update
 The home defaults to `CODEX_HOME`, then `~/.codex` (`--home <dir>` overrides). Each Keel/JPD
 package pinned in `extensions/releases/` is installed whole as `<home>/skills/<package-id>/` (its
 skills cite package files such as `../../schemas/...`), after checking that the source still
-matches its pin. Each plugin skill is installed as `<home>/skills/<name>/`. It records what it
+matches its pin. Each plugin skill, the six Keel skills included, is installed as
+`<home>/skills/<name>/` when the CLI was built from a source checkout (step 2); a release archive
+carries only the packages. It records what it
 wrote in `<home>/skills/.graphhelm-skills.json` and reports `added`, `updated`, `unchanged`,
 `adopted`, `removed`, `modified` and `foreign`. It never writes a directory it did not install
 (`foreign`; one already holding the exact bundled bytes is `adopted`), never overwrites a hand
 edit (`modified`), and removes an entry dropped from the bundle only when it still holds the bytes
 it wrote. Run it again after updating GraphHelm. Old flat hand copies of package skills (for
 example `skills/implement`) are reported as `foreign`; remove them by hand, or Codex sees two
-copies. The sync does not copy the `keel` plugin: without it, the skills follow the project's own
-`KEEL.md`.
+copies. From the `keel` plugin the sync copies the skills only, not its agents, hooks or setup
+script, so a synced Keel skill cannot run `setup/keel_setup.py`: it follows the project's own
+`KEEL.md`, or the text bundled in the skill.
 
-**Verify for each requested host:** its plugin list shows `graphhelm` installed and enabled
-(in Claude Code, `/plugin`), and a new session offers the guide skill:
-`/graphhelm:graphhelm-guide` in Claude Code or `$graphhelm-guide` in Codex. Report hook activation
+**Verify for each requested host:** its plugin list shows `graphhelm` and `keel` installed and
+enabled (in Claude Code, `/plugin`), and a new session offers the guide and Keel skills:
+`/graphhelm:graphhelm-guide` and `/keel:keel` in Claude Code, or `$graphhelm-guide` and `$keel` in
+Codex. In a home filled by the sync alone, check `<home>/skills/keel/SKILL.md` instead of the
+plugin list. Report hook activation
 separately if requested; skill availability alone is not evidence of hook execution.
 
 ## 6. Register the MCP in the selected host
@@ -457,7 +466,7 @@ Claude Code or Codex installation.
 
 ### Claude Code, only if requested
 
-- [ ] The `graphhelm` plugin is enabled and its guide skill is available
+- [ ] The `graphhelm` and `keel` plugins are enabled and the guide and Keel skills are available
 - [ ] Exactly one `graphhelm` MCP registration is active (`data.mcpProviders.count` is 1)
 - [ ] A fresh Claude Code session exposes the main GraphHelm tools and `list` answers
 - [ ] If user-scope setup/instruction changes were requested, their exact reviewed plan was
@@ -465,8 +474,8 @@ Claude Code or Codex installation.
 
 ### Codex, only if requested
 
-- [ ] The `graphhelm` plugin is enabled and its guide skill is available; the hooks companion
-      is installed when needed by that Codex version
+- [ ] The `graphhelm` and `keel` plugins are enabled and the guide and Keel skills are
+      available; the hooks companion is installed when needed by that Codex version
 - [ ] The reviewed `[mcp_servers.graphhelm]` configuration is present exactly once, with the
       intended project selection and unrelated settings preserved
 - [ ] A fresh Codex session exposes the main GraphHelm tools and `list` answers

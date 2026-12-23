@@ -1,8 +1,8 @@
 //! `graphhelm skills sync --host codex` (#355): installs the bundled GraphHelm skills into a
 //! Codex home and keeps them current. The bundle is located through the same pinned release file
 //! `setup` installs packages from (`release_packages`): each pinned package is installed whole as
-//! `skills/<package-id>/` (Codex finds the nested `skills/*/SKILL.md`), and each skill of the two
-//! plugin skill roots shipped beside it as `skills/<name>/`.
+//! `skills/<package-id>/` (Codex finds the nested `skills/*/SKILL.md`), and each skill of the
+//! plugin skill roots beside it as `skills/<name>/`.
 //!
 //! Ownership is a manifest at `<home>/skills/.graphhelm-skills.json` naming every skill this
 //! command wrote and the digest of the bytes it wrote. A directory the manifest does not name is
@@ -23,10 +23,11 @@ const COMMAND: &str = "skills.sync";
 const SOURCE: &str = "skills-cli";
 const MANIFEST: &str = ".graphhelm-skills.json";
 const SCHEMA: &str = "graphhelm.skills-manifest/1";
-/// The plugin skill roots shipped beside the extension packages, relative to the bundle root.
-const PLUGIN_ROOTS: [&str; 2] = [
+/// The plugin skill roots beside the extension packages, relative to the bundle root.
+const PLUGIN_ROOTS: [&str; 3] = [
     "plugins/graphhelm/skills",
     "examples/chat-surface/claude-code-plugin/skills",
+    "plugins/keel/skills",
 ];
 
 pub(super) fn sync(home: Option<&Path>, dry_run: bool) -> Outcome {

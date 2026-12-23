@@ -1,6 +1,6 @@
 ---
 name: journey-prove
-description: "Prove mapped journeys: start the app as a reproducible fixture, ask the owner to approve the flows, install the deterministic browser observer, replay every approved flow with graphhelm journey replay, fix drift until green, read the map, and deliver the proof. Agents never approve a flow, except the keel-journey-qa skill acting on the owner's explicit delegation, and only when all seven of its points pass. Use when a project has .graphhelm/journeys/*.journey.yaml and the question is whether the journeys work now, at this revision."
+description: "Use when you ask whether the journeys still work, like 'does the signup still work?', before a PR that touches a screen, right after journeys are first mapped, when the map shows stale or unknown steps, or when a replay step fails. Leaves replay results and screenshots as proof. Agents never approve a flow; only keel-journey-qa may, on the owner's explicit delegation, when all seven of its points pass. With no journeys written yet, use journey-map; to define a new behaviour before it is built, use journey-contract."
 ---
 
 # Journey prove

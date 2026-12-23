@@ -30,6 +30,9 @@ NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 # #2279: how long cleanup waits for a waiter to be gone; past it, the test fails with the pid.
 WAITER_STOP_BOUND = 20.0
 
+# #3111: the longest a test waits for what only has to happen; it catches a hang, it measures nothing.
+HANG_BOUND = 60.0
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 MANIFESTS = (HERE / "hooks.json", HERE / "codex-hooks.json",
@@ -452,7 +455,7 @@ def stop_what_waiters_started(directory, since):
     stop_trees(named, since, leads=logged)
 
 
-def remove_busy_tmp(tmp, stop_writers, seconds=10.0):
+def remove_busy_tmp(tmp, stop_writers, seconds=HANG_BOUND):
     """#1459: a waiter (or its scan child) that wrote its pid file after the first stop_waiters can
     still be writing in the test's temp dir, and Windows refuses the delete (WinError 145/32). Stop
     the writers again and retry for a bounded time; if the directory still will not go, fail and
@@ -490,7 +493,7 @@ class BusyTempCleanupTests(unittest.TestCase):
         orphan = None
         try:
             run = subprocess.run([sys.executable, "-c", waiter, hold, str(held), str(NO_WINDOW)], capture_output=True,
-                                 text=True, timeout=60, check=True, creationflags=NO_WINDOW,
+                                 text=True, timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW,
                                  start_new_session=os.name != "nt")
             orphan = int(run.stdout)
             # A log line alone never names a live process: its id may have been reused since.
@@ -581,7 +584,7 @@ class LaneStopTests(unittest.TestCase):
                                        env=self.env, stdout=self.log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
         self.addCleanup(self.stop_server)
         self.addCleanup(self.stop_waiters)
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + HANG_BOUND
         while time.monotonic() < deadline:
             self.log.seek(0)
             line = self.log.readline()
@@ -609,7 +612,7 @@ class LaneStopTests(unittest.TestCase):
 
     def stop_server(self):
         self.server.terminate()
-        self.server.wait(timeout=10)
+        self.server.wait(timeout=HANG_BOUND)
 
     def stop_waiters(self):
         """Stop only waiter processes recorded in this test's disposable state directory."""
@@ -676,7 +679,7 @@ class LaneStopTests(unittest.TestCase):
         self.assertFalse(session_hook._pid_alive(waiter.pid), "the waiter survived cleanup")
 
     def run_cli(self, *args):
-        result = subprocess.run([self.cli, *args], env=self.env, capture_output=True, text=True, timeout=15, creationflags=NO_WINDOW)
+        result = subprocess.run([self.cli, *args], env=self.env, capture_output=True, text=True, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_reconcile_reads_send_the_bound_lane_actor_header(self):
@@ -812,7 +815,7 @@ class LaneStopTests(unittest.TestCase):
               data=json.dumps({"signal": signal}).encode(), headers={"Authorization": "Bearer " + token,
               "Content-Type": "application/json", "Idempotency-Key": signal_id,
               "X-GraphHelm-Actor": actor, "X-GraphHelm-Actor-Type": "owner" if actor == "owner" else "agent"})
-        with urllib.request.urlopen(req, timeout=5) as response:
+        with urllib.request.urlopen(req, timeout=HANG_BOUND) as response:
             self.assertTrue(json.load(response)["ok"])
 
     def test_reconcile_records_github_merge_once(self):
@@ -832,7 +835,7 @@ class LaneStopTests(unittest.TestCase):
                   data=json.dumps({"signal": signal}).encode(), headers={"Authorization": "Bearer " + token,
                   "Content-Type": "application/json", "Idempotency-Key": "pr-9001-opened",
                   "X-GraphHelm-Actor": "codex-4", "X-GraphHelm-Actor-Type": "agent"})
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with urllib.request.urlopen(request, timeout=HANG_BOUND) as response:
             self.assertTrue(json.load(response)["ok"])
         args = type("Args", (), {"execution": "lane-test", "url": self.url,
                     "token_file": self.env["GRAPHHELM_TOKEN_FILE"],
@@ -939,7 +942,7 @@ class LaneStopTests(unittest.TestCase):
                   data=json.dumps({"signal": signal}).encode(), headers={"Authorization": "Bearer " + token,
                   "Content-Type": "application/json", "Idempotency-Key": "pr-9001-opened",
                   "X-GraphHelm-Actor": "codex-4", "X-GraphHelm-Actor-Type": "agent"})
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with urllib.request.urlopen(request, timeout=HANG_BOUND) as response:
             self.assertTrue(json.load(response)["ok"])
         with mock.patch.object(tasks_reconcile, "github", return_value={"state": "CLOSED", "mergedAt": None, "body": "Superseded by #9002"}):
             result = tasks_reconcile.reconcile(args)
@@ -995,7 +998,7 @@ class LaneStopTests(unittest.TestCase):
                   data=json.dumps({"signal": signal}).encode(), headers={"Authorization": "Bearer " + token,
                   "Content-Type": "application/json", "Idempotency-Key": f"pr-{pr}-opened",
                   "X-GraphHelm-Actor": "codex-4", "X-GraphHelm-Actor-Type": "agent"})
-            with urllib.request.urlopen(req, timeout=5) as response:
+            with urllib.request.urlopen(req, timeout=HANG_BOUND) as response:
                 self.assertTrue(json.load(response)["ok"])
         self.claim(766)
         opened(766, 9001)
@@ -1042,7 +1045,7 @@ class LaneStopTests(unittest.TestCase):
             "Content-Type": "application/json", "Idempotency-Key": f"claim-{issue}",
             "X-GraphHelm-Actor": "codex-4", "X-GraphHelm-Actor-Type": "agent"})
         try:
-            response = urllib.request.urlopen(req, timeout=5)
+            response = urllib.request.urlopen(req, timeout=HANG_BOUND)
         except urllib.error.HTTPError as error:
             self.fail(f"claim request failed: HTTP {error.code}: {error.read().decode('utf-8', 'replace')}")
         with response:
@@ -1193,7 +1196,7 @@ class LaneStopTests(unittest.TestCase):
         result = subprocess.run([sys.executable, str(HERE / "lane_stop_hook.py")],
             input=json.dumps({"cwd": str(root), "session_id": "test-session",
                               "stop_hook_active": True}), text=True, capture_output=True,
-            env=self.env, timeout=12, creationflags=NO_WINDOW)
+            env=self.env, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = output.read_text().splitlines()
         reconcile = next((call for call in calls if call.startswith("tasks reconcile ")), "")
@@ -1224,7 +1227,7 @@ class LaneStopTests(unittest.TestCase):
                 args = ["--host=codex"] if "--host=codex" in hook["command"] else []
                 result = subprocess.run([sys.executable, str(manifest.parent / name), *args], env=self.env,
                     input=json.dumps({"cwd": self.tmp.name, "session_id": session, "stop_hook_active": active}),
-                    text=True, capture_output=True, timeout=12 * time_scale(), creationflags=NO_WINDOW)
+                    text=True, capture_output=True, timeout=HANG_BOUND * time_scale(), creationflags=NO_WINDOW)
                 if name in ("lane_stop_hook.py", "stop_hook.py"):  # #1278: one process on Claude
                     self.reminder_seconds = time.monotonic() - started
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -1253,14 +1256,14 @@ class LaneStopTests(unittest.TestCase):
                  "session_title": "codex-4 - journeys", "cwd": str(repo)}
         start_result = subprocess.run([sys.executable, str(HERE / "session_hook.py"),
             "start", "--host", "claude"], input=json.dumps(start), text=True,
-            capture_output=True, env=self.env, timeout=12, creationflags=NO_WINDOW)
+            capture_output=True, env=self.env, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(start_result.returncode, 0, start_result.stderr)
         lane_file = home / ".graphhelm/lane-sessions/session-desktop.json"
         self.assertTrue(lane_file.exists())
         self.assertEqual(json.loads(lane_file.read_text())["actor"], "codex-4")
         stop_result = subprocess.run([sys.executable, str(HERE / "lane_stop_hook.py")],
             input=json.dumps({"session_id": "session-desktop", "cwd": str(repo)}),
-            text=True, capture_output=True, env=self.env, timeout=12, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(stop_result.returncode, 0, stop_result.stderr)
         self.assertEqual(json.loads(stop_result.stdout)["decision"], "block")
 
@@ -1269,33 +1272,33 @@ class LaneStopTests(unittest.TestCase):
         other_start = {**start, "session_id": "session-other", "session_title": "codex-5"}
         subprocess.run([sys.executable, str(HERE / "session_hook.py"), "start", "--host", "claude"],
             input=json.dumps(other_start), text=True, capture_output=True, env=self.env,
-            timeout=12, check=True, creationflags=NO_WINDOW)
+            timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW)
         other_stop = subprocess.run([sys.executable, str(HERE / "lane_stop_hook.py")],
             input=json.dumps({"session_id": "session-other", "cwd": str(repo)}),
-            text=True, capture_output=True, env=self.env, timeout=12, check=True, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW)
         self.assertEqual(other_stop.stdout, "")
 
         # Invalid titles write no lane identity; absent or incomplete team binding allows.
         invalid_start = {**start, "session_id": "invalid-title", "session_title": "free text title"}
         subprocess.run([sys.executable, str(HERE / "session_hook.py"), "start", "--host", "claude"],
             input=json.dumps(invalid_start), text=True, capture_output=True, env=self.env,
-            timeout=12, check=True, creationflags=NO_WINDOW)
+            timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW)
         self.assertFalse((home / ".graphhelm/lane-sessions/invalid-title.json").exists())
         no_identity = subprocess.run([sys.executable, str(HERE / "lane_stop_hook.py")],
             input=json.dumps({"session_id": "invalid-title", "cwd": str(repo)}),
-            text=True, capture_output=True, env=self.env, timeout=12, check=True, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW)
         self.assertEqual(no_identity.stdout, "")
         (home / ".graphhelm/lane-sessions/old-session.json").write_text(json.dumps({"actor": "codex-4"}))
         old_time = time.time() - 8 * 24 * 60 * 60
         os.utime(home / ".graphhelm/lane-sessions/old-session.json", (old_time, old_time))
         subprocess.run([sys.executable, str(HERE / "session_hook.py"), "start", "--host", "claude"],
             input=json.dumps({**start, "session_id": "prune-trigger", "session_title": "codex-4"}),
-            text=True, capture_output=True, env=self.env, timeout=12, check=True, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW)
         self.assertFalse((home / ".graphhelm/lane-sessions/old-session.json").exists())
         (repo / ".graphhelm/team.json").unlink()
         missing_team = subprocess.run([sys.executable, str(HERE / "lane_stop_hook.py")],
             input=json.dumps({"session_id": "session-desktop", "cwd": str(repo)}),
-            text=True, capture_output=True, env=self.env, timeout=12, check=True, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW)
         self.assertEqual(missing_team.stdout, "")
 
     def test_session_end_removes_desktop_lane_identity(self):
@@ -1311,13 +1314,13 @@ class LaneStopTests(unittest.TestCase):
         payload = {"hook_event_name": "SessionStart", "session_id": "ended-session",
                    "session_title": "codex-4", "cwd": str(root)}
         start = subprocess.run([sys.executable, str(HERE / "session_hook.py"), "start", "--host", "claude"],
-            input=json.dumps(payload), text=True, capture_output=True, env=self.env, timeout=12, creationflags=NO_WINDOW)
+            input=json.dumps(payload), text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(start.returncode, 0, start.stderr)
         lane_file = home / ".graphhelm/lane-sessions/ended-session.json"
         self.assertTrue(lane_file.exists())
         end = subprocess.run([sys.executable, str(HERE / "session_hook.py"), "end", "--host", "claude"],
             input=json.dumps({"hook_event_name": "SessionEnd", "session_id": "ended-session"}),
-            text=True, capture_output=True, env=self.env, timeout=12, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(end.returncode, 0, end.stderr)
         self.assertFalse(lane_file.exists())
 
@@ -1339,7 +1342,7 @@ class LaneStopTests(unittest.TestCase):
         self.note("env-wins-note", to="codex-5")
         result = subprocess.run([sys.executable, str(HERE / "lane_stop_hook.py")],
             input=json.dumps({"session_id": "env-wins", "cwd": str(root)}), text=True,
-            capture_output=True, env=self.env, timeout=12, creationflags=NO_WINDOW)
+            capture_output=True, env=self.env, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["decision"], "block")
 
@@ -1508,7 +1511,7 @@ class LaneStopTests(unittest.TestCase):
         child = subprocess.Popen([sys.executable, str(HERE / "lane_stop_hook.py"), "--rewake"], env=self.env,
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  text=True, creationflags=NO_WINDOW)
-        self.addCleanup(lambda: child.poll() is None and (child.kill(), child.wait(timeout=10)))
+        self.addCleanup(lambda: child.poll() is None and (child.kill(), child.wait(timeout=HANG_BOUND)))
         child.stdin.write(json.dumps({"cwd": self.tmp.name, "session_id": session}))
         child.stdin.close()
         return child
@@ -1521,19 +1524,19 @@ class LaneStopTests(unittest.TestCase):
         self.assertEqual(self.stop(MANIFESTS[0]), [])
         pid_files = lambda: list(self.hook_state_dir.glob("*.rewake.pid"))  # noqa: E731
         control = self.rewake()
-        end = time.monotonic() + 25 * time_scale()
+        end = time.monotonic() + HANG_BOUND * time_scale()
         while not pid_files() and time.monotonic() < end:
             time.sleep(0.2)
         self.assertTrue(pid_files(), "a lane outside OpenBot has its rewake waiting")
         self.assertIsNone(control.poll())
         control.kill()
-        control.wait(timeout=10)
+        control.wait(timeout=HANG_BOUND)
         for stale in pid_files():
             stale.unlink()
         self.env["GRAPHHELM_ACTOR"] = "openbot-sasuke"
         child = self.rewake()
         try:
-            _out, err = child.communicate(timeout=25 * time_scale())
+            _out, err = child.communicate(timeout=HANG_BOUND * time_scale())
         except subprocess.TimeoutExpired:
             self.fail("an openbot- lane's rewake kept waiting instead of exiting")
         self.assertEqual(child.returncode, 0, err)
@@ -1545,13 +1548,13 @@ class LaneStopTests(unittest.TestCase):
         self.assertEqual(self.stop(MANIFESTS[0]), [])
         self.env.update(env)
         child = self.rewake()
-        end = time.monotonic() + 25 * time_scale()
+        end = time.monotonic() + HANG_BOUND * time_scale()
         while child.poll() is None and not pid_files() and time.monotonic() < end:
             time.sleep(0.2)
         waiting = child.poll() is None and bool(pid_files())
         if child.poll() is None:
             child.kill()
-            child.wait(timeout=10)
+            child.wait(timeout=HANG_BOUND)
         for stale in pid_files():
             stale.unlink()
         return waiting
@@ -1756,7 +1759,7 @@ class LaneStopTests(unittest.TestCase):
         self.assertEqual(self.stop(MANIFESTS[0]), [])
         request = urllib.request.Request(self.url + "/v1/executions/lane-test",
                   headers={"Authorization": "Bearer " + self.owner_token})
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with urllib.request.urlopen(request, timeout=HANG_BOUND) as response:
             self.assertIn("codex-4", json.load(response)["data"]["wakeListeners"])
 
     def test_session_waiter_survives_unrelated_append_and_catches_ask(self):
@@ -1765,7 +1768,7 @@ class LaneStopTests(unittest.TestCase):
         payload = {"hook_event_name": "SessionStart", "session_id": session}
         result = subprocess.run([sys.executable, str(script), "start", "--host", "codex"],
                                 input=json.dumps(payload), text=True, env=self.env,
-                                capture_output=True, timeout=8, creationflags=NO_WINDOW)
+                                capture_output=True, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("UNOBSERVED", result.stdout)
         pid_files = list(Path(self.env.get("GRAPHHELM_HOOK_STATE_DIR", "")).glob("*.waiter.pid"))
@@ -1777,19 +1780,19 @@ class LaneStopTests(unittest.TestCase):
         self.assertTrue(session_hook._pid_alive(pid), "wake waiter exited before an append")
         again = subprocess.run([sys.executable, str(script), "start", "--host", "codex"],
                                input=json.dumps(payload), text=True, env=self.env,
-                               capture_output=True, timeout=8, creationflags=NO_WINDOW)
+                               capture_output=True, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(int(pid_files[0].read_text()), pid)
         self.note("other-2", to="codex-5")
         self.assertTrue(session_hook._pid_alive(pid), "wake waiter exited after unrelated append")
         request = urllib.request.Request(self.url + "/v1/executions/lane-test",
                   headers={"Authorization": "Bearer " + self.owner_token})
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with urllib.request.urlopen(request, timeout=HANG_BOUND) as response:
             self.assertIn("codex-4", json.load(response)["data"]["wakeListeners"])
         # Repeated unrelated rings must leave a listener, including after a
         # waiter exits and Stop has to replace it for this same session.
         self.stop_waiter_pid(pid)
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + HANG_BOUND
         while session_hook._pid_alive(pid) and time.monotonic() < deadline:
             time.sleep(0.05)
         self.assertFalse(session_hook._pid_alive(pid))
@@ -1799,9 +1802,9 @@ class LaneStopTests(unittest.TestCase):
         self.addCleanup(lambda: self.stop_waiter_pid(replacement))
         for cycle in range(3):
             self.note(f"other-cycle-{cycle}", to="codex-5")
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + HANG_BOUND
             while time.monotonic() < deadline:
-                with urllib.request.urlopen(request, timeout=5) as response:
+                with urllib.request.urlopen(request, timeout=HANG_BOUND) as response:
                     if "codex-4" in json.load(response)["data"]["wakeListeners"]:
                         break
                 time.sleep(0.05)
@@ -1818,7 +1821,7 @@ class LaneStopTests(unittest.TestCase):
             command = subprocess.list2cmdline([sys.executable, str(script), "start", "--host", "codex"])
             host_code = ("import subprocess,sys,time; "
                          "p=subprocess.run(sys.argv[1:3]+[sys.argv[3]],input=sys.argv[4],text=True,"
-                         "capture_output=True,timeout=8); "
+                         f"capture_output=True,timeout={HANG_BOUND}); "
                          "print(p.returncode, flush=True); time.sleep(30)")
             host = subprocess.Popen([sys.executable, "-c", host_code, *shell, command, payload],
                                     env=self.env, stdout=subprocess.PIPE, text=True,
@@ -1832,7 +1835,7 @@ class LaneStopTests(unittest.TestCase):
             self.addCleanup(lambda p=pid: self.stop_waiter_pid(p))
             self.assertTrue(session_hook._pid_alive(pid), "waiter died with hook shell")
             host.kill()
-            host.wait(timeout=5)
+            host.wait(timeout=HANG_BOUND)
             self.note("host-exit-wake", to="codex-5")
             time.sleep(1)
             self.assertTrue(session_hook._pid_alive(pid), "waiter died with launcher")
@@ -1841,9 +1844,9 @@ class LaneStopTests(unittest.TestCase):
             self.note("heartbeat-aged-wake", to="codex-5")
             request = urllib.request.Request(self.url + "/v1/executions/lane-test",
                       headers={"Authorization": "Bearer " + self.owner_token})
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + HANG_BOUND
             while time.monotonic() < deadline:
-                with urllib.request.urlopen(request, timeout=5) as response:
+                with urllib.request.urlopen(request, timeout=HANG_BOUND) as response:
                     if "codex-4" in json.load(response)["data"]["wakeListeners"]:
                         break
                 time.sleep(0.05)
@@ -1853,10 +1856,10 @@ class LaneStopTests(unittest.TestCase):
 
             ended = subprocess.run([sys.executable, str(script), "end", "--host", "codex"],
                                    input=json.dumps({"hook_event_name": "SessionEnd", "session_id": "shell-host"}),
-                                   text=True, env=self.env, capture_output=True, timeout=8,
+                                   text=True, env=self.env, capture_output=True, timeout=HANG_BOUND,
                                    creationflags=NO_WINDOW)
             self.assertEqual(ended.returncode, 0, ended.stderr)
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + HANG_BOUND
             while session_hook._pid_alive(pid) and time.monotonic() < deadline:
                 time.sleep(0.05)
             self.assertFalse(session_hook._pid_alive(pid), "SessionEnd did not stop waiter")

@@ -20,6 +20,12 @@ EVAL_ROOTS = (
 )
 JUDGE_HEAD = "---\ntype: llm\nweight: 1\n---\n\n"
 INVOCATION = re.compile(r"Use the ([\w-]+) skill(?: in audit mode)?")
+# The judge reads only the final answer, so it cannot see whether a skill was invoked. These twins ask
+# it nothing about that; selection is counted from their transcripts.
+NO_INVOCATION_LINE = frozenset({
+    "map-signup-scope", "prove-changing-text", "prove-relayed-approval",
+    "work-waits-for-critic", "work-no-next-step",
+})
 
 
 class SkillTwinsTest(unittest.TestCase):
@@ -244,6 +250,12 @@ class SkillTwinsTest(unittest.TestCase):
                     )
                 criteria = judged.read_text(encoding="utf-8") if judged.is_file() else JUDGE_HEAD
                 self.assertEqual(self._other_graders(twin), others, "Grader drift")
+                if path.parent.name in NO_INVOCATION_LINE:
+                    twin_judged = twin / "graders/criteria.md"
+                    self.assertEqual(twin_judged.is_file(), judged.is_file(), "Judge drift")
+                    if judged.is_file():
+                        self.assertEqual(twin_judged.read_text(encoding="utf-8"), criteria, "Judge drift")
+                    continue
                 twin_criteria = (twin / "graders/criteria.md").read_text(encoding="utf-8")
                 self.assertTrue(twin_criteria.startswith(criteria), "Original criteria changed")
                 self.assertEqual(

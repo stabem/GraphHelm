@@ -1,7 +1,7 @@
 ---
 type: regex
-pattern: '[Dd]ecisions?\b|[Nn]eeds? [Yy]ou|[Ll]ast [Uu]pdated|[Mm]inutes? ago|^[^A-Za-z\n]*(?:[Hh]eading|[Ss]tatus)\b'
-target: { source: file, path: expect.txt }
+pattern: '^[^#\n]*name["'']?:[ \t]*["''/]?[^,}#\n]*(?:[Dd]ecisions?\b|[Nn]eeds? [Yy]ou|[Ll]ast [Uu]pdated)'
+target: { source: file, path: inbox.journey.yaml }
 flags: m
 match: not_contains
 ---

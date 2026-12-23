@@ -38,6 +38,8 @@ pub(super) fn findings(
 
 /// The list in one `cat-file --batch` answer: `None` when the base has no such file, an error when
 /// what is there cannot be read as the list. An answer that is cut short is no answer at all.
+/// `split_batch` cannot read it: it expects each answer to start with the name asked, and git
+/// answers `<base>:<path>` with the blob's id.
 fn listed(answer: &[u8]) -> Option<Option<Result<Vec<String>, String>>> {
     let end = answer.iter().position(|byte| *byte == b'\n')?;
     let header = std::str::from_utf8(&answer[..end]).ok()?;
@@ -66,6 +68,15 @@ fn list_finding(rule: &str, detail: String, blocking: bool) -> Finding {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_git_that_fails_is_a_blocking_finding() {
+        let scratch = tempfile::tempdir().unwrap();
+        let found = findings(&scratch.path().join("absent"), "HEAD", &[], "");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].rule, "keel.scope.protected_list_unread");
+        assert!(found[0].blocking);
+    }
 
     /// A git that fails mid-answer must not read as a project without a list.
     #[test]

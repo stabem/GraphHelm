@@ -1215,7 +1215,8 @@ fn is_protected(path: &str, protected: &[String]) -> bool {
 }
 
 /// The paths one entry may stand for. A quoted header is kept as written by `changed_paths`, so its
-/// quoted parts are read here, escapes left as they are, without the `a/` or `b/` side.
+/// quoted parts are read here, escapes left as they are. A part is read as it stands and without an
+/// `a/` or `b/` side: a `rename` line has none, so there such a folder is a real one.
 fn spellings(path: &str) -> Vec<&str> {
     if !path.starts_with('"') {
         return vec![path];
@@ -1229,10 +1230,12 @@ fn spellings(path: &str) -> Vec<&str> {
             ('"', None) => opened = Some(at + 1),
             ('"', Some(start)) => {
                 let inner = &path[start..at];
-                let side = inner
-                    .strip_prefix("a/")
-                    .or_else(|| inner.strip_prefix("b/"));
-                spellings.push(side.unwrap_or(inner));
+                spellings.push(inner);
+                spellings.extend(
+                    inner
+                        .strip_prefix("a/")
+                        .or_else(|| inner.strip_prefix("b/")),
+                );
                 opened = None;
             }
             _ => {}

@@ -3,7 +3,7 @@
   "kind": "Extension",
   "metadata": {
     "id": "graphhelm-jpd",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "publisher": "GraphHelm",
     "source": {
       "repository": "https://github.com/stabem/GraphHelm"
@@ -209,7 +209,7 @@
           "id": "host/claude",
           "kind": "host-adapter",
           "path": ".claude-plugin/plugin.json",
-          "sha256": "sha256:28e8da810daf46ebdffffd72f60c29d8be567d0985fcde222e7d1c01ff3bced7",
+          "sha256": "sha256:6163e04745667c4e405cf9d413b3d64ee75b1227bdf627baa8ed24b265cb30a8",
           "effects": [
             "host.discover"
           ],
@@ -225,7 +225,7 @@
           "id": "host/codex",
           "kind": "host-adapter",
           "path": ".codex-plugin/plugin.json",
-          "sha256": "sha256:ec3a5ca94822c70450a971056b19fa0c625f64879be79b31d154946389a6afff",
+          "sha256": "sha256:6b8a955964b00664771ff68d1c56e4ddb76ea4311179d376a1a6a3691b14cbcb",
           "effects": [
             "host.discover"
           ],
@@ -1003,7 +1003,7 @@
           "id": "skill/journey-contract",
           "kind": "skill",
           "path": "skills/journey-contract/SKILL.md",
-          "sha256": "sha256:85e06bc8c323fd9b5516a31fd81b3872ebe882bfbcb99258c8f15732e3e68818",
+          "sha256": "sha256:5e7fa4fb4276df1eb081e3d3c982b6429fb7f0cba9ef97356b275da0fd6a162b",
           "effects": [
             "artifact.local.write",
             "artifact.propose",
@@ -1036,7 +1036,7 @@
           "id": "skill/journey-map",
           "kind": "skill",
           "path": "skills/journey-map/SKILL.md",
-          "sha256": "sha256:1ca853fcc4e6ae92349b5e16b587bb90a1e2ee5dd4553b58683b7ae705680374",
+          "sha256": "sha256:f3ac5ede66cfca0e77487b08af61faf20db55a91c3cc72ad248fe3655a19e169",
           "effects": [
             "artifact.local.write",
             "artifact.propose"
@@ -1061,7 +1061,7 @@
           "id": "skill/journey-prove",
           "kind": "skill",
           "path": "skills/journey-prove/SKILL.md",
-          "sha256": "sha256:cbed31a6b72c80c8d44d305d39decc2aa44871b8558e8a7e77df9314727acc29",
+          "sha256": "sha256:8527322c6c2d700cf751413b1ac06e1986204162432bfc20962e39a99650d2c1",
           "effects": [
             "artifact.local.write",
             "artifact.propose"

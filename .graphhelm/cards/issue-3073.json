@@ -1,5 +1,5 @@
 {
-  "promise": "In a project whose keel-guard.json lists protectedPaths, an agent's edit of a listed file is refused unless the task's card names that exact path, and, while the project sets requiredMark, a shell command whose own text spells the address of a commit-status write is refused; a project without the list sees no change. A pull request that deletes or renames a tool or test its own test plan runs can no longer lose that check in silence: the run ends red and names the missing file.",
+  "promise": "In a project whose keel-guard.json lists protectedPaths, an agent's edit of a listed file is refused unless the task's card names that exact path; a project without the list sees no change. A pull request that deletes or renames a tool or test its own test plan runs can no longer lose that check in silence: the run ends red and names the missing file.",
   "scopePaths": [
     ".graphhelm/cards/issue-3073.json",
     ".graphhelm/keel-guard.json",

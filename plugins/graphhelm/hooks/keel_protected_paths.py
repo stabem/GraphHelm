@@ -1,17 +1,14 @@
-"""Protected paths (#3073): the files that decide a pass are not edited, nor the test mark written, unasked.
+"""Protected paths (#3073): the files that decide a pass are not edited unasked.
 
 The list is project data: `protectedPaths` in `.graphhelm/keel-guard.json`, repository-relative paths
 with `/`; an entry ending in `/` covers everything below it. It is read from `origin/main` (a local
 `git show`) and from the working tree, and the two are joined, so removing an entry from the working
 copy frees nothing. Every checkout that encloses a file judges it: an edit of a file one of them lists
-needs that checkout's card to name the exact path. While `requiredMark` is set, a shell command whose own
-text spells the address of a commit-status write is refused, whatever sends it and whatever context it names.
+needs that checkout's card to name the exact path.
 
 This is a speed bump, not a wall. Not seen: an edit made through the shell or any tool but Edit, Write,
-MultiEdit and NotebookEdit; a status address the command does not spell (a script file, a variable set
-elsewhere, an encoded letter) or one sent from outside the project; and a host that runs no hook from this
-plugin. The card is the branch's: a branch whose card already names a file may edit it. Refused although
-no write: the old read address `statuses/<commit>`, and any `statuses/` followed by 7 or more hex digits.
+MultiEdit and NotebookEdit; and a host that runs no hook from this plugin. The card is the branch's: a
+branch whose card already names a file may edit it.
 
 Each answer is `(refusal, note)`: `(rule, message)` or None, and a text to tell the session or None.
 Both the graphhelm and the keel plugin ship this file, byte for byte.
@@ -30,23 +27,14 @@ GIT_SECONDS = 5
 # What `git show` says when origin/main, or the file on it, is simply not there.
 ABSENT = ("does not exist in", "exists on disk, but not in", "invalid object name", "unknown revision")
 
-# Removed before the address is looked for: first line continuations, quotes and escapes; then backticks,
-# but not one that opens a substitution right after `statuses/`.
-NOISE = re.compile(r"[\\`^]\r?\n|['\"\\^]")
-BACKTICK = re.compile(r"(?<!statuses/)`|`(?!\w)", re.IGNORECASE)
-# The write address of a commit status: a commit id, or something the shell or program fills in.
-# A read goes through `commits/<sha>/status(es)`.
-STATUS_ADDRESS = re.compile(r"statuses/(?:[0-9a-f]{7,}(?![\w.-])|[$%{(`]|\s*\+)", re.IGNORECASE)
-
 
 def _parse(text):
-    """(protected entries, required mark or None) of one copy of the guard file; raises when unreadable."""
+    """The protected entries of one copy of the guard file; raises when unreadable."""
     data = json.loads(text)
     listed = data.get("protectedPaths", [])
     if not isinstance(listed, list):
         raise ValueError("protectedPaths is not an array")
-    mark = data.get("requiredMark")
-    return [entry for entry in listed if isinstance(entry, str) and entry], mark if isinstance(mark, str) else None
+    return [entry for entry in listed if isinstance(entry, str) and entry]
 
 
 def _find_git():
@@ -83,7 +71,7 @@ def _working(repo):
 
 
 def _project(repo):
-    """(protected entries, required marks, note): the two copies joined. The note says that nothing
+    """(protected entries, note): the two copies joined. The note says that nothing
     could be read, so nothing was checked; one readable copy is enough."""
     copies, failed = [], False
     for read in (_published, _working):
@@ -92,12 +80,11 @@ def _project(repo):
         except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
             failed = True
     copies = [copy for copy in copies if copy is not None]
-    listed = {entry for entries, _ in copies for entry in entries}
-    marks = {mark for _, mark in copies if mark}
+    listed = {entry for entries in copies for entry in entries}
     note = None
     if failed and not copies:
         note = "keel protected paths skipped: %s of this project could not be read" % GUARD_FILE
-    return listed | ({GUARD_FILE} if listed else set()), marks, note
+    return listed | ({GUARD_FILE} if listed else set()), note
 
 
 def _checkouts(path):
@@ -145,7 +132,7 @@ def edit_refusal(tool_input, cwd):
     note = None
     for target in _spellings(path, cwd):
         for repo in _checkouts(target):
-            entries, _, skipped = _project(repo)
+            entries, skipped = _project(repo)
             note = skipped or note
             relative = target.relative_to(repo).as_posix()
             if not _listed(relative, entries):
@@ -158,20 +145,3 @@ def edit_refusal(tool_input, cwd):
                            % (relative, GUARD_FILE, relative, card_to_write(repo, card).as_posix()))
                 return ("protected", message), None
     return None, note
-
-
-def mark_refusal(command, cwd):
-    """The answer for a shell command that the caller has not judged to be quoted text only."""
-    if not STATUS_ADDRESS.search(BACKTICK.sub("", NOISE.sub("", command))):
-        return None, None
-    marks, note = set(), None
-    for repo in _checkouts(Path(cwd or os.getcwd()) / "any"):
-        _, required, skipped = _project(repo)
-        marks |= required
-        note = skipped or note
-    if not marks:
-        return None, note
-    message = ("Keel test mark: `%s` (requiredMark in %s) is written by this project's test runner, and no agent "
-               "command writes a commit status by hand, whatever its context. Run the test runner; read a status "
-               "with `gh api repos/<owner>/<repo>/commits/<sha>/status`." % ("`, `".join(sorted(marks)), GUARD_FILE))
-    return ("mark", message), None

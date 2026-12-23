@@ -1,6 +1,5 @@
 {
   "schema": "graphhelm-keel-guard/1",
-  "requiredMark": "graphhelm/reached-tests",
   "protectedPaths": [
     ".claude/settings.json",
     ".claude/settings.local.json",

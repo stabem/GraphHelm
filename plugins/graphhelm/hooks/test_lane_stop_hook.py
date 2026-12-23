@@ -27,11 +27,12 @@ from plugins.graphhelm.hooks import session_hook
 # Owner rule: children run hidden in the calling terminal, never in a new console window.
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
-# #2279: how long cleanup waits for a waiter to be gone; past it, the test fails with the pid.
-WAITER_STOP_BOUND = 20.0
-
 # #3111: the longest a test waits for what only has to happen; it catches a hang, it measures nothing.
 HANG_BOUND = 60.0
+
+# #2279: how long cleanup waits for a stopped process to be gone; past it, the test fails. The wait
+# ends when the process is gone, so this only catches a hang (#3114); time_scale() multiplies it.
+WAITER_STOP_BOUND = HANG_BOUND
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
@@ -463,6 +464,22 @@ def stop_what_waiters_started(directory, since):
     stop_trees(named, since, leads=logged)
 
 
+def stop_waiter_pid(pid, since):
+    # #3111: the stop is made in this process. A helper such as `taskkill` has a time limit that a
+    # busy computer runs out, and then nobody has asked the waiter to stop.
+    if os.name == "nt":
+        stop_trees({pid}, since)
+    elif session_hook._pid_alive(pid):
+        os.kill(pid, signal.SIGTERM)
+    # #2279: slowness is accepted (the exit itself can take seconds under build load), a
+    # leftover process is not: past the bound the test fails and names the pid.
+    deadline = time.monotonic() + WAITER_STOP_BOUND * time_scale()
+    while session_hook._pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if session_hook._pid_alive(pid):
+        raise AssertionError(f"waiter {pid} survived cleanup")
+
+
 def remove_busy_tmp(tmp, stop_writers, seconds=HANG_BOUND):
     """#1459: a waiter (or its scan child) that wrote its pid file after the first stop_waiters can
     still be writing in the test's temp dir, and Windows refuses the delete (WinError 145/32). Stop
@@ -507,9 +524,10 @@ class BusyTempCleanupTests(unittest.TestCase):
             # A log line alone never names a live process: its id may have been reused since.
             held.with_name("b.waiter.log").write_text(f"started:{bystander.pid}\n")
             self.assertTrue(session_hook._pid_alive(orphan), "the orphan was gone before the cleanup")
-            remove_busy_tmp(tmp, lambda: stop_what_waiters_started(tmp.name, since), seconds=WAITER_STOP_BOUND)
+            remove_busy_tmp(tmp, lambda: stop_what_waiters_started(tmp.name, since),
+                            seconds=WAITER_STOP_BOUND * time_scale())
             self.assertFalse(Path(tmp.name).exists())
-            deadline = time.monotonic() + WAITER_STOP_BOUND
+            deadline = time.monotonic() + WAITER_STOP_BOUND * time_scale()
             while session_hook._pid_alive(orphan) and time.monotonic() < deadline:
                 time.sleep(0.05)
             self.assertFalse(session_hook._pid_alive(orphan), "the orphan survived cleanup")
@@ -518,7 +536,7 @@ class BusyTempCleanupTests(unittest.TestCase):
             if orphan is not None and session_hook._pid_alive(orphan):
                 session_hook._terminate_process(orphan)
             bystander.kill()
-            bystander.wait(timeout=WAITER_STOP_BOUND)
+            bystander.wait(timeout=WAITER_STOP_BOUND * time_scale())
 
     @unittest.skipUnless(os.name == "nt", "only the Windows clean-up reads a process snapshot")
     def test_a_logged_id_the_snapshot_misses_is_never_stopped(self):
@@ -530,10 +548,13 @@ class BusyTempCleanupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "b.waiter.log").write_text(f"started:{reused.pid}\n")
             snapshot = {pid: parent for pid, parent in parent_ids().items() if pid != reused.pid}
-            with mock.patch.object(sys.modules[__name__], "parent_ids", return_value=snapshot):
+            with mock.patch.object(sys.modules[__name__], "parent_ids", return_value=snapshot), \
+                    mock.patch.object(session_hook, "_terminate_process",
+                                      wraps=session_hook._terminate_process) as terminate:
                 stop_what_waiters_started(directory, since)
-        with self.assertRaises(subprocess.TimeoutExpired, msg="a logged id was stopped"):
-            reused.wait(timeout=1)
+        # The stop is decided by the time the call returns: ask what it was told to stop, not how
+        # long the process outlives it.
+        self.assertNotIn(mock.call(reused.pid), terminate.call_args_list, "a logged id was stopped")
 
     def test_a_file_released_shortly_after_cleanup_starts_is_still_removed(self):
         tmp = tempfile.TemporaryDirectory()
@@ -627,7 +648,7 @@ class LaneStopTests(unittest.TestCase):
         for pid_file in self.hook_state_dir.glob("*.waiter.pid"):
             try:
                 pid = int(pid_file.read_text())
-                self.stop_waiter_pid(pid)
+                stop_waiter_pid(pid, self.started)
                 self.assertFalse(session_hook._pid_alive(pid), f"waiter {pid} survived cleanup")
                 pid_file.unlink(missing_ok=True)
             except (OSError, ValueError):
@@ -645,21 +666,6 @@ class LaneStopTests(unittest.TestCase):
         self.assertFalse(own_state,
                          "hook test wrote into the real state directory")
 
-    def stop_waiter_pid(self, pid):
-        # #3111: the stop is made in this process. A helper such as `taskkill` has a time limit that a
-        # busy computer runs out, and then nobody has asked the waiter to stop.
-        if os.name == "nt":
-            stop_trees({pid}, self.started)
-        elif session_hook._pid_alive(pid):
-            os.kill(pid, signal.SIGTERM)
-        # #2279: slowness is accepted (the exit itself can take seconds under build load), a
-        # leftover process is not: past the bound the test fails and names the pid.
-        deadline = time.monotonic() + WAITER_STOP_BOUND
-        while session_hook._pid_alive(pid) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        if session_hook._pid_alive(pid):
-            raise AssertionError(f"waiter {pid} survived cleanup")
-
     def test_cleanup_fails_naming_the_pid_when_a_waiter_survives(self):
         # #2279 break-once: slowness is accepted, a leftover process is not. A child that the stop
         # never reaches (here the stop is stubbed to do nothing) must make the cleanup fail.
@@ -670,7 +676,7 @@ class LaneStopTests(unittest.TestCase):
         with mock.patch.object(session_hook, "_terminate_process"), \
                 mock.patch.object(sys.modules[__name__], "WAITER_STOP_BOUND", 0.5):
             with self.assertRaises(AssertionError) as raised:
-                self.stop_waiter_pid(child.pid)
+                stop_waiter_pid(child.pid, self.started)
         self.assertIn(f"waiter {child.pid} survived cleanup", str(raised.exception))
 
     @unittest.skipUnless(os.name == "nt", "taskkill is a Windows command")
@@ -1451,6 +1457,8 @@ class LaneStopTests(unittest.TestCase):
                     body = json.dumps({"ok": True, "data": {"evidenceId": evidence_id,
                         "mediaType": "application/json", "content": envelope,
                         "contentSha256": hashlib.sha256(envelope.encode()).hexdigest()}}).encode()
+                elif "/events?" not in self.path:  # the ready-step lookup: nothing to report
+                    body = json.dumps({"ok": True, "data": {}}).encode()
                 else:
                     after = int(parse_qs(urlparse(self.path).query)["after"][0])
                     limit = int(parse_qs(urlparse(self.path).query)["limit"][0])
@@ -1492,6 +1500,14 @@ class LaneStopTests(unittest.TestCase):
                 pass
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        unanswered = []  # requests the stand-in raised on; a client that hung up is not one
+
+        def record_unanswered(*_args):
+            if not isinstance(sys.exc_info()[1], ConnectionError):
+                unanswered.append(repr(sys.exc_info()[1]))
+
+        server.handle_error = record_unanswered
+        self.addCleanup(lambda: self.assertEqual(unanswered, []))
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -1791,7 +1807,7 @@ class LaneStopTests(unittest.TestCase):
         self.assertEqual(len(pid_files), 1)
         pid = int(pid_files[0].read_text())
         def stop_waiter():
-            self.stop_waiter_pid(pid)
+            stop_waiter_pid(pid, self.started)
         self.addCleanup(stop_waiter)
         self.assertTrue(session_hook._pid_alive(pid), "wake waiter exited before an append")
         again = subprocess.run([sys.executable, str(script), "start", "--host", "codex"],
@@ -1807,7 +1823,7 @@ class LaneStopTests(unittest.TestCase):
             self.assertIn("codex-4", json.load(response)["data"]["wakeListeners"])
         # Repeated unrelated rings must leave a listener, including after a
         # waiter exits and Stop has to replace it for this same session.
-        self.stop_waiter_pid(pid)
+        stop_waiter_pid(pid, self.started)
         deadline = time.monotonic() + HANG_BOUND
         while session_hook._pid_alive(pid) and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -1815,7 +1831,7 @@ class LaneStopTests(unittest.TestCase):
         self.assertEqual(self.stop(MANIFESTS[1], session=session), [])
         replacement = int(pid_files[0].read_text())
         self.assertNotEqual(replacement, pid)
-        self.addCleanup(lambda: self.stop_waiter_pid(replacement))
+        self.addCleanup(lambda: stop_waiter_pid(replacement, self.started))
         for cycle in range(3):
             self.note(f"other-cycle-{cycle}", to="codex-5")
             deadline = time.monotonic() + HANG_BOUND
@@ -1848,7 +1864,7 @@ class LaneStopTests(unittest.TestCase):
             pid_files = list(Path(self.env["GRAPHHELM_HOOK_STATE_DIR"]).glob("*.waiter.pid"))
             self.assertEqual(len(pid_files), 1)
             pid = int(pid_files[0].read_text())
-            self.addCleanup(lambda p=pid: self.stop_waiter_pid(p))
+            self.addCleanup(lambda p=pid: stop_waiter_pid(p, self.started))
             self.assertTrue(session_hook._pid_alive(pid), "waiter died with hook shell")
             host.kill()
             host.wait(timeout=HANG_BOUND)

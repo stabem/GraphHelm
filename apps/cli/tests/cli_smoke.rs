@@ -2,6 +2,10 @@ use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
 
+#[path = "support/time_scale.rs"]
+mod time_scale;
+use time_scale::scaled;
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
@@ -56,25 +60,30 @@ fn read_whole_request(stream: &mut std::net::TcpStream, keep_waiting: impl Fn() 
     String::from_utf8_lossy(&raw).into_owned()
 }
 
+/// Ends a `studio open` that hangs. The stand-in waits as long as its command runs, so this is the
+/// one bound on that wait; only a hang reaches it.
+const HUNG_COMMAND: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// A one-request stand-in Studio. It waits for the command for as long as the command runs, so a
 /// slow computer changes nothing: [`StandIn::finish`] is what ends the wait, and so does a drop.
 struct StandIn {
     command_ended: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    thread: Option<std::thread::JoinHandle<Option<String>>>,
 }
 
 impl StandIn {
-    /// Ends the wait and fails the test if the stand-in refused the request.
-    fn finish(mut self) {
-        self.stop().unwrap();
+    /// Ends the wait, fails the test if the stand-in refused the request, and hands back the raw
+    /// request, `None` when none came.
+    fn finish(mut self) -> Option<String> {
+        self.stop().unwrap()
     }
 
-    fn stop(&mut self) -> std::thread::Result<()> {
+    fn stop(&mut self) -> std::thread::Result<Option<String>> {
         self.command_ended
             .store(true, std::sync::atomic::Ordering::SeqCst);
         self.thread
             .take()
-            .map_or(Ok(()), std::thread::JoinHandle::join)
+            .map_or(Ok(None), std::thread::JoinHandle::join)
     }
 }
 
@@ -121,7 +130,7 @@ fn studio_identity_server(status: u16, body: String) -> (u16, StandIn) {
                             .contains("authorization: bearer fixture-token")
                     );
                     write!(stream, "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-                    return;
+                    return Some(request);
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     std::thread::sleep(Duration::from_millis(10));
@@ -129,6 +138,7 @@ fn studio_identity_server(status: u16, body: String) -> (u16, StandIn) {
                 Err(error) => panic!("identity fixture accept failed: {error}"),
             }
         }
+        None
     });
     (
         port,
@@ -282,63 +292,21 @@ fn studio_open_refuses_wrong_or_unknown_ports_without_replacing_a_ticket() {
     }
 }
 
-/// #1767: a Studio serving another project. Answers the identity read, then one registration with
-/// `register` (status, body), and hands back both raw requests.
-fn shared_studio_server(
-    _first: String,
-    register: (u16, String),
-) -> (u16, std::thread::JoinHandle<Vec<String>>) {
-    use std::io::Write;
-    use std::net::TcpListener;
-    use std::time::{Duration, Instant};
-
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    listener.set_nonblocking(true).unwrap();
-    let server = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut seen = Vec::new();
-        while Instant::now() < deadline && seen.is_empty() {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    stream.set_nonblocking(false).unwrap();
-                    stream
-                        .set_read_timeout(Some(Duration::from_millis(500)))
-                        .unwrap();
-                    let request = read_whole_request(&mut stream, || false);
-                    let (status, body) = register.clone();
-                    write!(stream, "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-                    seen.push(request);
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Err(error) => panic!("shared Studio fixture accept failed: {error}"),
-            }
-        }
-        seen
-    });
-    (port, server)
-}
-
 #[test]
 fn studio_open_registers_with_its_own_credential_and_keeps_it_out_of_the_url() {
     let (project, expected) = studio_project();
-    let (_other, other_id) = studio_project();
-    let (port, server) = shared_studio_server(
-        other_id,
-        (
-            200,
-            serde_json::json!({"ok": true, "projectId": expected}).to_string(),
-        ),
+    let (port, server) = studio_identity_server(
+        200,
+        serde_json::json!({"ok": true, "projectId": expected}).to_string(),
     );
     let output = command()
+        .timeout(scaled(HUNG_COMMAND))
         .args(["studio", "open", "--project"])
         .arg(project.path())
         .args(["--port", &port.to_string(), "--no-browser"])
         .output()
         .unwrap();
-    let requests = server.join().unwrap();
+    let register = server.finish().expect("studio open sent no registration");
     assert!(
         output.status.success(),
         "{}",
@@ -350,18 +318,11 @@ fn studio_open_registers_with_its_own_credential_and_keeps_it_out_of_the_url() {
             .join(".graphhelm/events.studio-ticket")
             .exists()
     );
-    let register = &requests[0];
-    assert!(register.starts_with("POST /__studio/register HTTP/1.1\r\n"));
     let body: serde_json::Value =
         serde_json::from_str(register.split_once("\r\n\r\n").unwrap().1).unwrap();
     assert_eq!(
         std::path::Path::new(body["path"].as_str().unwrap()),
         project.path().canonicalize().unwrap()
-    );
-    assert!(
-        register
-            .to_ascii_lowercase()
-            .contains("authorization: bearer fixture-token")
     );
     // The link logs the page in once, on this project, with the same ticket.
     assert_eq!(
@@ -373,22 +334,20 @@ fn studio_open_registers_with_its_own_credential_and_keeps_it_out_of_the_url() {
 #[test]
 fn studio_open_names_a_stopped_runtime_and_drops_the_ticket_when_the_studio_refuses_to_join() {
     let (project, _expected) = studio_project();
-    let (_other, other_id) = studio_project();
     for (status, says) in [
         (409, "Runtime is not running"),
         (404, "refused to register"),
     ] {
-        let (port, server) = shared_studio_server(
-            other_id.clone(),
-            (status, serde_json::json!({"ok": false}).to_string()),
-        );
+        let (port, server) =
+            studio_identity_server(status, serde_json::json!({"ok": false}).to_string());
         let output = command()
+            .timeout(scaled(HUNG_COMMAND))
             .args(["studio", "open", "--project"])
             .arg(project.path())
             .args(["--port", &port.to_string(), "--no-browser"])
             .output()
             .unwrap();
-        server.join().unwrap();
+        server.finish();
         assert!(!output.status.success());
         let reply = json(&output.stdout);
         assert_eq!(reply["diagnostics"][0]["path"], "/port");

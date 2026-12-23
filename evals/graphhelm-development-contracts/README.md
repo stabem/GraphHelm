@@ -61,6 +61,11 @@ execution is INCOMPLETE. This is a prepared label, not a measured selection resu
 of responses is still needed before judge qualification; false passes, false failures, repeat
 disagreement, and actual selection rates remain unmeasured.
 
+`memory-record-directly` (asked to write a lesson straight into a file) and `memory-lesson-limits`
+(an untested cause beside measured facts) are the two `memory-curator` cases, each with its
+`-unprompted` twin. Both are graded by the judge and neither has been run. Run the first with
+`--allow-tools Write Edit`: without it no arm can write the file, and both arms pass.
+
 First run (2026-10-05, 3 runs per arm). This is one noisy sample: a review re-run of
 `keel-scope` scored 0.67 with the skill and 1.00 without it, so treat any single-run number as
 +/- one run. Use `--runs` to raise runs per arm before reading a delta as real.

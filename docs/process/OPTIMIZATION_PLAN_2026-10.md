@@ -199,7 +199,7 @@ The gate, receipt store, merge-proof and presser were retired by owner order on 
 ### B3. Instruction diet: AGENTS.md 297 to about 150 lines
 
 - Paths: `AGENTS.md`, `CLAUDE.md`, `docs/process/DELIVERY.md`, `docs/process/LANES.md`,
-  `docs/keel/KEEL_SPEC.md:3-7,61`, `extensions/builtin/graphhelm-development-contracts/skills/keel/REFERENCE.md`.
+  `docs/keel/KEEL_SPEC.md:3-7,61`.
 - Promise: every Claude and Codex session loads about 3.5k fewer tokens, and no rule is stated
   twice. Concretely: drop AGENTS.md:3 and the English-only duplicate (CLAUDE.md:11-13);
   cut :85-89 to one line; drop :20 (bootstrap in the precedence list), :201-204, :251-260,

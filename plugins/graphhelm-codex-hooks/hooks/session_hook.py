@@ -177,12 +177,11 @@ KEEL_CONTEXT = ("Keel is guidance and measurement, not a pass/fail ritual. Start
                 "promise and named paths. For a bounded code change, record scope, promise, and "
                 "the smallest command that observes it. Keep skipped and unobserved separate from "
                 "passed. A session ending does not prove task completion. "
-                "Reuse current task evidence before tools. This is the default; do not wait for "
-                "an owner reminder. For a source gap, load the installed keel skill and use "
-                "contained code-index build/query when useful, with a valid private task bundle "
-                "and your own actor. Pass resolvable evidence and this policy to subagents. "
-                "Fall back to focused source reads for stale, partial or unavailable evidence. "
-                "Never start a memory server/watcher in hooks or retain a provider process.")
+                "Reuse current task evidence before tools; then read the source first. "
+                "Optional for repeated structural questions: `graphhelm --json tool code-index build` "
+                "and `graphhelm --json tool code-index query` (flags: --help), with your own actor "
+                "and a private bundle outside the project, never another session's. "
+                "Pass this to subagents. Never start a memory server/watcher.")
 
 
 def hook_input() -> dict:

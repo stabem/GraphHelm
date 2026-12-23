@@ -74,16 +74,18 @@ class KeelPlugin(unittest.TestCase):
             self.assertTrue(sync.write_text(fresh, "a\n"))
             self.assertEqual(fresh.read_bytes(), b"a\n")
 
-    def test_the_graphhelm_keel_skill_carries_the_same_execute_rules(self):
-        # The development-contracts `keel` skill must stay self-contained (no dependency on another
-        # plugin), so it embeds the execute step's text: written by the same sync, from the same file.
-        body = text(sync.GRAPHHELM_KEEL_SKILL)
-        start, end = sync.embedded_markers(sync.GRAPHHELM_KEEL_SOURCE)
-        self.assertEqual(body.count(start), 1, "the embedded block's start marker must appear once")
-        self.assertEqual(body.count(end), 1, "the embedded block's end marker must appear once")
-        embedded = body.split(start, 1)[1].split(end, 1)[0]
-        self.assertEqual(embedded, text(ROOT / sync.GRAPHHELM_KEEL_SOURCE),
-                         "the GraphHelm keel skill differs from its source: run python tools/keel-plugin/sync_keel_plugin.py")
+    def test_the_repository_ships_one_keel_skill_and_it_is_generated_from_keel_md(self):
+        # #3076: a second, hand-written `keel` skill gave an agent a different rule depending on
+        # which one it loaded. Every plugin and extension is walked, so a new package counts too.
+        named_keel = []
+        for root in ("plugins", "extensions", "examples"):
+            for path in (ROOT / root).rglob("SKILL.md"):
+                name = FRONTMATTER_NAME.match(text(path))
+                if name and name.group(1) == "keel":
+                    named_keel.append(path.relative_to(ROOT).as_posix())
+        self.assertEqual(named_keel, ["plugins/keel/skills/keel/SKILL.md"])
+        self.assertEqual(sync.SKILLS["keel"], "KEEL.md")
+        self.assertEqual(text(ROOT / named_keel[0]), sync.render("keel"))
 
     def test_no_relative_keel_link_is_left_in_the_plugin(self):
         # A plugin installed in another project has no `KEEL.md` or `keel/` beside it: a relative

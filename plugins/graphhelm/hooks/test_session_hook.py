@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import signal
 import subprocess
@@ -1256,9 +1257,17 @@ class SessionHookTests(unittest.TestCase):
         self.assertIn("Keel is guidance", context)
         # Default retrieval policy must reach the agent without another user request.
         self.assertIn("Reuse current task evidence before tools", context)
-        self.assertIn("code-index build/query", context)
+        self.assertIn("graphhelm --json tool code-index query", context)
         self.assertLessEqual(len(context), 900)
         self.assertEqual(RuntimeHandler.requests, [])
+
+    def test_a_skill_the_keel_context_names_is_shipped_and_carries_the_method(self):
+        # #3076: the context sent agents to a `keel` skill for the code index after its removal.
+        self.env["GRAPHHELM_KEEL_CONTEXT"] = "1"
+        context = json.loads(self.run_hook("start").stdout)["hookSpecificOutput"]["additionalContext"]
+        for name in re.findall(r"([a-z][a-z-]*)`? skill\b", context):
+            skills = SCRIPT.parents[2].glob(f"*/skills/{name}/SKILL.md")
+            self.assertTrue(any("code-index" in s.read_text("utf-8") for s in skills), name)
 
     def test_bound_start_reads_live_briefing_but_does_not_promote_objective_to_instructions(self):
         self.env["GRAPHHELM_EXECUTION_ID"] = "run-test"

@@ -124,10 +124,10 @@ fn a_fresh_home_receives_every_bundled_entry_and_a_second_run_changes_nothing() 
 
     let first = sync(home.path(), &[]);
     assert_eq!(names(&first, "added"), expected);
-    let keel = "graphhelm-development-contracts/skills/keel/SKILL.md";
+    let packaged = "graphhelm-development-contracts/skills/implement/SKILL.md";
     assert_eq!(
-        std::fs::read(home.path().join("skills").join(keel)).unwrap(),
-        std::fs::read(repo().join("extensions/builtin").join(keel)).unwrap()
+        std::fs::read(home.path().join("skills").join(packaged)).unwrap(),
+        std::fs::read(repo().join("extensions/builtin").join(packaged)).unwrap()
     );
     assert!(home.path().join("skills/.graphhelm-skills.json").is_file());
 
@@ -184,7 +184,7 @@ fn a_hand_edit_to_an_installed_entry_is_kept_and_reported() {
     sync(home.path(), &[]);
     let edited = home
         .path()
-        .join("skills/graphhelm-development-contracts/skills/keel/SKILL.md");
+        .join("skills/graphhelm-development-contracts/skills/implement/SKILL.md");
     std::fs::write(&edited, "my local notes").unwrap();
 
     let report = sync(home.path(), &[]);

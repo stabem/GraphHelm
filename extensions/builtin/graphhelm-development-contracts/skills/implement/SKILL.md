@@ -6,8 +6,9 @@ description: "Plan and write a bounded change under Keel in one step: decide the
 # Implement
 
 The per-task graph is issue, plan, implement, prove, review, merge. For a bounded code change this
-skill carries the plan and the implementation together. The binding rules are the `keel` skill's;
-load it first. This skill adds what to do around them.
+skill carries the plan and the implementation together. The binding rules are Keel's: load the
+`keel:keel` skill first (plugin `keel`); without that plugin, read the project's own `KEEL.md`.
+This skill adds what to do around them.
 
 **Load the project's `KEEL.md` and `keel/KEEL_EXEC.md` first, when the project has them; their rules bind and win over this skill where they differ.**
 
@@ -60,7 +61,7 @@ edit gate sees only those.
 2. Gather context on purpose: open what the card names, then search for the exact symbol or
    caller. Cite each fact you rely on by file and line; say what you did not read. Do not dump
    the tree into the context.
-3. Follow `keel`: stay inside the paths, extend before adding, keep callers working. Name in the PR
+3. Follow Keel: stay inside the paths, extend before adding, keep callers working. Name in the PR
    every early exit before the new rule (the review checks it: "Reach of each new rule" in
    `keel/KEEL_REVIEW.md`).
 4. Tests: when the plan's proof is `tests` or `both`, write the test first, see it fail on the

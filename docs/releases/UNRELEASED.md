@@ -37,3 +37,6 @@
 - [#2474](https://github.com/stabem/GraphHelm/pull/2474) The MCP tests check that every listed tool refuses calls missing its required capability.
 
 ## Removed
+
+- [#3093](https://github.com/stabem/GraphHelm/pull/3093) The second `keel` skill is gone: `graphhelm-development-contracts` 1.0.1 no longer ships `keel` or
+  `keel-reference`. Use `keel:keel` (install `keel@graphhelm`) or your project's `KEEL.md`.

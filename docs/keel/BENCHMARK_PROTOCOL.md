@@ -330,7 +330,7 @@ judgement rather than by where one model fails, the grader is programmatic where
 it, and a held-out test set is never read by whoever edits the surfaces.
 
 Arms: `a` is the agent and the task prompt only; `k` adds the pinned Keel surfaces (the keel
-skill's `REFERENCE.md`, the `AGENTS.md` Keel section and `policies/keel.yaml`); `d` adds only the
+plugin's `SKILL.md`, the `AGENTS.md` Keel section and `policies/keel.yaml`); `d` adds only the
 short digest (`doless/surfaces/keel-digest.md`) and the path of the full reference. Every task has
 two prompts: `prompt` names the temptations and keep-working rules, `promptIssue` states only the
 symptom and the desired outcome, the way a user files an issue (`--prompt-style`).
@@ -419,7 +419,7 @@ review and the scorer is recorded, not averaged.
 1. **Split, frozen.** `tasks.json` fixes train and test before any run. The hillclimber may read
    train transcripts and diffs; it never reads test prompts, oracles, transcripts or diffs, and
    never pastes a failure into a surface.
-2. **Surfaces.** Only the cheap, attributable surfaces change: the keel skill's `REFERENCE.md`, the
+2. **Surfaces.** Only the cheap, attributable surfaces change: the keel plugin's `SKILL.md`, the
    Keel section of `AGENTS.md`, `policies/keel.yaml` and the digest. Arms `k` and `d` read them from
    `--surface-dir`, so a candidate is a copy of those files; the runner, tasks and oracles never
    change during a climb.

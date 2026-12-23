@@ -20,6 +20,12 @@ data = json.loads(store.read_text(encoding="utf-8"))
 args = sys.argv[1:]
 if args[:2] == ["pr", "list"]:
     print(json.dumps(data["pulls"]))
+elif args[:2] == ["pr", "view"]:
+    if data.get("viewFails"):
+        sys.exit("HTTP 502")
+    shown = [pull for pull in data["pulls"] if str(pull["number"]) == args[2]]
+    print(json.dumps({"state": "OPEN" if shown else "CLOSED",
+                      "headRefOid": shown[0]["headRefOid"] if shown else None}))
 elif args[0] == "api" and "--method" in args:
     body = json.load(sys.stdin)
     data["statuses"].setdefault(args[1].rsplit("/", 1)[1], []).insert(0, body)
@@ -47,7 +53,12 @@ else:
     with (beside / "runs.log").open("a", encoding="utf-8") as log:
         log.write(head + "\n")
     (beside / "env.json").write_text(json.dumps(dict(os.environ)), encoding="utf-8")
+    (beside / "base.txt").write_text(value("--base"), encoding="utf-8")
     act = plan["act"]
+    if act == "arrive":  # another pull request is opened while this one runs
+        data = json.loads((beside / "gh.json").read_text(encoding="utf-8"))
+        data["pulls"].append(plan["arrives"])
+        (beside / "gh.json").write_text(json.dumps(data), encoding="utf-8")
     if act == "crash":
         sys.exit(3)
     if act == "wait":
@@ -154,6 +165,15 @@ class World:
     def mark(self, *extra, env=None, script=None):
         return run(*self.command(*extra, script=script), env=dict(self.env, **(env or {})))
 
+    def constant(self, name, value):
+        """Give the copy of the poller another value for one module constant."""
+        script = self.tools / "pr_mark.py"
+        lines = script.read_text(encoding="utf-8").split("\n")
+        hit = [index for index, line in enumerate(lines) if line.startswith(f"{name} = ")]
+        assert len(hit) == 1, name
+        lines[hit[0]] = f"{name} = {value}"
+        script.write_text("\n".join(lines), encoding="utf-8")
+
     def marks(self, sha):
         """(state, description) oldest first."""
         self.load()
@@ -191,6 +211,80 @@ class PullRequestMarks(unittest.TestCase):
         self.assertNotIn("Doe", words)
         self.ok(world.mark())
         self.assertEqual(world.runs(), [green, red])
+
+    def test_a_short_head_that_arrives_during_a_run_goes_before_a_longer_waiting_one(self):
+        world = self.world
+        short = world.pull(3, "green", steps=2)
+        arrives = world.data["pulls"].pop()
+        world.save()
+        first = world.pull(1, "arrive", steps=1, arrives=arrives)
+        longer = world.pull(2, "green", steps=9)
+        self.ok(world.mark())
+        self.assertEqual(world.runs(), [first, short, longer])
+
+    def test_a_head_that_waited_more_than_two_hours_goes_before_a_shorter_one(self):
+        world = self.world
+        long = world.pull(1, "green", steps=9)
+        short = world.pull(2, "green", steps=2)
+        work = world.root / "slots" / "pr-mark"
+        work.mkdir(parents=True)
+        (work / "state.json").write_text(json.dumps({long: {"since": time.time() - 3 * 3600}}), encoding="utf-8")
+        self.ok(world.mark())
+        self.assertEqual(world.runs(), [long, short])
+
+    def until(self, condition):
+        deadline = time.monotonic() + 60
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, "the pass or its runner never got there")
+            time.sleep(0.05)
+
+    def test_a_run_stops_when_its_pull_request_moves_on_or_closes(self):
+        for change in ("moved", "closed"):
+            with self.subTest(change=change):
+                self.setUp()
+                world = self.world
+                world.constant("WATCH_SECONDS", 1)
+                sha = world.pull(1, "wait")
+                release = world.tools / "release"
+                running = subprocess.Popen(world.command(), env=world.env, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+                try:
+                    self.until(world.runs)
+                    world.load()
+                    if change == "moved":
+                        world.data["pulls"][0]["headRefOid"] = "1" * 40
+                    else:
+                        world.data["pulls"] = []
+                    world.save()
+                    self.assertEqual(running.wait(timeout=60), 0)  # nobody released the runner
+                    release.write_text("", encoding="utf-8")
+                    time.sleep(2)  # a runner still alive would notice the release at once
+                    self.assertFalse((world.tools / "released").exists())
+                finally:
+                    release.write_text("", encoding="utf-8")
+                    running.wait(timeout=60)
+                self.assertEqual(world.marks(sha)[-1],
+                                 ("pending", "stopped: the pull request no longer shows this head"))
+                record = json.loads((world.root / "slots" / "pr-mark" / "state.json").read_text(encoding="utf-8"))
+                self.assertNotIn("attempts", record[sha])
+
+    def test_a_github_that_does_not_answer_never_stops_a_run(self):
+        world = self.world
+        world.constant("WATCH_SECONDS", 1)
+        sha = world.pull(1, "wait")
+        world.load()
+        world.data["viewFails"] = True
+        world.save()
+        log = world.root / "pass.log"
+        with log.open("wb") as stream:
+            running = subprocess.Popen(world.command(), env=dict(world.env, PYTHONUNBUFFERED="1"), stdout=stream,
+                                       stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+            try:
+                self.until(lambda: log.read_bytes().count(b"no answer") >= 2 or running.poll() is not None)
+            finally:
+                (world.tools / "release").write_text("", encoding="utf-8")
+                running.wait(timeout=60)
+        self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
 
     def test_no_verdict_is_an_error_retried_twice_and_no_more(self):
         world = self.world
@@ -490,6 +584,29 @@ class PullRequestMarks(unittest.TestCase):
                 self.ok(world.mark())
                 self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
 
+    def test_a_tree_whose_git_folder_lost_head_or_commondir_is_rebuilt(self):
+        for lost in ("HEAD", "commondir"):
+            with self.subTest(lost=lost):
+                self.setUp()
+                world = self.world
+                _, own = self.with_a_pass_tree()
+                (own / lost).unlink()
+                sha = world.pull(2, "green")
+                self.ok(world.mark())
+                self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
+
+    def test_a_lock_left_on_origin_main_stops_no_mark(self):
+        world = self.world
+        lock = world.repo / ".git" / "refs" / "remotes" / "origin" / "main.lock"
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        lock.write_text("", encoding="utf-8")
+        newer = world.commit({"later": "main moved, so a fetch wants to move origin/main"}, branch="main")
+        sha = world.pull(1, "green")
+        self.ok(world.mark())
+        self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
+        self.assertEqual((world.tools / "base.txt").read_text(encoding="utf-8"), newer)
+        self.assertTrue(lock.exists())
+
     def test_a_spent_head_runs_again_only_when_the_judging_code_changes(self):
         world = self.world
         sha = world.pull(1, "norule")
@@ -615,6 +732,8 @@ class PullRequestMarks(unittest.TestCase):
         newer = files["tools/reached-tests/pr_mark.py"].replace('f"passed: {', 'f"newer passed: {')
         world.commit({"tools/reached-tests/pr_mark.py": newer}, branch="main")
         sha = world.pull(1, "green")
+        lock = world.repo / ".git" / "refs" / "remotes" / "origin" / "main.lock"
+        lock.write_text("", encoding="utf-8")  # the scheduled pass follows main past it
         for name in ("gh.json", "runs.log"):
             (follower / "tools" / "reached-tests" / name).unlink(missing_ok=True)
         # The fake gh stays where it is; the follower's runner reads its plan from the pull request tree.

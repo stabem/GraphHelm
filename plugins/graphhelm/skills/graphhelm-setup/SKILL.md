@@ -1,6 +1,6 @@
 ---
 name: graphhelm-setup
-description: Use when the owner wants to inspect or adopt GraphHelm in a Claude Code or Codex host, start GraphHelm for a project (Runtime and Studio), asks about graphhelm setup, or invokes graphhelm-setup to review host configuration and recovery.
+description: Use when the user wants to install or set up GraphHelm in Claude Code or Codex, or start it for a project (Runtime, Studio), or its setup is wrong, such as silent session hooks, duplicate or misrouted MCP entries, no browser observer or stale Codex skills, or to undo it. Also on graphhelm setup.
 ---
 
 # GraphHelm setup

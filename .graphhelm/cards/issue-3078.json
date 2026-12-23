@@ -1,14 +1,16 @@
 {
-  "promise": "the graders of the Keel eval cases accept a right answer and refuse a wrong one in the four edge forms of issue 3078, and the cases README names what they still cannot judge",
+  "promise": "a new project kickoff asks one thing at a time; and the resume skill for stale evidence and the guide skill for a newcomer's question now load in most runs of a request that does not name them",
   "scopePaths": [
     ".graphhelm/cards/issue-3078.json",
-    "evals/keel/README.md",
-    "evals/keel/bounded-profile-cache/graders/cache-is-bounded.md",
-    "evals/keel/child-process-deadline/graders/has-deadline.md",
-    "evals/keel/order-request-key/graders/has-request-key.md",
-    "evals/keel/outbox-request-key/graders/has-request-key.md",
-    "tools/evals/test_eval_graders.py",
-    "tools/evals/test_grader_qualification.py"
+    "plugins/graphhelm-codex-hooks/.codex-plugin/plugin.json",
+    "plugins/graphhelm/.claude-plugin/plugin.json",
+    "plugins/graphhelm/.codex-plugin/plugin.json",
+    "plugins/graphhelm/plugin.json",
+    "plugins/graphhelm/skills/graphhelm-guide/SKILL.md",
+    "plugins/graphhelm/skills/graphhelm-kickoff/SKILL.md",
+    "plugins/graphhelm/skills/graphhelm-resume/SKILL.md",
+    "plugins/graphhelm/skills/graphhelm-setup/SKILL.md",
+    "tools/reached-tests/plugin-shipped-digests.json"
   ],
-  "proof": "python -m unittest tools/evals/test_eval_graders.py: 12 new answers fail on the graders of origin/main and pass on the change; the saved pilot files of the seven kept cases still pass 0 of 5"
+  "proof": "measured on ecc6cb70 (https://github.com/stabem/GraphHelm/issues/3078#issuecomment-7977401009): kickoff 10 of 10 with the skill and 0 of 10 without, stale evidence 5 of 5, newcomer 3 of 5; packaging is checked by test_plugin_shipped_digest.py, plugin_version_guard.py, test_skill_twins.py and the reached plan"
 }

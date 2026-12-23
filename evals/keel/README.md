@@ -51,6 +51,10 @@ They are patterns over the text a run wrote. They run nothing.
 - `download-deadline` takes longer with the square of the length on many repeated shapes: in Node, over
   a second from about 16 KB for the slowest tried. An option kept in a variable and many download
   commands take the cube of it: over a second from about 5 KB, about 12 s at 10 KB.
+- Inside a quoted substitution, `download-deadline` reads into a nested substitution or group, and
+  cannot come back out of it, when a `curl` or `wget` there has a `-` or `$` after it before the first
+  `)`, or `timeout` stands there. So it refuses `x="$(a $(command -v curl "$1") && curl -m 5 u)"`.
+  Otherwise it reads the nested piece whole, and does not see a command after an earlier `)` in it.
 - `*-request-key` and `child-process-deadline` also take the square of the length on some repeated
   shapes: `*-request-key` over a second from about 48 KB, `child-process-deadline` under a second at
   96 KB.

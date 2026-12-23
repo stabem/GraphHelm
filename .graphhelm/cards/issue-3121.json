@@ -1,0 +1,12 @@
+{
+  "promise": "merge_if_green.py ends with 0 only when this run's own merge call merged the pull request; when GitHub or gh says it was already merged, it says so, claims no merge and ends with 4.",
+  "scopePaths": [
+    "tools/reached-tests/merge_if_green.py",
+    "tools/reached-tests/test_merge_if_green.py",
+    "docs/process/LANES.md",
+    ".graphhelm/cards/issue-3121.json"
+  ],
+  "proof": "python tools/reached-tests/test_merge_if_green.py: the command against a stand-in gh, one case per exit code, red before the change",
+  "exportedSymbols": ["asked", "already_merged"],
+  "journeys": []
+}

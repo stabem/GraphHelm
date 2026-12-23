@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ REPOSITORY = "example/fixture"
 SUBJECT = 'feat: "quoted" & %PATH% é (#7)'
 BODY = "first line\n\nsecond: não perde nada \"aqui\"\n- and this\n\nCloses #7\n"
 API = ["api", f"repos/{REPOSITORY}/commits/{SHA}/statuses?per_page=100"]
+PULL = ["api", f"repos/{REPOSITORY}/pulls/7"]
 MERGE = ["pr", "merge", "7", "-R", REPOSITORY, "--squash", "--match-head-commit", SHA,
          "--subject", SUBJECT, "--body", BODY]
 # `main` with shorter limits, so a silent `gh` does not cost the real ones.
@@ -36,7 +38,7 @@ args = sys.argv[1:]
 plan = json.loads((here / "plan.json").read_text(encoding="utf-8"))
 with (here / "calls.jsonl").open("a", encoding="utf-8") as log:
     log.write(json.dumps(args) + "\n")
-act = plan["api"] if args[0] == "api" else plan["merge"]
+act = plan["merge"] if args[0] != "api" else plan["pull" if "/pulls/" in args[1] else "api"]
 if act.get("hang"):
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(90)"],
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -89,13 +91,26 @@ def marks(*rows):
     return {"out": json.dumps([{"state": state, "context": context, "description": "x"} for state, context in rows])}
 
 
+def pull(merged, **fields):
+    """GitHub's answer for the pull request."""
+    return {"out": json.dumps({"merged": merged, **fields})}
+
+
+# An open pull request carries a commit id too (GitHub's test merge); only `merged` says it landed.
+OPEN = pull(False, merged_at=None, merged_by=None, merge_commit_sha="d" * 40, head={"sha": SHA})
+
+
 def alive(pid):
     if os.name != "nt":
         try:
-            os.kill(pid, 0)
+            os.kill(pid, 0)  # succeeds too on an ended process that nobody has reaped
         except ProcessLookupError:
             return False
-        return True
+        try:
+            status = Path(f"/proc/{pid}/status").read_text(encoding="utf-8", errors="replace")
+        except (FileNotFoundError, ProcessLookupError):
+            return not Path("/proc/self").exists()  # no /proc: the signal's answer stands
+        return "\nState:\tZ" not in status
     import ctypes
     kernel = ctypes.windll.kernel32
     handle = kernel.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
@@ -107,11 +122,16 @@ def alive(pid):
 
 
 class Merge(unittest.TestCase):
-    def merge(self, api, merge=None, arguments=None, limits=None, installed=True):
-        """Run the tool once; return (the finished process, the stand-in's calls)."""
+    def merge(self, api, merge=None, arguments=None, limits=None, installed=True, pull_request=OPEN,
+              killed=False):
+        """Run the tool once; return (the finished process, the stand-in's calls).
+
+        `killed`: end the tool itself while the stand-in holds the merge call.
+        """
         for name in ("calls.jsonl", "pids.json"):
             (BIN / name).unlink(missing_ok=True)
-        (BIN / "plan.json").write_text(json.dumps({"api": api, "merge": merge or {}}), encoding="utf-8")
+        (BIN / "plan.json").write_text(json.dumps({"api": api, "pull": pull_request, "merge": merge or {}}),
+                                     encoding="utf-8")
         with tempfile.TemporaryDirectory(prefix="merge if green run ") as temp:
             empty, scratch = Path(temp) / "empty", Path(temp) / "scratch"
             empty.mkdir()
@@ -127,12 +147,41 @@ class Merge(unittest.TestCase):
             command = ([sys.executable, str(TOOL)] if limits is None
                        else [sys.executable, "-c", SHORTER, str(HERE), *map(str, limits)])
             arguments = arguments or ["7", SHA, "--subject", SUBJECT, "--body", BODY, "--github", REPOSITORY]
-            done = subprocess.run([*command, *arguments], cwd=empty, env=env, capture_output=True, text=True,
-                                  errors="replace", stdin=subprocess.DEVNULL, timeout=80, creationflags=NO_WINDOW)
+            run = self.killed_while_merging if killed else subprocess.run
+            done = run([*command, *arguments], cwd=empty, env=env, capture_output=True, text=True,
+                       errors="replace", stdin=subprocess.DEVNULL, timeout=80, creationflags=NO_WINDOW)
             self.assertEqual(list(scratch.iterdir()), [], "nothing is left behind")
         log = BIN / "calls.jsonl"
         calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
         return done, [json.loads(line) for line in calls]
+
+    def killed_while_merging(self, command, *, timeout, cwd, env, stdin, creationflags, **captured):
+        """`subprocess.run`, except that the tool is killed once the merge call is running."""
+        # A file, not a pipe: the stand-in outlives the tool and may hold a pipe open.
+        with tempfile.TemporaryFile() as err:
+            tool = subprocess.Popen(command, cwd=cwd, env=env, stdin=stdin, stdout=subprocess.DEVNULL,
+                                    stderr=err, creationflags=NO_WINDOW)
+            try:
+                deadline = time.monotonic() + timeout
+                while not (BIN / "pids.json").exists() and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                time.sleep(0.5)  # the file is written whole before the stand-in sleeps
+            finally:
+                tool.kill()
+                tool.wait(timeout=30)
+            for pid in json.loads((BIN / "pids.json").read_text(encoding="utf-8")):
+                try:
+                    os.kill(pid, signal.SIGTERM)  # the stand-in and its child, started by this test
+                except OSError:
+                    pass  # already ended
+            self.assert_stopped()
+            # On Windows the forwarder holds the tool's temporary files until it has ended too.
+            scratch = Path(env["TMP"])
+            deadline = time.monotonic() + 10
+            while any(scratch.iterdir()) and time.monotonic() < deadline:
+                time.sleep(0.1)
+            err.seek(0)
+            return subprocess.CompletedProcess(command, tool.returncode, "", err.read().decode("utf-8", "replace"))
 
     def assert_stopped(self):
         pids = json.loads((BIN / "pids.json").read_text(encoding="utf-8"))
@@ -150,7 +199,7 @@ class Merge(unittest.TestCase):
             with self.subTest(name):
                 done, calls = self.merge(api, merge={"out": "✓ Squashed and merged — é\n"})
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-                self.assertEqual(calls, [API, MERGE])
+                self.assertEqual(calls, [API, PULL, MERGE])
                 self.assertIn("Squashed and merged", done.stdout)
 
     def test_any_other_mark_makes_no_merge_call_and_names_the_state(self):
@@ -165,14 +214,51 @@ class Merge(unittest.TestCase):
             with self.subTest(name):
                 done, calls = self.merge(api)
                 self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
-                self.assertEqual(calls, [API])
+                self.assertEqual(calls, [API, PULL])
                 self.assertIn(f"not merged: {SHA[:8]} has {state}", done.stderr)
+                if state == "error":
+                    for part in ("3 attempts", "judging code changes", "pr_mark.py --pr 7"):
+                        self.assertIn(part, done.stderr)
+
+    def test_an_already_merged_pull_request_is_not_merged_by_this_run(self):
+        merged = pull(True, merged_at="2026-01-02T03:04:05Z", merged_by={"login": "someone"},
+                      merge_commit_sha="c" * 40, head={"sha": "b" * 40})
+        for name, api in {"green": marks(("success", CONTEXT)), "no mark": marks()}.items():
+            with self.subTest(name):
+                done, calls = self.merge(api, pull_request=merged)
+                self.assertEqual(done.returncode, 4, done.stdout + done.stderr)
+                self.assertEqual(calls, [API, PULL])
+                for part in ("already merged", "by someone", "2026-01-02T03:04:05Z", "commit cccccccc",
+                             "head bbbbbbbb", "This run merged nothing"):
+                    self.assertIn(part, done.stderr)
+
+    def test_after_a_merge_call_that_ended_0_only_ghs_own_word_says_nothing_was_merged(self):
+        rows = {"already merged": ("! Pull request example/fixture#7 was already merged", 4),
+                "gh says nothing": ("", 0),
+                "another line": ("warning: a newer gh is available", 0)}
+        for name, (line, code) in rows.items():
+            with self.subTest(name):
+                done, calls = self.merge(marks(("success", CONTEXT)), merge={"err": line + "\n"})
+                self.assertEqual((done.returncode, calls), (code, [API, PULL, MERGE]), done.stdout + done.stderr)
+                self.assertIn(line, done.stderr)
+                self.assertEqual("gh accepted the merge" in done.stdout, code == 0, done.stdout)
+                if code:
+                    self.assertIn("This run merged nothing", done.stderr)
+                    self.assertIn("your own identity line", done.stderr)
+                    self.assertNotIn("dddddddd", done.stderr)  # the open pull request's test merge
 
     def test_an_unreadable_answer_makes_no_merge_call(self):
         rows = {"not JSON": {"out": "<html>502</html>"},
                 "JSON of another shape": {"out": '{"message": "Not Found"}'},
                 "a row with no state": {"out": json.dumps([{"context": CONTEXT}])},
                 "gh fails": {"exit": 1, "err": "HTTP 502\n", **marks(("success", CONTEXT))}}
+        pulls = {"pull request: gh fails": {"exit": 1, "err": "HTTP 502\n", **pull(False)},
+                 "pull request: no `merged` field": {"out": '{"message": "Not Found"}'}}
+        for name, answer in pulls.items():
+            with self.subTest(name):
+                done, calls = self.merge(marks(("success", CONTEXT)), pull_request=answer)
+                self.assertEqual((done.returncode, calls), (1, [API, PULL]), done.stdout + done.stderr)
+                self.assertIn("could not be read", done.stderr)
         for name, api in rows.items():
             with self.subTest(name):
                 done, calls = self.merge(api)
@@ -204,14 +290,35 @@ class Merge(unittest.TestCase):
         green = marks(("success", CONTEXT))
         with self.subTest("gh refuses"):
             done, calls = self.merge(green, merge={"exit": 1, "err": "Head branch was modified\n"})
-            self.assertEqual((done.returncode, calls), (1, [API, MERGE]), done.stdout + done.stderr)
+            self.assertEqual((done.returncode, calls), (1, [API, PULL, MERGE]), done.stdout + done.stderr)
             self.assertIn("Head branch was modified", done.stderr)
             self.assertNotIn("UNKNOWN", done.stderr)
         with self.subTest("gh never answers the merge"):
             done, calls = self.merge(green, merge={"hang": True}, limits=(30, 8))
-            self.assertEqual((done.returncode, calls), (3, [API, MERGE]), done.stdout + done.stderr)
+            self.assertEqual((done.returncode, calls), (3, [API, PULL, MERGE]), done.stdout + done.stderr)
             self.assertIn("UNKNOWN", done.stderr)
             self.assert_stopped()
+        with self.subTest("the command is killed during the merge"):
+            done, calls = self.merge(green, merge={"hang": True}, killed=True)
+            self.assertEqual(calls, [API, PULL, MERGE])
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("the merge may still happen", done.stderr)
+
+
+class Alive(unittest.TestCase):
+    def test_an_ended_child_nobody_reaped_is_not_running(self):
+        child = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE,
+                                 creationflags=NO_WINDOW)
+        try:
+            self.assertTrue(alive(child.pid))
+            child.stdin.close()  # it ends; nothing here may call `poll` or `wait`, which would reap it
+            deadline = time.monotonic() + 30
+            while alive(child.pid) and time.monotonic() < deadline:
+                time.sleep(0.1)
+            self.assertFalse(alive(child.pid))
+        finally:
+            child.kill()
+            child.wait(timeout=30)
 
 
 if __name__ == "__main__":

@@ -52,7 +52,8 @@ They are patterns over the text a run wrote. They run nothing.
   a second from about 16 KB for the slowest tried. An option kept in a variable and many download
   commands take the cube of it: over a second from about 5 KB, about 12 s at 10 KB.
 - `*-request-key` and `child-process-deadline` also take the square of the length on some repeated
-  shapes, over a second from about 48 KB.
+  shapes: `*-request-key` over a second from about 48 KB, `child-process-deadline` under a second at
+  96 KB.
 - `download-deadline` counts an option written after the `)` of an unquoted substitution, as in
   `x=$(curl "$1") -m 5`.
 - `purpose-line-*` checks that a comment or docstring opens the file, not what it says.

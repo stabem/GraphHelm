@@ -254,6 +254,10 @@ mod tests {
         names
     }
 
+    fn own(ecosystem: Ecosystem, text: &str) -> Vec<String> {
+        read(ecosystem, text).expect("parses").own
+    }
+
     #[test]
     fn quoted_keys_in_project_urls_and_scripts_are_not_dependencies() {
         let text = "[project]\nname = \"app\"\ndependencies = []\n[project.urls]\n\
@@ -292,7 +296,7 @@ mod tests {
             names(Ecosystem::Cargo, text),
             ["a", "b", "c", "d", "e", "f", "g", "h"]
         );
-        assert_eq!(read(Ecosystem::Cargo, text).expect("parses").own, ["me"]);
+        assert_eq!(own(Ecosystem::Cargo, text), ["me"]);
     }
 
     #[test]
@@ -305,7 +309,7 @@ mod tests {
             names(Ecosystem::Npm, text),
             ["@s/b", "a", "c", "d", "e", "f"]
         );
-        assert_eq!(read(Ecosystem::Npm, text).expect("parses").own, ["me"]);
+        assert_eq!(own(Ecosystem::Npm, text), ["me"]);
     }
 
     #[test]
@@ -332,9 +336,6 @@ mod tests {
             names(Ecosystem::Python, text),
             ["a", "b", "c", "d", "e", "f", "g"]
         );
-        assert_eq!(
-            read(Ecosystem::Python, text).expect("parses").own,
-            ["me", "me-too"]
-        );
+        assert_eq!(own(Ecosystem::Python, text), ["me", "me-too"]);
     }
 }

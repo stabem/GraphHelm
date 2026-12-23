@@ -125,12 +125,14 @@ NAMED_OBSERVERS = (
     "apps/cli/tests/journey_scope_guard.rs",
     "apps/cli/tests/jpd_plugin.rs",
     "apps/cli/tests/mcp_stdio.rs",
+    "apps/cli/tests/skill_transitions.rs",
     "apps/cli/tests/workspace_cli.rs",
     "core/process/tests/no_console_window.rs",
     "core/protocols/tests/canonical_golden.rs",
     "core/schema-evolution/tests/baseline_origin.rs",
     "plugins/graphhelm/hooks/test_session_hook.py",
     "plugins/keel/hooks/test_keel_merge_guard.py",
+    "plugins/keel/hooks/test_keel_protected_paths.py",
     "tools/docs-guard/test_docs_reachable.py",
     "tools/evals/test_skill_twins.py",
     "tools/keel-effect/test_plant_defects.py",
@@ -139,6 +141,7 @@ NAMED_OBSERVERS = (
     "tools/no-window/test_observe.ps1",
     "tools/reached-tests/claude_plugin_check.py",
     "tools/reached-tests/test_no_console_window.py",
+    "tools/reached-tests/test_plugin_shipped_digest.py",
     "tools/studio-journey-fixture/test_studio_starts.py",
 )
 # The `#[ignore]` browser observers (docs/guides/journeys.md): the real proof of a change to the
@@ -838,6 +841,22 @@ def reach(changed, packages, embedded, repo=None):
             if root is not None and (root / observer).is_file():
                 tools.add(python_test_tool(root, observer))
                 hit = True
+        # #3073: the same file lists the protected paths, and their test reads this repository's list.
+        if path == ".graphhelm/keel-guard.json":
+            observer = "plugins/keel/hooks/test_keel_protected_paths.py"
+            if root is not None and (root / observer).is_file():
+                tools.add(python_test_tool(root, observer))
+                hit = True
+        # #3101: the step skills carry one shared index, which a CLI test compares.
+        if path.startswith(("plugins/", "extensions/builtin/")) and path.endswith(("/SKILL.md", "/if-in-doubt.md")):
+            target = target_of(packages, CLI, "skill_transitions")
+            if target is not None:
+                single.add(target)
+        # #3102: a builtin package's skill has twins too, not only a plugin's.
+        if path.startswith("extensions/builtin/") and "/skills/" in path:
+            observer = "tools/evals/test_skill_twins.py"
+            if root is not None and (root / observer).is_file():
+                tools.add(python_test_tool(root, observer))
         # #1476: the planted defects anchor on exact text in the event store append; an edit there
         # runs the anchor check so a moved anchor is seen before a defect turns unobserved.
         if path == "core/events/src/local.rs":
@@ -1451,7 +1470,9 @@ def main(argv):
     repo = Path(args.repo).resolve()
     changed = [line for line in run(["git", "diff", "--name-only", "--no-renames",
                                     f"{args.base}...{args.head}"], repo).splitlines() if line]
-    plugin_version_refs = (args.base, args.head) if any(_plugin_release_content(path) for path in changed) else None
+    # A builtin package is a release group of the version guard too (#3102).
+    plugin_version_refs = ((args.base, args.head) if any(
+        _plugin_release_content(path) or path.startswith("extensions/builtin/") for path in changed) else None)
     packages = workspace(repo)
     embedded = embeds(repo, packages)
     whole, single, studio, tools, validate, other = reach(changed, packages, embedded, repo)

@@ -1,0 +1,11 @@
+{
+  "promise": "a person who follows INSTALL.md, or runs graphhelm skills sync from a CLI built as INSTALL.md says, gets the Keel skills in the same step as GraphHelm's own.",
+  "scopePaths": [
+    "INSTALL.md",
+    "apps/cli/src/commands/skills.rs",
+    "apps/cli/tests/skills_sync_cli.rs",
+    ".graphhelm/cards/issue-3103.json"
+  ],
+  "proof": "cargo test -p graphhelm-cli --test cli skills_sync_cli; a real graphhelm skills sync --host codex into a throwaway home; python -m unittest discover tools/docs-guard",
+  "journeys": []
+}

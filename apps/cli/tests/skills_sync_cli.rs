@@ -82,6 +82,7 @@ fn bundled() -> Vec<String> {
     for dir in [
         "plugins/graphhelm/skills",
         "examples/chat-surface/claude-code-plugin/skills",
+        "plugins/keel/skills",
     ] {
         for entry in std::fs::read_dir(root.join(dir)).unwrap() {
             let path = entry.unwrap().path();
@@ -130,6 +131,22 @@ fn a_fresh_home_receives_every_bundled_entry_and_a_second_run_changes_nothing() 
         std::fs::read(repo().join("extensions/builtin").join(packaged)).unwrap()
     );
     assert!(home.path().join("skills/.graphhelm-skills.json").is_file());
+    let added = names(&first, "added");
+    for keel in [
+        "keel",
+        "keel-exec",
+        "keel-journey-qa",
+        "keel-merge",
+        "keel-plan",
+        "keel-review",
+    ] {
+        assert!(added.contains(&keel.to_owned()), "{keel} missing: {added:?}");
+    }
+    let keel_exec = "keel-exec/SKILL.md";
+    assert_eq!(
+        std::fs::read(home.path().join("skills").join(keel_exec)).unwrap(),
+        std::fs::read(repo().join("plugins/keel/skills").join(keel_exec)).unwrap()
+    );
 
     let second = sync(home.path(), &[]);
     assert_eq!(names(&second, "unchanged"), expected);

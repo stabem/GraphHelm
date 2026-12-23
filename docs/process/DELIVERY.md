@@ -43,16 +43,18 @@ Push as soon as the fix and its red-to-green regression proof exist; finish the 
 that pushed head. Do not delay the first push for a broad batch. A changed head needs fresh proof
 for the affected scope; receipts from another head do not silently become current evidence.
 
-The full reached plan is not a PR gate. It runs once nightly on main, outside declared benchmark
-windows and under the shared build slot. A red nightly run opens a P0 linked to the responsible
-PR; identify that PR from evidence rather than guessing. Preserve the failed receipt. Scheduling
-and observed execution are operational work: this rule alone does not install a nightly job.
-
 **Pull request status.** `graphhelm/reached-tests` on a head is the reached plan, run by `main`'s
-runner: `success`, `failure` (first failing step named) or `error` (no verdict; retried twice). It
-is not a merge gate. A head from another repository stays unmarked until
-`python tools/reached-tests/pr_mark.py --pr <N>` names it. Turn it on with
-`tools/reached-tests/register_pr_mark.ps1`, off with `-Remove`.
+runner: `pending` while queued or running, then `success`, `failure` (first failing step named) or
+`error` (no verdict; retried twice). In a
+project whose `.graphhelm/keel-guard.json` names it as `requiredMark` it is a merge gate: the head
+merged needs `success`. The one command that passes is the pinned squash merge of
+[KEEL_MERGE](../../keel/KEEL_MERGE.md); what the guard matches, accepts and does not see is the "Merge guard" section
+of [`plugins/keel/README.md`](../../plugins/keel/README.md). The
+owner overrides with `python tools/reached-tests/pr_mark.py --override <PR> --reason "<why>"`. A head
+from another repository stays unmarked, so it cannot merge, until
+`python tools/reached-tests/pr_mark.py --pr <N>` names it or the owner overrides. Turn the runs on with
+`tools/reached-tests/register_pr_mark.ps1`, off with `-Remove`. `main` also gets one full reached plan
+nightly (`keel/KEEL_MERGE.md`).
 
 **Retire the path you replace** (the rule is `keel/KEEL_EXEC.md`; how to check it here:). When a change removes, replaces or redirects
 a production caller, check the displaced declarations and their exclusive helpers/types, styles,
@@ -143,13 +145,10 @@ the workspace graph (`cargo metadata --no-deps`, no build) and prints the comman
 
 For scoped PR proof, retain a receipt with the exact head and base SHA, commands, scope,
 environment and passed/failed/skipped/unobserved results. A `run_reached.py` JSON report may be
-used when its selected plan is proportional; running the full plan is not required for a PR.
-The reviewer checks the receipt against the current head, reuses valid results and reruns only
-one or two tests justified by the risk by default. For persistence, permissions, compatibility or
-security changes, the reviewer reruns the tests reached by those paths, not the whole plan.
-Missing, stale or failed evidence requires repair of
-that scope, not an automatic full rebuild. Raw receipts stay in PR attachments/comments or the
-untracked `.graphhelm/` area, not in source control.
+used when its selected plan is proportional; an author is not required to run the full plan.
+What the reviewer reruns is `keel/KEEL_REVIEW.md` step 2. Missing, stale or failed evidence requires
+repair of that scope, not an automatic full rebuild. Raw receipts stay in PR attachments/comments or
+the untracked `.graphhelm/` area, not in source control.
 
 **Resume, summary and preflight.** Rerun the same command with the same `--output` after
 any stop: a step is reused only when the previous run passed it, ended with HEAD unchanged and a
@@ -258,13 +257,9 @@ review-start-to-merge intervals. Record unavailable timestamps as unobserved.
   a `keel.yaml` invariant class still needs the isolated tests `keel/KEEL_EXEC.md` asks for, with their failure list; the review checks they are there.
   For a user-visible change the reviewer also runs `graphhelm journey replay` for each journey the
   card names, on the head, and pastes its summary.
-- The reviewer **reuses the author's exact-head receipt** (§3), checking its scope and outcomes.
-  Do not rebuild or rerun valid author checks on the same head. Rerun only one or two tests the
-  risk needs by default. For persistence, permissions, compatibility or security changes, rerun
-  the reached scope (the tests those paths reach), not the whole plan.
-  Missing, stale, red or pending evidence requires repair of that scope, not the full
-  plan. Name reused and rerun commands and results. Independent review still examines the diff,
-  earlier comments and the adequacy of the proof, including security and compatibility risks.
+- The reviewer reads the head's mark and receipts as `keel/KEEL_REVIEW.md` step 2 says. Independent
+  review still examines the diff, earlier comments and the adequacy of the proof, including security
+  and compatibility risks.
 - **The reviewer runs the Keel check on the head under review and pastes its output** in the
   review: `graphhelm --json keel check --diff <base>..<head> --card <card.json> --body <body.md>`, where
   `<base>` is the merge base with `main`, the card is the one in the PR body saved as JSON
@@ -310,7 +305,7 @@ review-start-to-merge intervals. Record unavailable timestamps as unobserved.
 
 ## 5. Merge, by the reviewer
 
-The reviewer who approved merges (a blind subagent included). There is no separate gate run and no separate presser: the Keel checks the reviewer runs (`KEEL.md`) are what block, and a blocking finding is a `BLOCK`.
+The reviewer who approved merges (a blind subagent included). There is no separate presser. The merge needs the head's green mark (§3), and a blocking Keel check finding is a `BLOCK`.
 
 The steps are in [`keel/KEEL_MERGE.md`](../../keel/KEEL_MERGE.md): pin the head, merge, check after,
 and clean up the PR's worktrees and branch (its step 5). It also defines the nightly full-main

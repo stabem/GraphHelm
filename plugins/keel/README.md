@@ -50,7 +50,7 @@ when the tool is not in the agent's tool list). The scout never calls it.
 
 ## Agent lock (hook)
 
-`hooks/hooks.json` declares one `PreToolUse` hook on `Bash`, `PowerShell` and `Agent`. A call to the
+`hooks/hooks.json` declares one `PreToolUse` hook on `Bash`, `PowerShell`, `Agent`, the edit tools and merge tools. A call to the
 `Agent` tool that starts a Keel agent (`keel-author`, `keel-reviewer`, `keel-scout`, `keel-journey-qa`,
 bare or prefixed `keel:` or `graphhelm:`) is refused, from any caller, unless its brief has a
 `Session:` line whose name is not a Keel role name; the role goes in parentheses after the name. Any
@@ -60,7 +60,39 @@ plugin's own agents only (`keel:keel-author`, `keel:keel-reviewer`, `keel:keel-s
 that holds a heredoc, runs `sleep` or `Start-Sleep` (also behind `timeout <duration>`), or runs `git stash` with anything but `list` or
 `show`. The refusal names the rule and the allowed form. The host tells the hook who is calling with
 the `agent_type` field of its input, which is absent in a main session; a main session, any other
-agent and the scout's neighbours are never refused. The hook spawns nothing, and a failure or a
-timeout lets the command through and says so. Claude Code only; the Codex plugin runs no hook from
+agent and the scout's neighbours are never refused. These rules spawn nothing, and a failure or a
+timeout lets the command through and says so; the merge guard below has its own failure rule. Claude Code only; the Codex plugin runs no hook from
 this directory. `keel-journey-qa` is not bound. The graphhelm plugin ships a byte-identical copy of
 `keel_agent_lock.py` because a plugin cannot read a sibling plugin's files.
+
+## Merge guard (hook)
+
+A project asks for it with `"requiredMark": "<status name>"` in `.graphhelm/keel-guard.json`. There a
+commit is merged only when that commit status is `success` on the exact head the command names. It holds
+for every caller. It is a seat belt for sessions that follow the process, not a wall.
+
+**Matched.** The command text, with continued lines joined and quotes, backslashes and backticks removed,
+holds on one line the word `pr` and later the word `merge`; or `pulls/.../merge`; or `mergePullRequest`
+or `enablePullRequestAutoMerge`; or `gh pr` followed by a word that starts with `$`, `@` or `%`. Quoted
+text is not exempt: to write these words, put them in a file and pass its path. A merge tool whose name
+ends in `merge_pull_request` or `auto_merge` is matched too (a `disable` tool is not).
+
+**Accepted**, the one shape: `gh pr merge <number> --squash --match-head-commit <40 hex>`, then in any
+order, each at most once, `-R owner/name` (or `--repo`), `--delete-branch`, `--subject <text>`,
+`--body <text>`. It stands alone, or after one `cd <literal path> &&`. Windows PowerShell 5.1 has no
+`&&`: run it alone, in the project's folder or with `-R`. A text in double quotes holds no `$`,
+backtick or `\"`.
+
+**Judged.** The folder is the session's, or that of the one leading `cd`. A repository is named by `-R`
+or `--repo` after `gh` or `pr`, by `GH_REPO=`, or by `repos/<owner>/<name>/pulls/`. The mark is asked for
+when the folder's checkout (`origin/main` or the working copy) or a named repository (its default branch)
+asks for it. Then an accepted command passes only with the green mark, and every other matched command and
+merge tool is refused. Refused too, in any project: a folder that does not exist, any other `cd`,
+`pushd` or `Set-Location`, a repository named any other way (a URL, `.git`, a variable), a guard file
+that cannot be read, and a GitHub answer that does not arrive. With the file proven absent, a matched
+command passes untouched. A 404 proves it only when the repository itself answers.
+
+**Not seen**: a merge whose words are not spelled out in the command text, as in
+`python -c "run(['gh','pr','merge','5'])"`, the same with `node -e`, a script file, a gh or git alias, or
+words built at run time (`gh $p $m 5`); a merge tool under any other name; and a host that runs no hook from this plugin. Stopping those
+takes the forge's own branch protection.

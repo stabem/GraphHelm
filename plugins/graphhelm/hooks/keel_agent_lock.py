@@ -11,6 +11,10 @@ of a listed file needs the task's card to name it. `keel_protected_paths.py` bes
 rule; a failure of it lets the call through. Not seen: an edit made through the shell, and a host that
 runs no hook from this file.
 
+Merge guard (#3072), for every caller: in a project whose guard file names `requiredMark`, a merge needs
+that mark green on the head it names. `keel_merge_guard.py` beside this file states the whole rule; it
+refuses what it matches and cannot check.
+
 The agent files say "no heredoc", "no sleep", "never git stash" and agents broke each of them. This
 is the machine side of those sentences. It reads the host's PreToolUse JSON on stdin; the caller is
 `agent_type` (absent in a main session, `<plugin>:<agent>` in a plugin subagent; observed on Claude
@@ -24,9 +28,10 @@ with a Keel role name, and refused when a `Session:` line outside a code span st
 placeholder in the name position (the template quoted inside a code span is not refused). Any other agent type is never refused.
 
 A refusal is exit 0 with a `permissionDecision: deny` reply, never exit 2. Any failure of the hook
-itself lets the command through and says so in a `systemMessage`. Only the protected paths start a process,
-hidden: `git`, a local read for an edit inside a checkout, plus the card lookup for a
-listed file. Codex runs no hook from this file; that is unobserved.
+itself, outside the merge guard's check of a matched merge, lets the call through and says so in a
+`systemMessage`. Only the two project rules start a process, hidden: `git`, a local read of the guard file
+(for an edit inside a checkout or a matched merge), the card lookup for a listed file, and for a matched
+merge `gh`, which reads GitHub and writes nothing. Codex runs no hook from this file; that is unobserved.
 
 The plugin ships this file and the graphhelm plugin ships a byte-identical copy (a plugin cannot read
 a sibling plugin's files); the test beside it keeps the two equal.
@@ -296,18 +301,24 @@ def _agent_refusal(tool_input):
     return None if good else ("session", MESSAGES["session"])
 
 
-def _protected(event):
-    """(refusal, note) from the protected paths. Contained: its failure never stops the other rules."""
-    if event.get("tool_name") not in EDIT_TOOLS:
+def _project_rules(event):
+    """(refusal, note) from the rules of the guard file: protected paths for an edit, the merge guard
+    for the rest. Contained: its failure never stops the other rules."""
+    tool = event.get("tool_name")
+    if tool in AGENT_TOOLS:
         return None, None
     try:
         here = os.path.dirname(os.path.abspath(__file__))
         if sys.path[:1] != [here]:  # the host starts this file with runpy, which does not add its folder
             sys.path.insert(0, here)
-        import keel_protected_paths
-        return keel_protected_paths.edit_refusal(event.get("tool_input"), event.get("cwd"))
+        if tool in EDIT_TOOLS:
+            import keel_protected_paths
+            return keel_protected_paths.edit_refusal(event.get("tool_input"), event.get("cwd"))
+        import keel_merge_guard
+        return keel_merge_guard.merge_refusal(tool, event.get("tool_input"), event.get("cwd")), None
     except Exception as error:  # fail open, and say so
-        return None, "keel protected paths skipped: " + type(error).__name__
+        rule = "protected paths" if tool in EDIT_TOOLS else "merge guard"
+        return None, "keel %s skipped: %s" % (rule, type(error).__name__)
 
 
 def decide(raw):
@@ -333,7 +344,7 @@ def decide(raw):
             found = None
         note = None
         if found is None:
-            found, note = _protected(event)
+            found, note = _project_rules(event)
         if found is None:
             return json.dumps({"systemMessage": note}) if note else None
         return json.dumps({"hookSpecificOutput": {

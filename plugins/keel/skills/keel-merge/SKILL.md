@@ -35,13 +35,12 @@ Step 4. Only the reviewer who approved merges. Read [`KEEL.md`](https://github.c
 
 1. **Pin the head.** `gh pr view <N> --json headRefOid` must equal the sha the review named, and
    no BLOCK on that head is left unanswered. Merge exactly that commit:
-   `gh pr merge <N> --squash --match-head-commit <sha>`.
-2. **Main gets one full reached plan nightly.** Two changes that pass alone can break together.
-   The orchestrator owns the nightly run on main, under the shared build slot and outside declared
-   benchmark windows. Do not run the full plan per PR, per merge or hourly. Preserve any failed
-   receipt and open a P0 linked to the responsible PR after identifying it from evidence; fix red
-   main first with a revert or fix-forward PR. Scheduling and observed execution are separate
-   operational work: this rule does not install a job or change an existing runner's cadence.
+   `gh pr merge <N> --squash --match-head-commit <sha>`. Where `.graphhelm/keel-guard.json`
+   names `requiredMark`, that head also needs it green, and the guard passes only this command.
+2. **Main gets one full reached plan nightly**: two changes that pass alone can break together.
+   The orchestrator owns it, under the build slot and outside declared benchmark windows, never per
+   merge. A red one keeps its receipt and opens a P0 for the responsible PR, found from evidence;
+   fix red main first. This rule installs no job.
 3. **Closing keywords** in the body and the commits must match what the change closes. Never
    write a closing keyword (`close`, `fix`, `resolve` and their forms) next to an issue you do not
    mean to close, not even inside a negation; write `Refs #N` instead.

@@ -103,7 +103,7 @@ Step 2, from an accepted card to a proven change. Read `KEEL.md` and the card fi
    promise depends on, and show that a proof turns red. Restore it and say what you broke.
 6. **Run proportional proof.** Follow DELIVERY.md §3: touched crates/files and their direct
    tests, plus fmt, source guard and clippy for touched Rust crates. Save exact-head command
-   receipts for review. The full reached plan runs nightly on main and does not gate the PR.
+   receipts for review. A `requiredMark` in `.graphhelm/keel-guard.json` must be green to merge.
    Push once the fix and red-to-green regression proof exist, then finish scoped checks on that head.
 7. **Assert what the user reads** (`keel.proof.reads_screen`, `keel.test.intent`). A journey
    over a screen checks the rendered text the promise is about: the amount with its cents, the

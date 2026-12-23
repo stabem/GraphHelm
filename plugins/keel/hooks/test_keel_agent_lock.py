@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -189,7 +190,9 @@ class KeelAgentLock(unittest.TestCase):
                 with self.subTest(command=command, agent=agent):
                     raw = json.dumps({"agent_type": agent, "tool_name": "Bash",
                                       "tool_input": {"command": command}}).encode()
-                    self.assertIsNone(lock.decide(raw))
+                    # Who may merge only; which head may be merged is test_keel_merge_guard.py's.
+                    with mock.patch.object(lock, "_project_rules", return_value=(None, None)):
+                        self.assertIsNone(lock.decide(raw))
         for command in ('bash -c "gh pr merge 12"', "sh -c 'gh pr merge 12 --squash'",
                         "curl -X PUT https://api.github.com/repos/o/r/pulls/12/merge"):
             with self.subTest(command=command):
@@ -200,7 +203,8 @@ class KeelAgentLock(unittest.TestCase):
                 raw = json.dumps({"agent_type": "keel:keel-author", "tool_name": tool, "tool_input": {}}).encode()
                 self.assertEqual(json.loads(lock.decide(raw))["hookSpecificOutput"]["permissionDecision"], "deny")
                 raw = json.dumps({"agent_type": "keel:keel-reviewer", "tool_name": tool, "tool_input": {}}).encode()
-                self.assertIsNone(lock.decide(raw))
+                with mock.patch.object(lock, "_project_rules", return_value=(None, None)):
+                    self.assertIsNone(lock.decide(raw))
         for command in ("gh pr view 12", "gh api repos/o/r/pulls/12", "git commit -F msg.txt"):
             with self.subTest(command=command):
                 self.assertIsNone(lock.refusal(command, "Bash", may_merge=False))

@@ -35,13 +35,11 @@ review subagents' cache writes there).
 ## Do
 
 1. **Read the earlier comments** and answer any open block on this head.
-2. **Reuse the author's exact-head receipt.** Check its head, scope, commands and outcomes.
-   Do not rerun valid author checks or rebuild the same head merely for review. Run only one or
-   two tests justified by the risk by default. If the diff touches persistence, permissions,
-   compatibility or security, the reviewer reruns the reached scope: the tests those paths reach,
-   not the whole plan. Missing, stale or failed evidence requires scoped repair,
-   never an automatic whole-plan run. Name reused and rerun commands with their results and
-   populations. DELIVERY.md §3 defines proportional scope and the nightly full-main run.
+2. **Read the head's mark.** Where `.graphhelm/keel-guard.json` names `requiredMark`, read that status
+   and do not rerun what it covers (an `owner override: ` status covers nothing). For the rest, reuse the author's exact-head receipt and run one or
+   two tests the risk justifies. Where no mark covers the diff (no `requiredMark`, or an override), a
+   change to persistence, permissions, compatibility or security also reruns the tests those paths reach. Missing, stale or failed
+   evidence requires scoped repair. Name each result.
    **Await the checkout before any proof.** A checkout, fetch or reset that returns a live or
    background session is not finished: wait for it to exit, then read `git rev-parse HEAD` and an
    empty `git status --short`, and pass that full sha to the runner as `--head`. A run started

@@ -11,6 +11,9 @@ MultiEdit and NotebookEdit; and a host that runs no hook from this plugin. The c
 branch whose card already names a file may edit it.
 
 Each answer is `(refusal, note)`: `(rule, message)` or None, and a text to tell the session or None.
+This file is also the one reader of the guard file: the merge guard (`keel_merge_guard.py`) reads its
+copies through it.
+
 Both the graphhelm and the keel plugin ship this file, byte for byte.
 """
 import json
@@ -29,21 +32,20 @@ ABSENT = ("does not exist in", "exists on disk, but not in", "invalid object nam
 
 
 def _parse(text):
-    """The protected entries of one copy of the guard file; raises when unreadable."""
+    """One copy of the guard file; raises when unreadable."""
     data = json.loads(text)
-    listed = data.get("protectedPaths", [])
-    if not isinstance(listed, list):
+    if not isinstance(data.get("protectedPaths", []), list):
         raise ValueError("protectedPaths is not an array")
-    return [entry for entry in listed if isinstance(entry, str) and entry]
+    return data
 
 
-def _find_git():
+def find_program(*names):
     # Absolute PATH entries only: the current directory is the checkout being worked on.
-    name = "git.exe" if os.name == "nt" else "git"
     for folder in os.environ.get("PATH", "").split(os.pathsep):
-        if os.path.isabs(folder) and os.path.isfile(os.path.join(folder, name)):
-            return os.path.join(folder, name)
-    raise OSError("git is not on PATH")
+        for name in names:
+            if os.path.isabs(folder) and os.path.isfile(os.path.join(folder, name)):
+                return os.path.join(folder, name)
+    raise OSError(names[0] + " is not on PATH")
 
 
 def _published(repo):
@@ -51,7 +53,7 @@ def _published(repo):
     environment = {name: value for name, value in os.environ.items()
                    if name not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")}
     # The full ref: a local branch or tag named `origin/main` must not stand in for it.
-    done = subprocess.run([_find_git(), "-C", str(repo), "show", "refs/remotes/origin/main:" + GUARD_FILE],
+    done = subprocess.run([find_program("git.exe" if os.name == "nt" else "git"), "-C", str(repo), "show", "refs/remotes/origin/main:" + GUARD_FILE],
                           capture_output=True, timeout=GIT_SECONDS, env={**environment, "LC_ALL": "C"},
                           stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
     if done.returncode == 0:
@@ -70,17 +72,23 @@ def _working(repo):
     return _parse(text)
 
 
-def _project(repo):
-    """(protected entries, note): the two copies joined. The note says that nothing
-    could be read, so nothing was checked; one readable copy is enough."""
+def _copies(repo):
+    """(copies read, whether one could not be): origin/main's first, then the working tree's."""
     copies, failed = [], False
     for read in (_published, _working):
         try:
             copies.append(read(repo))
         except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
             failed = True
-    copies = [copy for copy in copies if copy is not None]
-    listed = {entry for entries in copies for entry in entries}
+    return [copy for copy in copies if copy is not None], failed
+
+
+def _project(repo):
+    """(protected entries, note): the two copies joined. The note says that nothing
+    could be read, so nothing was checked; one readable copy is enough."""
+    copies, failed = _copies(repo)
+    listed = {entry for data in copies for entry in data.get("protectedPaths", [])
+              if isinstance(entry, str) and entry}
     note = None
     if failed and not copies:
         note = "keel protected paths skipped: %s of this project could not be read" % GUARD_FILE

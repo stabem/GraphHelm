@@ -34,6 +34,7 @@ FAKE_RUNNER = r'''
 import json, os, subprocess, sys, time
 from pathlib import Path
 beside = Path(__file__).parent
+RULE = False  # a test turns this on: the missing selector rule has landed
 args = sys.argv[1:]
 value = lambda flag: args[args.index(flag) + 1]
 tree, head = Path(value("--repo")), value("--head")
@@ -52,6 +53,7 @@ else:
     if act == "wait":
         while not (beside / "release").exists():
             time.sleep(0.05)
+        (beside / "released").write_text("", encoding="utf-8")
     if act == "push":
         data = json.loads((beside / "gh.json").read_text(encoding="utf-8"))
         data["pulls"][0]["headRefOid"] = plan["next"]
@@ -66,6 +68,9 @@ else:
         done.append({"index": 1, "argv": long, "returncode": 1})
     status = {"red": "failed", "incomplete": "incomplete", "budget": "budgetExceeded"}.get(act, "passed")
     report = {"status": status, "completed": done, "error": r"secret detail C:\Users\someone"}
+    if act == "norule" and not RULE:
+        report = {"status": "incomplete", "error": "selector returned unmapped paths"}
+    report.update(plan.get("report", {}))
 report.update({"headBefore": actual, "headAfter": actual})
 report.update({key: "0" * 40 for key in plan.get("elsewhere", [])})
 Path(value("--output")).write_text(json.dumps(report), encoding="utf-8")
@@ -189,7 +194,8 @@ class PullRequestMarks(unittest.TestCase):
 
     def test_no_verdict_is_an_error_retried_twice_and_no_more(self):
         world = self.world
-        heads = {"incomplete": world.pull(1, "incomplete"), "out of budget": world.pull(2, "budget"),
+        unknown = "incomplete: cause not recognised, see the pass report"
+        heads = {unknown: world.pull(1, "incomplete"), "out of budget": world.pull(2, "budget"),
                  "crashed without a report": world.pull(3, "crash")}
         for _ in range(4):
             self.ok(world.mark())
@@ -204,7 +210,8 @@ class PullRequestMarks(unittest.TestCase):
                  world.pull(3, "red", elsewhere=["headBefore", "headAfter"])]
         self.ok(world.mark())
         for sha in heads:
-            self.assertEqual(world.marks(sha)[-1], ("error", "no verdict, run incomplete (attempt 1)"))
+            self.assertEqual(world.marks(sha)[-1],
+                             ("error", "no verdict, run incomplete: the report is for another head (attempt 1)"))
 
     def test_a_checkout_that_keeps_failing_ends_in_error_and_stays_there(self):
         world = self.world
@@ -221,8 +228,9 @@ class PullRequestMarks(unittest.TestCase):
         settled = [world.marks(planned), world.marks(unplanned)]
         world.mark()
         self.assertEqual([world.marks(planned), world.marks(unplanned)], settled)
-        blocked = "no verdict, run blocked before any step (attempt {})"
-        for marks, first in zip(settled, ("no verdict, run incomplete (attempt 1)", blocked.format(1))):
+        blocked = "no verdict, run blocked before any step: the head could not be checked out (attempt {})"
+        unknown = "no verdict, run incomplete: cause not recognised, see the pass report (attempt 1)"
+        for marks, first in zip(settled, (unknown, blocked.format(1))):
             self.assertEqual([words for state, words in marks if state == "error"],
                              [first, blocked.format(2), blocked.format(3)])
             self.assertEqual(marks[-1][0], "error")
@@ -433,6 +441,151 @@ class PullRequestMarks(unittest.TestCase):
         self.assertEqual(world.marks(sha), [("success", "owner override: ship it")])
         self.ok(world.mark("--pr", "1"))  # runs again instead of posting what it owed
         self.assertEqual((world.runs(), world.marks(sha)[-1]), ([sha], ("success", "passed: 1 steps")))
+
+    def git_dir(self, tree):
+        return Path(self.world.git(tree, "rev-parse", "--absolute-git-dir"))
+
+    def with_a_pass_tree(self):
+        """A world whose pass tree exists; returns that tree and its git folder."""
+        self.world.pull(1, "green")
+        self.ok(self.world.mark())
+        tree = self.world.root / "slots" / "pr-mark" / "tree"
+        return tree, self.git_dir(tree)
+
+    def test_locks_a_killed_git_left_in_the_pass_tree_are_removed_and_no_others(self):
+        world = self.world
+        _, own = self.with_a_pass_tree()
+        other = world.root / "other session"
+        world.git(world.repo, "worktree", "add", "--detach", other, "origin/main")
+        foreign = [world.repo / ".git" / "index.lock", self.git_dir(other) / "index.lock"]
+        for path in [own / "index.lock", own / "HEAD.lock", *foreign]:
+            path.write_text("", encoding="utf-8")
+        sha = world.pull(2, "green")
+        self.ok(world.mark())
+        self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
+        self.assertEqual([path.exists() for path in foreign], [True, True])
+
+    def test_a_lock_that_cannot_be_removed_leaves_the_head_without_a_verdict_and_says_so(self):
+        world = self.world
+        _, own = self.with_a_pass_tree()
+        (own / "index.lock").mkdir()  # no pass can unlink a folder, on any platform
+        (own / "index.lock" / "kept").write_text("", encoding="utf-8")
+        sha = world.pull(2, "green")
+        self.assertEqual(world.mark().returncode, 1)
+        self.assertEqual(world.marks(sha)[-1], ("error", "no verdict, run blocked before any step: "
+                                                "the pass tree has a lock that cannot be removed (attempt 1)"))
+        self.assertTrue((own / "index.lock" / "kept").exists())
+
+    def test_a_pass_killed_while_it_made_its_tree_heals(self):
+        for dot_git_written in (True, False):
+            with self.subTest(dot_git_written=dot_git_written):
+                self.setUp()
+                world = self.world
+                tree, own = self.with_a_pass_tree()
+                (own / "locked").write_text("initializing", encoding="utf-8")  # what `worktree add` holds
+                (own / "index").unlink()
+                if not dot_git_written:
+                    (tree / ".git").unlink()
+                sha = world.pull(2, "green")
+                self.ok(world.mark())
+                self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
+
+    def test_a_spent_head_runs_again_only_when_the_judging_code_changes(self):
+        world = self.world
+        sha = world.pull(1, "norule")
+        for _ in range(4):
+            self.ok(world.mark())
+        no_rule = "no verdict, run incomplete: a changed file has no test rule (attempt {})"
+        self.assertEqual(world.marks(sha)[-1], ("error", no_rule.format(3)))
+        for name in ("test_later.py", "later.json"):  # neither judges a head
+            (world.tools / name).write_text("{}", encoding="utf-8")
+        self.ok(world.mark())
+        self.assertEqual(len(world.runs()), 3)
+        runner = world.tools / "run_reached.py"
+        runner.write_text(FAKE_RUNNER.replace("RULE = False", "RULE = True"), encoding="utf-8")
+        self.ok(world.mark())
+        self.ok(world.mark())
+        self.assertEqual(len(world.runs()), 4)
+        self.assertEqual(world.marks(sha)[-1], ("success", "passed: 1 steps"))
+
+    def test_one_head_never_costs_more_than_ten_runs(self):
+        world = self.world
+        sha = world.pull(1, "norule")
+        for _ in range(3):
+            self.ok(world.mark())
+        for change in range(9):
+            (world.tools / "run_reached.py").write_text(f"{FAKE_RUNNER}# change {change}\n", encoding="utf-8")
+            self.ok(world.mark())
+        self.assertEqual(len(world.runs()), 10)
+        self.assertEqual(world.marks(sha)[-1][0], "error")
+
+    def test_attempts_spent_while_the_mark_is_pending_end_in_error(self):
+        world = self.world
+        sha = world.pull(1, "wait")
+        release, released = world.tools / "release", world.tools / "released"
+
+        def until(condition):
+            deadline = time.monotonic() + 60
+            while not condition():
+                self.assertLess(time.monotonic(), deadline, "the pass or its runner never got there")
+                time.sleep(0.05)
+
+        for attempt in (1, 2, 3):
+            cut = subprocess.Popen(world.command(), env=world.env, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+            try:
+                until(lambda: len(world.runs()) == attempt)
+            finally:
+                cut.kill()
+                cut.wait(timeout=60)
+                release.write_text("", encoding="utf-8")  # lets the runner it left behind end
+            until(released.exists)
+            release.unlink()
+            released.unlink()
+            self.assertEqual(world.marks(sha)[-1], ("pending", "running the reached tests"))
+        self.ok(world.mark())
+        self.assertEqual(world.marks(sha)[-1], ("error", "no verdict after 3 attempts that did not finish"))
+        self.assertEqual(len(world.runs()), 3)
+
+    def test_a_mark_with_no_verdict_names_a_known_reason_and_no_detail_of_the_machine(self):
+        world = self.world
+        private = r" C:\Users\someone\x, 3.2 GB free"
+
+        def incomplete(**extra):
+            return dict({"status": "incomplete", "error": None}, **extra)
+
+        cases = {
+            "incomplete: a changed file has no runnable test":
+                incomplete(error="selector returned unsupported targets; no steps executed:" + private),
+            "incomplete: the tree was not clean": incomplete(error="worktree is not clean; tracked" + private),
+            "incomplete: a step left the tree dirty": incomplete(error="worktree became dirty while running"),
+            "incomplete: the head moved during the run": incomplete(error="HEAD changed while running"),
+            "incomplete: a step ran zero tests": incomplete(error="step 2 unittest discovered zero tests"),
+            "incomplete: the head's CLI was not built":
+                incomplete(error="graphhelm-cli was not built from the head:" + private),
+            "incomplete: a step could not be observed": incomplete(skipped=[{"index": 0}]),
+            "blocked before any step: the preflight check failed":
+                {"status": "blocked", "error": None, "preflight": {"problems": ["disk:" + private]}},
+            "incomplete: cause not recognised, see the pass report": incomplete(error=private),
+        }
+        heads = {words: world.pull(number, "say", report=report)
+                 for number, (words, report) in enumerate(cases.items(), 1)}
+        work = world.root / "slots" / "pr-mark"
+        work.mkdir(parents=True)  # the longest mark: an earlier attempt of each head was red
+        (work / "state.json").write_text(json.dumps({sha: {"red": True} for sha in heads.values()}),
+                                         encoding="utf-8")
+        self.ok(world.mark())
+        for words, sha in heads.items():
+            text = f"earlier attempt was red; no verdict, run {words} (attempt 1)"
+            self.assertLessEqual(len(text), 140)
+            self.assertEqual(world.marks(sha)[-1], ("error", text))
+
+    def test_an_override_whose_reason_the_console_cannot_print_succeeds_once(self):
+        world = self.world
+        sha = world.pull(1, "green")
+        done = self.ok(world.mark("--override", "1", "--reason", "a \u2192 b", env={"PYTHONIOENCODING": "ascii"}))
+        self.assertNotIn("override failed", done.stdout)
+        self.assertEqual(world.marks(sha), [("success", "owner override: a \u2192 b")])
 
     def test_dry_run_prints_and_posts_nothing(self):
         world = self.world

@@ -1,13 +1,13 @@
 ---
 name: graphhelm-guide
-description: Use when the user asks what GraphHelm is, how it works or where to start with it; how journeys, Keel and the five task steps fit together; what proves a change is done; who reviews, merges or approves a journey; or why a task waits at its step.
+description: Use when the user asks what GraphHelm is, how it works or where to start with it, or how its journeys, Keel rules and five task steps fit together, what proves a change done in it, who may approve a journey, or what a step means. Not for resuming work.
 ---
 
 # GraphHelm guide
 
 GraphHelm helps AI agents build software that you can check. After its issue, every task goes through five steps: plan, implement, prove, review and merge. Keel is the rule book for writing the change. A user journey is the trip a user takes through the product: the agent replays it and looks at each screen, which proves that what was promised to the user really works, not only that the code passes tests. To begin, ask to set up GraphHelm on your project.
 
-**Answer in the size and form the person asked for.** A general question gets only the paragraph above, in their language. For a specific one, read the bundled [GraphHelm guide](../../README.md) and the sections below and answer only that. Commands, files, hooks and Runtime details come only when asked for.
+**Answer in the size and form the person asked for.** A general question gets at most the paragraph above, in their language. For a specific one, read the bundled [GraphHelm guide](../../README.md) and the sections below and answer only that. Commands, files, hooks and Runtime details come only when asked for.
 
 Distinguish shipped behavior from product plans and host discovery from Runtime activation. When a claim depends on the current repository or a live execution, inspect that source before stating it as current.
 
@@ -29,9 +29,9 @@ In any agent host, each step is a skill that names its record:
 4. `blind-review`: one assigned reviewer runs the reached tests and `keel check` on the pinned head and posts the verdict.
 5. `merge`: the approving reviewer merges the pinned head, reads back what landed, and releases the workspace.
 
-`graphhelm-kickoff` starts a brand-new project; `journey-map` creates journeys for a project with none; `journey-contract` adds one for a new behavior. `keel plan` is still being built (`task-plan` says how to write the plan by hand); the `task.*` records each step emits are live. Skills advise; only GraphHelm's deterministic controls validate and publish graph changes.
+`graphhelm-kickoff` starts a brand-new project; `journey-map` creates journeys for one with none; `journey-contract` adds one for a new behavior. `keel plan` is still being built (`task-plan` says how to write the plan by hand); the `task.*` records each step emits are live. Skills advise; only GraphHelm's deterministic controls validate and publish operational graph changes.
 
-Installing this plugin only exposes guidance: no CLI install, Runtime start, host rewrite, package activation or certification. The `graphhelm-setup` skill covers installing and starting.
+Installing this plugin only exposes guidance: no CLI install, Runtime start, host rewrite, package activation or certification. `graphhelm-setup` covers installing and starting.
 
 ## The whole flow, in order
 
@@ -69,7 +69,7 @@ stateDiagram-v2
 
 Each arrow is a transition between two `next` answers, labelled with the record that causes it. State ids match the `step` names above, except `cleanup` and `diagnose`, which `next` does not answer yet.
 
-Who acts at each state (the author never reviews or merges their own work). `plan`, `critic`, `implement`, `review`, `merge`, `journey-qa` and `done` are what `next` answers today. The skills live in the plugin and extension folders:
+Who acts at each state (the author never reviews or merges their own work). `plan`, `critic`, `implement`, `review`, `merge`, `journey-qa` and `done` are what `next` answers today. The skills:
 
 | State | Acts | Skill |
 |---|---|---|
@@ -83,7 +83,7 @@ Who acts at each state (the author never reviews or merges their own work). `pla
 | `diagnose` | the owner decides why the task is stuck | none; owner decides |
 | `done` | the task is finished or was released | none; stop and report |
 
-Declared detours: skill-to-skill rows of the step skills' transition tables that the diagram does not draw.
+Declared detours: step-skill transitions the diagram does not draw.
 
 | From skill | To | When |
 |---|---|---|
@@ -103,7 +103,7 @@ The conformance test (`apps/cli/tests/skill_transitions.rs`) fails on a transiti
 
 ## Prefer the GraphHelm MCP tools
 
-With the `graphhelm` MCP server connected, read live state through its tools, not a shell (they show as `mcp__graphhelm__*` or `mcp__plugin_graphhelm_graphhelm__*`, depending on the host): `briefing`, `status`, `events`, `evidence`, `resume` and `memory_status`. If neither is connected, use the `graphhelm` CLI with `--json`, and say which source you used. `graphhelm init` registers a project-aware MCP command; `graphhelm setup --resolve home/.claude.json=register-mcp` can install one user-scope entry that resolves the active project by identity. Explicit `--url` and `--token-file` remain available for a deliberately pinned Runtime.
+With the `graphhelm` MCP server connected, read live state through its tools, not a shell (they show as `mcp__graphhelm__*` or `mcp__plugin_graphhelm_graphhelm__*`, depending on the host): `briefing`, `status`, `events`, `evidence`, `resume` and `memory_status`. If neither is connected, use the `graphhelm` CLI with `--json`, and say which source you used. `graphhelm init` registers a project-aware MCP command; `graphhelm setup --resolve home/.claude.json=register-mcp` can install one user-scope entry that resolves the active project by identity. `--url` and `--token-file` still pin a Runtime.
 
 ## If in doubt
 

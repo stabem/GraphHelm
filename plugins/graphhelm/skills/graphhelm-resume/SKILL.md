@@ -1,6 +1,6 @@
 ---
 name: graphhelm-resume
-description: Use when the user returns to project work and asks where it stands or what to do next, such as after a break, stuck on a blocker or failed check, with an open branch or PR, mid-release, or with the task just finished. Offers two next actions. Also on graphhelm-resume.
+description: Use when the user comes back to a software project and asks where the work stands or what to do next, such as after a break, stuck on a blocker or failed check, with an open branch or PR, mid-release, or with the task just finished. Offers two next actions. Also on graphhelm-resume.
 ---
 
 # GraphHelm resume

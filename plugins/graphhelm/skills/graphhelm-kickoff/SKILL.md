@@ -5,7 +5,7 @@ description: Use when the owner wants to start a brand-new project from zero on 
 
 # GraphHelm kickoff
 
-Three phases, in order: **grill**, **document**, **build**. Never write product code before the owner accepts the doc.
+Three phases: **grill**, **document**, **build**. Never write product code before the owner accepts the doc.
 
 **You are the orchestrator.** This session grills, writes the doc and directs; it never
 implements, reviews or approves itself. Every piece of work goes to an agent
@@ -15,18 +15,18 @@ For existing code with no journeys, use `journey-map` instead.
 
 ## Phase 1: Grill
 
-Interview the owner until the project is unambiguous:
+Interview until the project is unambiguous:
 
 - Ask **one question per turn**, in the owner's language, in small words. It asks for one fact:
   one question mark, no two unknowns joined with "and" or "or", nothing after it (no hint, no extra
-  request). The rest waits for the next turn. Put 2-3 concrete options, your recommendation marked,
+  request). The rest waits: each fact of a topic below is its own turn. Put 2-3 concrete options, your recommendation marked,
   before the question when you can; accept a free answer. For an app that reminds people to water
   their plants:
   - Good: "I recommend people at home; office staff is another choice. Who is the app for?"
   - Bad: "Who is it for, and how do they remember today? Tell me also which phone they use."
 - Push vague answers ("users", "fast", "simple") to a person, a number or a screen.
 - Never ask what the repository or a sensible default answers; state the default.
-- Stop when you can write every section of the doc below without guessing. Then read back a
+- Stop when you can write every doc section below without guessing. Then read back a
   five-line summary and ask: "Is this right?"
 
 Cover in order:

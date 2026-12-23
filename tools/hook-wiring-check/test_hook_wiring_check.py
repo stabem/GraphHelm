@@ -1,11 +1,14 @@
 """Proves the hook wiring check: names missing shipped entries, honours plugin enablement, reads the shipped manifest."""
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import hook_wiring_check as check
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import hook_wiring_check as check  # noqa: E402
 
 SHIPPED = json.loads(check.MANIFEST.read_text(encoding="utf-8"))
 

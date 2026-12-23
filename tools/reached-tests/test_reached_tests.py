@@ -7,6 +7,7 @@ offline Cargo metadata. Each case is a real diff shape from this repository.
 import ast
 import json
 import re
+import shutil
 import subprocess
 import io
 import sys
@@ -2110,6 +2111,104 @@ class CoreModules(unittest.TestCase):
                     self.assertLessEqual(rt.cli_module(packages, cli, path, repo), single)
         self.assertTrue("graphhelm-cli" in whole or
                         ("graphhelm-cli", "bin:graphhelm", "commands::execution::collisions") in single)
+
+
+class EvalSuites(unittest.TestCase):
+    """#3115: a case, grader or twin under `evals/` selects the tests that read the suites."""
+
+    def test_a_file_under_evals_selects_every_eval_test(self):
+        names = ["test_eval_graders.py", "test_selection_report.py", "test_skill_twins.py"]
+        expected = [f"python -m unittest tools/evals/{name}" for name in names]
+        real = Path(__file__).resolve().parents[2] / "evals"
+        suites = sorted(p.name for p in real.iterdir() if p.is_dir()) + ["a-suite-added-later"]
+        with tempfile.TemporaryDirectory() as repo:
+            for name in names:
+                observer = Path(repo, "tools", "evals", name)
+                observer.parent.mkdir(parents=True, exist_ok=True)
+                observer.write_text("import unittest\n", encoding="utf-8")
+            for suite in suites:
+                for tail in ("case/prompt.md", "case/graders/criteria.md",
+                             "case-unprompted/prompt.md", "packet.json"):
+                    changed = f"evals/{suite}/{tail}"
+                    *_, tools, _, other = reach(changed, repo=repo)
+                    self.assertEqual(tools, expected, changed)
+                    self.assertEqual(other, [], changed)
+            *_, tools, _, _ = reach("plugins/graphhelm/evals/case/prompt.md", repo=repo)
+            self.assertEqual(tools, [])
+            *_, tools, _, other = reach("evalsx/case/prompt.json", repo=repo)
+            self.assertEqual((tools, other), ([], ["evalsx/case/prompt.json"]))
+
+
+# Loads each file the way its runner does, runs nothing, and undoes what one load left behind, so
+# that a path or a module added by one file cannot make the next one load.
+LOAD_CHILD = r"""
+import os, runpy, sys
+root, runner = os.getcwd(), sys.argv[1]
+for path in sys.argv[2:]:
+    saved_path, saved_modules = sys.path[:], set(sys.modules)
+    problem = None
+    try:
+        if runner == "unittest":
+            import unittest
+            loader = unittest.TestLoader()
+            loader.loadTestsFromName(path[:-3].replace("/", "."))
+            problem = loader.errors[0] if loader.errors else None
+        elif runner == "pytest":
+            import pytest
+            code = pytest.main(["--collect-only", "-q", "-p", "no:cacheprovider", path])
+            problem = f"pytest exit {int(code)}" if code else None
+        else:
+            sys.path[0] = os.path.dirname(os.path.abspath(path))
+            runpy.run_path(path, run_name="load_only")
+    except BaseException as error:
+        problem = repr(error)
+    if problem:
+        print("\nNOT-LOADED\t" + path + "\t" + str(problem).strip().splitlines()[-1], flush=True)
+    os.chdir(root)
+    sys.path[:] = saved_path
+    for name in set(sys.modules) - saved_modules:
+        if str(getattr(sys.modules[name], "__file__", None)).startswith(root):
+            del sys.modules[name]
+print("\nLOADED-ALL", flush=True)
+"""
+
+
+class SelectableTestsLoad(unittest.TestCase):
+    """#3116: every test file the selector can pick loads from the root, with the runner it gets.
+
+    Load only: no test runs. The files are the selector's own shapes: a tool's tests, a plugin's
+    hook tests and the fixture observers it starts as scripts.
+    """
+
+    ROOT = Path(__file__).resolve().parents[2]
+
+    def files(self, *patterns):
+        return sorted(f.relative_to(self.ROOT).as_posix() for p in patterns for f in self.ROOT.glob(p))
+
+    def child(self, argv):
+        return subprocess.run(argv, cwd=self.ROOT, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=240, creationflags=rt.NO_WINDOW)
+
+    def test_every_selectable_test_file_loads(self):
+        runners = {}
+        for path in self.files("tools/*/test_*.py", "plugins/*/hooks/test_*.py"):
+            runners.setdefault(rt.python_test_tool(self.ROOT, path).split()[2], []).append(path)
+        runners["script"] = [p for p in rt.NAMED_OBSERVERS
+                             if p.startswith(".graphhelm/") and Path(p).name.startswith("test_")]
+        self.assertEqual(sorted(runners), ["pytest", "script", "unittest"])
+        broken = []
+        for runner, paths in sorted(runners.items()):
+            done = self.child([sys.executable, "-B", "-c", LOAD_CHILD, runner, *paths])
+            self.assertIn("LOADED-ALL", done.stdout, done.stderr[-2000:])
+            broken += [line for line in done.stdout.splitlines() if line.startswith("NOT-LOADED")]
+        self.assertEqual(broken, [], "\n".join(broken))
+        # `*.browser.test.mjs` needs Playwright; the runner reports it unobserved without it.
+        node = [p for p in self.files("tools/*/*.test.mjs") if ".browser." not in p]
+        self.assertTrue(node)
+        if not shutil.which("node"):
+            self.skipTest("the Python files load; node is not installed for the rest")
+        done = self.child(["node", "--test", "--test-name-pattern=a name that no test has", *node])
+        self.assertEqual(done.returncode, 0, done.stdout[-3000:] + done.stderr[-2000:])
 
 
 if __name__ == "__main__":

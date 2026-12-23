@@ -863,12 +863,12 @@ def reach(changed, packages, embedded, repo=None):
             observer = "tools/keel-effect/test_plant_defects.py"
             if root is not None and (root / observer).is_file():
                 tools.add(python_test_tool(root, observer))
-        qualification_packet = "evals/graphhelm-development-contracts/judge-qualification.json"
-        if path == qualification_packet:
-            observer = "tools/evals/test_skill_twins.py"
-            if root is not None and (root / observer).is_file():
-                tools.add(python_test_tool(root, observer))
-                hit = True
+        # #3115: the eval tests read the suites (and the judge packet). They run in seconds together,
+        # so every one is selected and a new suite needs no edit here.
+        if path.startswith("evals/") and root is not None:
+            tests = sorted(f.relative_to(root).as_posix() for f in root.glob("tools/evals/test_*.py"))
+            tools |= {python_test_tool(root, test) for test in tests}
+            hit = hit or bool(tests)
         if path.startswith("tools/") and path.count("/") >= 2 and root is not None:
             tool = root / "/".join(path.split("/")[:2])
             py = sorted(f.relative_to(root).as_posix() for f in tool.glob("test_*.py"))
@@ -1330,10 +1330,6 @@ def steps(whole, single, studio, tools=(), validate=(), lint_packages=None, repo
                         "cwd": ".", "slot": True})
         elif tool == LAUNCHER_TESTS:
             out.append({"argv": ["cargo", TOOLCHAIN, "test", "--locked", "-p", CLI, "--bin", "graphhelm",
-                                  *TEST_THREADS.split(), "commands::studio::tests::the_launcher_"],
-                        "cwd": ".", "slot": True})
-        elif tool == LAUNCHER_TESTS:
-            out.append({"argv": ["cargo", TOOLCHAIN, "test", "--locked", "-p", "graphhelm-cli", "--bin", "graphhelm",
                                   *TEST_THREADS.split(), "commands::studio::tests::the_launcher_"],
                         "cwd": ".", "slot": True})
         elif tool.startswith("python -m unittest "):

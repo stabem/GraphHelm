@@ -12,31 +12,108 @@ fn command() -> Command {
     )))
 }
 
-fn studio_identity_server(status: u16, body: String) -> (u16, std::thread::JoinHandle<()>) {
-    use std::io::{Read, Write};
+/// Reads until the request is whole: the headers, plus the body `Content-Length` promises. A
+/// stand-in that closes with bytes unread resets the connection under the client. A read that hits
+/// the stream's timeout gives up, unless `keep_waiting` says the sender is still at work.
+fn read_whole_request(stream: &mut std::net::TcpStream, keep_waiting: impl Fn() -> bool) -> String {
+    use std::io::Read;
+
+    let mut raw = Vec::new();
+    let mut chunk = [0; 4096];
+    loop {
+        let size = match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(size) => size,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) && keep_waiting() =>
+            {
+                continue;
+            }
+            Err(_) => break,
+        };
+        raw.extend_from_slice(&chunk[..size]);
+        let text = String::from_utf8_lossy(&raw);
+        if text.starts_with("GET ") && text.contains("\r\n\r\n") {
+            break;
+        }
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let length = head
+                .lines()
+                .find_map(|line| {
+                    line.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                })
+                .unwrap_or(0);
+            if body.len() >= length {
+                break;
+            }
+        }
+    }
+    String::from_utf8_lossy(&raw).into_owned()
+}
+
+/// A one-request stand-in Studio. It waits for the command for as long as the command runs, so a
+/// slow computer changes nothing: [`StandIn::finish`] is what ends the wait, and so does a drop.
+struct StandIn {
+    command_ended: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl StandIn {
+    /// Ends the wait and fails the test if the stand-in refused the request.
+    fn finish(mut self) {
+        self.stop().unwrap();
+    }
+
+    fn stop(&mut self) -> std::thread::Result<()> {
+        self.command_ended
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.thread
+            .take()
+            .map_or(Ok(()), std::thread::JoinHandle::join)
+    }
+}
+
+impl Drop for StandIn {
+    /// A test that panics before [`StandIn::finish`] still leaves no thread and no port behind.
+    fn drop(&mut self) {
+        // A second panic while unwinding would abort the whole test binary, so only report it.
+        if self.stop().is_err() {
+            eprintln!("the stand-in Studio thread also panicked");
+        }
+    }
+}
+
+fn studio_identity_server(status: u16, body: String) -> (u16, StandIn) {
+    use std::io::Write;
     use std::net::TcpListener;
-    use std::time::{Duration, Instant};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
 
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
-    let server = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
+    let command_ended = Arc::new(AtomicBool::new(false));
+    let ended = Arc::clone(&command_ended);
+    let thread = std::thread::spawn(move || {
+        while !ended.load(Ordering::SeqCst) {
             match listener.accept() {
                 Ok((mut stream, _)) => {
                     // On Windows an accepted socket inherits the listener's non-blocking mode, so a
                     // request that arrives a moment later would read as WouldBlock under load.
                     stream.set_nonblocking(false).unwrap();
                     stream
-                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .set_read_timeout(Some(Duration::from_millis(100)))
                         .unwrap();
                     stream
                         .set_write_timeout(Some(Duration::from_secs(2)))
                         .unwrap();
-                    let mut request = [0; 4096];
-                    let size = stream.read(&mut request).unwrap();
-                    let request = String::from_utf8_lossy(&request[..size]);
+                    let request = read_whole_request(&mut stream, || !ended.load(Ordering::SeqCst));
                     assert!(request.starts_with("POST /__studio/register HTTP/1.1\r\n"));
                     assert!(
                         request
@@ -53,7 +130,13 @@ fn studio_identity_server(status: u16, body: String) -> (u16, std::thread::JoinH
             }
         }
     });
-    (port, server)
+    (
+        port,
+        StandIn {
+            command_ended,
+            thread: Some(thread),
+        },
+    )
 }
 
 fn studio_project() -> (tempfile::TempDir, String) {
@@ -74,6 +157,47 @@ fn studio_project() -> (tempfile::TempDir, String) {
 }
 
 #[test]
+fn studio_stand_in_answers_a_request_whose_body_arrives_after_its_head() {
+    use std::io::{Read, Write};
+    use std::time::Duration;
+
+    let (port, server) = studio_identity_server(200, "{}".to_owned());
+    let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let mut stream =
+        std::net::TcpStream::connect_timeout(&address, Duration::from_secs(10)).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stream
+        .write_all(b"POST /__studio/register HTTP/1.1\r\nAuthorization: Bearer fixture-token\r\nContent-Length: 2\r\n\r\n")
+        .unwrap();
+    // Longer than one read of the stand-in: a gap is not the end of a request.
+    std::thread::sleep(Duration::from_millis(300));
+    stream.write_all(b"{}").unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).unwrap();
+    server.finish();
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply:?}");
+}
+
+#[test]
+fn studio_stand_in_stops_its_thread_when_a_test_panics() {
+    let (_port, server) = studio_identity_server(200, "{}".to_owned());
+    // The thread holds the other handle on this flag for as long as it runs.
+    let flag = std::sync::Arc::clone(&server.command_ended);
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _server = server;
+        panic!("a test that fails before finish()");
+    }));
+    assert!(panicked.is_err());
+    assert_eq!(
+        std::sync::Arc::strong_count(&flag),
+        1,
+        "the stand-in thread is still running"
+    );
+}
+
+#[test]
 fn studio_open_matching_projects_have_reusable_ticket_free_journey_links() {
     let projects = [studio_project(), studio_project()];
     for (project, id) in &projects {
@@ -91,7 +215,7 @@ fn studio_open_matching_projects_have_reusable_ticket_free_journey_links() {
             ])
             .output()
             .unwrap();
-        server.join().unwrap();
+        server.finish();
         assert!(
             output.status.success(),
             "{}",
@@ -138,7 +262,7 @@ fn studio_open_refuses_wrong_or_unknown_ports_without_replacing_a_ticket() {
             .args(["--port", &port.to_string(), "--no-browser"])
             .output()
             .unwrap();
-        server.join().unwrap();
+        server.finish();
         assert!(!output.status.success());
         let reply = json(&output.stdout);
         assert_eq!(reply["ok"], false);
@@ -164,7 +288,7 @@ fn shared_studio_server(
     _first: String,
     register: (u16, String),
 ) -> (u16, std::thread::JoinHandle<Vec<String>>) {
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::net::TcpListener;
     use std::time::{Duration, Instant};
 
@@ -181,32 +305,7 @@ fn shared_studio_server(
                     stream
                         .set_read_timeout(Some(Duration::from_millis(500)))
                         .unwrap();
-                    let mut raw = Vec::new();
-                    let mut chunk = [0; 4096];
-                    while let Ok(size) = stream.read(&mut chunk) {
-                        if size == 0 {
-                            break;
-                        }
-                        raw.extend_from_slice(&chunk[..size]);
-                        let text = String::from_utf8_lossy(&raw);
-                        if text.starts_with("GET ") && text.contains("\r\n\r\n") {
-                            break;
-                        }
-                        if let Some((head, body)) = text.split_once("\r\n\r\n") {
-                            let length = head
-                                .lines()
-                                .find_map(|line| {
-                                    line.to_ascii_lowercase()
-                                        .strip_prefix("content-length:")
-                                        .map(|v| v.trim().parse::<usize>().unwrap_or(0))
-                                })
-                                .unwrap_or(0);
-                            if body.len() >= length {
-                                break;
-                            }
-                        }
-                    }
-                    let request = String::from_utf8_lossy(&raw).into_owned();
+                    let request = read_whole_request(&mut stream, || false);
                     let (status, body) = register.clone();
                     write!(stream, "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
                     seen.push(request);

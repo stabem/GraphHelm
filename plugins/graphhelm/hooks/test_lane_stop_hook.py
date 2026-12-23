@@ -30,6 +30,9 @@ NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 # #2279: how long cleanup waits for a waiter to be gone; past it, the test fails with the pid.
 WAITER_STOP_BOUND = 20.0
 
+# #3111: the longest a test waits for what only has to happen; it catches a hang, it measures nothing.
+HANG_BOUND = 60.0
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 MANIFESTS = (HERE / "hooks.json", HERE / "codex-hooks.json",
@@ -260,10 +263,17 @@ class ReconcileRunBudgetTests(unittest.TestCase):
         self.assertIn("offline", lines[1])
 
 
+def read_body(handler):
+    """The bytes the client posted, none for a GET. A stand-in reads them before it answers: a close
+    with bytes unread resets the connection, and the client sends the body after the head."""
+    return handler.rfile.read(int(handler.headers.get("Content-Length", 0)))
+
+
 class RedirectSink(BaseHTTPRequestHandler):
     seen = []
 
     def do_GET(self):
+        read_body(self)
         self.seen.append(self.headers.get("Authorization"))
         raw = json.dumps({"ok": True, "data": {}}).encode()
         self.send_response(200)
@@ -281,6 +291,7 @@ class RedirectFront(BaseHTTPRequestHandler):
     target = ""
 
     def do_GET(self):
+        read_body(self)
         self.send_response(302)
         self.send_header("Location", self.target + self.path)
         self.send_header("Content-Length", "0")
@@ -303,9 +314,9 @@ class ReconcileRedirectTests(unittest.TestCase):
             threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{front.server_port}"
         try:
-            with self.assertRaises(urllib.error.HTTPError) as refused:
+            with self.assertRaises(urllib.error.HTTPError, msg="the redirect was followed") as refused:
                 tasks_reconcile.get(base + "/v1/executions/e/tasks", "secret-token-value", "lane-a")
-            with self.assertRaises(urllib.error.HTTPError):
+            with self.assertRaises(urllib.error.HTTPError, msg="the redirect was followed"):
                 tasks_reconcile.post_end(base, "secret-token-value", "e", "merged", "issue-1",
                                          "stabem/GraphHelm", "lane-a", {"pr": 1})
         finally:
@@ -353,29 +364,106 @@ class ReconciledDigestTests(unittest.TestCase):
             self.assertEqual(post.call_count, 1)
 
 
-def stop_processes_naming(fragment):
+def now_as_identity():
+    """This instant in the unit of `session_hook._process_identity` on Windows (FILETIME), with a
+    second of margin for the coarse wall clock."""
+    return int((time.time() - 1 + 11_644_473_600) * 10_000_000)
+
+
+def waiter_ids(directory):
+    """The ids of the waiters a test started, as (named now by a pid file, ever logged). The
+    `started:<pid>` line outlives the pid file a waiter deletes when it exits."""
+    named, logged = set(), set()
+    for path in Path(directory).rglob("*.waiter.pid"):
+        try:
+            pid = int(path.read_text(encoding="ascii"))
+            started = path.with_suffix(".started")
+            if not started.exists() or started.read_text(encoding="ascii") == session_hook._process_identity(pid):
+                named.add(pid)
+        except (OSError, ValueError):
+            continue
+    for path in Path(directory).rglob("*.waiter.log"):
+        try:
+            logged.update(map(int, re.findall(r"^started:(\d+)$", path.read_text(encoding="utf-8"), re.M)))
+        except OSError:
+            continue
+    return named, logged
+
+
+def parent_ids():
+    """pid -> parent pid of every process, from one Windows snapshot taken in this process: no child
+    process to start, so no time limit that a busy computer can run out."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("usage", wintypes.DWORD), ("pid", wintypes.DWORD),
+                    ("heap", ctypes.c_size_t), ("module", wintypes.DWORD), ("threads", wintypes.DWORD),
+                    ("parent", wintypes.DWORD), ("priority", wintypes.LONG), ("flags", wintypes.DWORD),
+                    ("exe", ctypes.c_wchar * 260)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    for step in (kernel.Process32FirstW, kernel.Process32NextW):
+        step.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    snapshot = kernel.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        entry = Entry(size=ctypes.sizeof(Entry))
+        found = {}
+        more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            found[entry.pid] = entry.parent
+            more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+        return found
+    finally:
+        kernel.CloseHandle(snapshot)
+
+
+def stop_trees(stop, since, leads=frozenset()):
+    """Windows: stop the processes `stop` and everything below them or below `leads`, by id, from one
+    snapshot taken before anything is stopped. A lead that something holds by now is left alone and
+    one that nothing holds only leads to its children: a lead is never stopped. Neither is a process
+    created before `since`, or this one."""
+    parents = parent_ids()
+    ours = {os.getpid()}
+    stop = {pid for pid in stop if pid > 4} - ours
+    leads = {pid for pid in leads if pid > 4 and pid not in parents} - ours
+    found = stop | leads
+    while True:
+        children = {pid for pid, parent in parents.items() if parent in found} - found - ours
+        if not children:
+            break
+        found |= children
+    for pid in found - (leads - stop):
+        identity = session_hook._process_identity(pid)
+        if identity is not None and int(identity) >= since:
+            session_hook._terminate_process(pid)
+
+
+def stop_what_waiters_started(directory, since):
     """#1459: the waiter deletes its own pid file when it exits, but the `wake-wait` child it parked
     in is then an orphan that no pid file names (and `taskkill /T` cannot reach it, its parent is
-    gone). It still holds files in the temp dir. Stop every process whose command line names the
-    dir, by that command line, and return how many were asked to stop."""
-    if os.name == "nt":
-        script = ("$f = $env:GRAPHHELM_SWEEP_FRAGMENT; $n = 0; Get-CimInstance Win32_Process | Where-Object { "
-                  "$_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($f) } | "
-                  "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $n++ }; $n")
-        run = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                             env={**os.environ, "GRAPHHELM_SWEEP_FRAGMENT": fragment},
-                             capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
-    else:
-        run = subprocess.run(["pkill", "-9", "-f", "--", fragment], capture_output=True, text=True, timeout=30,
-                             creationflags=NO_WINDOW)
-        return 0 if run.returncode else 1
-    try:
-        return int(run.stdout.strip() or 0)
-    except ValueError:
-        return 0
+    gone). It still holds files in the temp dir. Stop the test's waiters and everything below them,
+    by id. A live process is a waiter only when a pid file names it now; a logged id is only a lead
+    to the children of a waiter that is gone. On Windows a process created before `since` is never
+    stopped; the POSIX branch signals each waiter's process group and does not read `since`."""
+    named, logged = waiter_ids(directory)
+    if os.name != "nt":
+        for pid in named | {pid for pid in logged if not session_hook._pid_alive(pid)}:
+            if pid > 4 and pid != os.getpid():  # a waiter leads its own session; its children stay in it
+                try:
+                    os.killpg(pid, signal.SIGKILL)
+                except OSError:
+                    continue
+        return
+    stop_trees(named, since, leads=logged)
 
 
-def remove_busy_tmp(tmp, stop_writers, seconds=10.0):
+def remove_busy_tmp(tmp, stop_writers, seconds=HANG_BOUND):
     """#1459: a waiter (or its scan child) that wrote its pid file after the first stop_waiters can
     still be writing in the test's temp dir, and Windows refuses the delete (WinError 145/32). Stop
     the writers again and retry for a bounded time; if the directory still will not go, fail and
@@ -394,21 +482,58 @@ def remove_busy_tmp(tmp, stop_writers, seconds=10.0):
 
 
 class BusyTempCleanupTests(unittest.TestCase):
-    def test_an_orphan_that_names_the_dir_and_holds_a_file_is_stopped(self):
+    def test_a_child_whose_waiter_is_gone_and_holds_a_file_is_stopped(self):
+        since = now_as_identity()
         tmp = tempfile.TemporaryDirectory()
         held = Path(tmp.name) / "orphan.log"
-        code = "import sys,time; f=open(sys.argv[1],'w'); time.sleep(120)"
-        orphan = subprocess.Popen([sys.executable, "-c", code, str(held)], creationflags=NO_WINDOW)
+        hold = "import sys,time; f=open(sys.argv[1],'w'); time.sleep(120)"
+        # A stand-in waiter: it logs its start as the real one does, parks a child that holds a file
+        # in the dir, and is gone before the cleanup runs.
+        waiter = ("import os,pathlib,subprocess,sys,time\n"
+                  "held = pathlib.Path(sys.argv[2])\n"
+                  "held.with_name('s.waiter.log').write_text(f'started:{os.getpid()}\\n')\n"
+                  "child = subprocess.Popen([sys.executable, '-c', sys.argv[1], str(held)], stdin=subprocess.DEVNULL,\n"
+                  "                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=int(sys.argv[3]))\n"
+                  "while not held.exists() and child.poll() is None:\n"
+                  "    time.sleep(0.05)\n"
+                  "print(child.pid)\n")
+        bystander = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], creationflags=NO_WINDOW)
+        orphan = None
         try:
-            deadline = time.monotonic() + 10
-            while not held.exists() and time.monotonic() < deadline:
-                time.sleep(0.05)
-            remove_busy_tmp(tmp, lambda: stop_processes_naming(tmp.name), seconds=15)
+            run = subprocess.run([sys.executable, "-c", waiter, hold, str(held), str(NO_WINDOW)], capture_output=True,
+                                 text=True, timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW,
+                                 start_new_session=os.name != "nt")
+            orphan = int(run.stdout)
+            # A log line alone never names a live process: its id may have been reused since.
+            held.with_name("b.waiter.log").write_text(f"started:{bystander.pid}\n")
+            self.assertTrue(session_hook._pid_alive(orphan), "the orphan was gone before the cleanup")
+            remove_busy_tmp(tmp, lambda: stop_what_waiters_started(tmp.name, since), seconds=WAITER_STOP_BOUND)
             self.assertFalse(Path(tmp.name).exists())
-            self.assertIsNotNone(orphan.wait(timeout=10))
+            deadline = time.monotonic() + WAITER_STOP_BOUND
+            while session_hook._pid_alive(orphan) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertFalse(session_hook._pid_alive(orphan), "the orphan survived cleanup")
+            self.assertIsNone(bystander.poll(), "cleanup stopped a process no waiter started")
         finally:
-            orphan.kill()
-            orphan.wait()
+            if orphan is not None and session_hook._pid_alive(orphan):
+                session_hook._terminate_process(orphan)
+            bystander.kill()
+            bystander.wait(timeout=WAITER_STOP_BOUND)
+
+    @unittest.skipUnless(os.name == "nt", "only the Windows clean-up reads a process snapshot")
+    def test_a_logged_id_the_snapshot_misses_is_never_stopped(self):
+        # The id of a dead waiter can be given to a new process between the snapshot and the stop.
+        since = now_as_identity()
+        reused = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], creationflags=NO_WINDOW)
+        self.addCleanup(reused.wait)
+        self.addCleanup(reused.kill)
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "b.waiter.log").write_text(f"started:{reused.pid}\n")
+            snapshot = {pid: parent for pid, parent in parent_ids().items() if pid != reused.pid}
+            with mock.patch.object(sys.modules[__name__], "parent_ids", return_value=snapshot):
+                stop_what_waiters_started(directory, since)
+        with self.assertRaises(subprocess.TimeoutExpired, msg="a logged id was stopped"):
+            reused.wait(timeout=1)
 
     def test_a_file_released_shortly_after_cleanup_starts_is_still_removed(self):
         tmp = tempfile.TemporaryDirectory()
@@ -438,6 +563,7 @@ class LaneStopTests(unittest.TestCase):
         self.real_state_root = session_hook._state_root()
         self.real_state_before = set(self.real_state_root.iterdir()) if self.real_state_root.exists() else set()
         self.addCleanup(self.assert_real_state_unchanged)
+        self.started = now_as_identity()
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.remove_tmp)
         root = Path(self.tmp.name)
@@ -466,7 +592,7 @@ class LaneStopTests(unittest.TestCase):
                                        env=self.env, stdout=self.log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
         self.addCleanup(self.stop_server)
         self.addCleanup(self.stop_waiters)
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + HANG_BOUND
         while time.monotonic() < deadline:
             self.log.seek(0)
             line = self.log.readline()
@@ -494,7 +620,7 @@ class LaneStopTests(unittest.TestCase):
 
     def stop_server(self):
         self.server.terminate()
-        self.server.wait(timeout=10)
+        self.server.wait(timeout=HANG_BOUND)
 
     def stop_waiters(self):
         """Stop only waiter processes recorded in this test's disposable state directory."""
@@ -506,7 +632,7 @@ class LaneStopTests(unittest.TestCase):
                 pid_file.unlink(missing_ok=True)
             except (OSError, ValueError):
                 pass
-        stop_processes_naming(self.tmp.name)
+        stop_what_waiters_started(self.tmp.name, self.started)
 
     def remove_tmp(self):
         remove_busy_tmp(self.tmp, self.stop_waiters if hasattr(self, "hook_state_dir") else (lambda: None))
@@ -519,21 +645,15 @@ class LaneStopTests(unittest.TestCase):
         self.assertFalse(own_state,
                          "hook test wrote into the real state directory")
 
-    @staticmethod
-    def stop_waiter_pid(pid):
+    def stop_waiter_pid(self, pid):
+        # #3111: the stop is made in this process. A helper such as `taskkill` has a time limit that a
+        # busy computer runs out, and then nobody has asked the waiter to stop.
         if os.name == "nt":
-            # #2279: under build load taskkill.exe itself took > 5 s to start and finish, and its
-            # TimeoutExpired errored a test whose waiter was fine. Whether the waiter is gone is
-            # what the wait below observes; taskkill only asks.
-            try:
-                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True,
-                               timeout=5, creationflags=NO_WINDOW)
-            except subprocess.TimeoutExpired:
-                pass
+            stop_trees({pid}, self.started)
         elif session_hook._pid_alive(pid):
             os.kill(pid, signal.SIGTERM)
-        # #2279: slowness is accepted (taskkill and the exit itself can take seconds under build
-        # load), a leftover process is not: past the bound the test fails and names the pid.
+        # #2279: slowness is accepted (the exit itself can take seconds under build load), a
+        # leftover process is not: past the bound the test fails and names the pid.
         deadline = time.monotonic() + WAITER_STOP_BOUND
         while session_hook._pid_alive(pid) and time.monotonic() < deadline:
             time.sleep(0.05)
@@ -541,19 +661,33 @@ class LaneStopTests(unittest.TestCase):
             raise AssertionError(f"waiter {pid} survived cleanup")
 
     def test_cleanup_fails_naming_the_pid_when_a_waiter_survives(self):
-        # #2279 break-once: slowness is accepted, a leftover process is not. A child that taskkill
-        # never reaches (here taskkill is stubbed to do nothing) must make the cleanup fail.
+        # #2279 break-once: slowness is accepted, a leftover process is not. A child that the stop
+        # never reaches (here the stop is stubbed to do nothing) must make the cleanup fail.
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
                                  creationflags=NO_WINDOW)
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
-        with mock.patch.object(subprocess, "run"), mock.patch.object(sys.modules[__name__], "WAITER_STOP_BOUND", 0.5):
+        with mock.patch.object(session_hook, "_terminate_process"), \
+                mock.patch.object(sys.modules[__name__], "WAITER_STOP_BOUND", 0.5):
             with self.assertRaises(AssertionError) as raised:
                 self.stop_waiter_pid(child.pid)
         self.assertIn(f"waiter {child.pid} survived cleanup", str(raised.exception))
 
+    @unittest.skipUnless(os.name == "nt", "taskkill is a Windows command")
+    def test_a_slow_taskkill_still_leaves_no_waiter_alive(self):
+        # #3111: a busy computer ran `taskkill` past its limit, so nobody asked the waiter to stop.
+        waiter = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                  creationflags=NO_WINDOW)
+        self.addCleanup(waiter.wait)
+        self.addCleanup(waiter.kill)
+        self.hook_state_dir.mkdir(exist_ok=True)
+        (self.hook_state_dir / "slow.waiter.pid").write_text(str(waiter.pid), encoding="ascii")
+        with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("taskkill", 5)):
+            self.stop_waiters()
+        self.assertFalse(session_hook._pid_alive(waiter.pid), "the waiter survived cleanup")
+
     def run_cli(self, *args):
-        result = subprocess.run([self.cli, *args], env=self.env, capture_output=True, text=True, timeout=15, creationflags=NO_WINDOW)
+        result = subprocess.run([self.cli, *args], env=self.env, capture_output=True, text=True, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_reconcile_reads_send_the_bound_lane_actor_header(self):
@@ -689,7 +823,7 @@ class LaneStopTests(unittest.TestCase):
               data=json.dumps({"signal": signal}).encode(), headers={"Authorization": "Bearer " + token,
               "Content-Type": "application/json", "Idempotency-Key": signal_id,
               "X-GraphHelm-Actor": actor, "X-GraphHelm-Actor-Type": "owner" if actor == "owner" else "agent"})
-        with urllib.request.urlopen(req, timeout=5) as response:
+        with urllib.request.urlopen(req, timeout=HANG_BOUND) as response:
             self.assertTrue(json.load(response)["ok"])
 
     def test_reconcile_records_github_merge_once(self):
@@ -709,7 +843,7 @@ class LaneStopTests(unittest.TestCase):
                   data=json.dumps({"signal": signal}).encode(), headers={"Authorization": "Bearer " + token,
                   "Content-Type": "application/json", "Idempotency-Key": "pr-9001-opened",
                   "X-GraphHelm-Actor": "codex-4", "X-GraphHelm-Actor-Type": "agent"})
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with urllib.request.urlopen(request, timeout=HANG_BOUND) as response:
             self.assertTrue(json.load(response)["ok"])
         args = type("Args", (), {"execution": "lane-test", "url": self.url,
                     "token_file": self.env["GRAPHHELM_TOKEN_FILE"],
@@ -816,7 +950,7 @@ class LaneStopTests(unittest.TestCase):
                   data=json.dumps({"signal": signal}).encode(), headers={"Authorization": "Bearer " + token,
                   "Content-Type": "application/json", "Idempotency-Key": "pr-9001-opened",
                   "X-GraphHelm-Actor": "codex-4", "X-GraphHelm-Actor-Type": "agent"})
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with urllib.request.urlopen(request, timeout=HANG_BOUND) as response:
             self.assertTrue(json.load(response)["ok"])
         with mock.patch.object(tasks_reconcile, "github", return_value={"state": "CLOSED", "mergedAt": None, "body": "Superseded by #9002"}):
             result = tasks_reconcile.reconcile(args)
@@ -872,7 +1006,7 @@ class LaneStopTests(unittest.TestCase):
                   data=json.dumps({"signal": signal}).encode(), headers={"Authorization": "Bearer " + token,
                   "Content-Type": "application/json", "Idempotency-Key": f"pr-{pr}-opened",
                   "X-GraphHelm-Actor": "codex-4", "X-GraphHelm-Actor-Type": "agent"})
-            with urllib.request.urlopen(req, timeout=5) as response:
+            with urllib.request.urlopen(req, timeout=HANG_BOUND) as response:
                 self.assertTrue(json.load(response)["ok"])
         self.claim(766)
         opened(766, 9001)
@@ -919,7 +1053,7 @@ class LaneStopTests(unittest.TestCase):
             "Content-Type": "application/json", "Idempotency-Key": f"claim-{issue}",
             "X-GraphHelm-Actor": "codex-4", "X-GraphHelm-Actor-Type": "agent"})
         try:
-            response = urllib.request.urlopen(req, timeout=5)
+            response = urllib.request.urlopen(req, timeout=HANG_BOUND)
         except urllib.error.HTTPError as error:
             self.fail(f"claim request failed: HTTP {error.code}: {error.read().decode('utf-8', 'replace')}")
         with response:
@@ -1070,7 +1204,7 @@ class LaneStopTests(unittest.TestCase):
         result = subprocess.run([sys.executable, str(HERE / "lane_stop_hook.py")],
             input=json.dumps({"cwd": str(root), "session_id": "test-session",
                               "stop_hook_active": True}), text=True, capture_output=True,
-            env=self.env, timeout=12, creationflags=NO_WINDOW)
+            env=self.env, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = output.read_text().splitlines()
         reconcile = next((call for call in calls if call.startswith("tasks reconcile ")), "")
@@ -1101,7 +1235,7 @@ class LaneStopTests(unittest.TestCase):
                 args = ["--host=codex"] if "--host=codex" in hook["command"] else []
                 result = subprocess.run([sys.executable, str(manifest.parent / name), *args], env=self.env,
                     input=json.dumps({"cwd": self.tmp.name, "session_id": session, "stop_hook_active": active}),
-                    text=True, capture_output=True, timeout=12 * time_scale(), creationflags=NO_WINDOW)
+                    text=True, capture_output=True, timeout=HANG_BOUND * time_scale(), creationflags=NO_WINDOW)
                 if name in ("lane_stop_hook.py", "stop_hook.py"):  # #1278: one process on Claude
                     self.reminder_seconds = time.monotonic() - started
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -1130,14 +1264,14 @@ class LaneStopTests(unittest.TestCase):
                  "session_title": "codex-4 - journeys", "cwd": str(repo)}
         start_result = subprocess.run([sys.executable, str(HERE / "session_hook.py"),
             "start", "--host", "claude"], input=json.dumps(start), text=True,
-            capture_output=True, env=self.env, timeout=12, creationflags=NO_WINDOW)
+            capture_output=True, env=self.env, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(start_result.returncode, 0, start_result.stderr)
         lane_file = home / ".graphhelm/lane-sessions/session-desktop.json"
         self.assertTrue(lane_file.exists())
         self.assertEqual(json.loads(lane_file.read_text())["actor"], "codex-4")
         stop_result = subprocess.run([sys.executable, str(HERE / "lane_stop_hook.py")],
             input=json.dumps({"session_id": "session-desktop", "cwd": str(repo)}),
-            text=True, capture_output=True, env=self.env, timeout=12, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(stop_result.returncode, 0, stop_result.stderr)
         self.assertEqual(json.loads(stop_result.stdout)["decision"], "block")
 
@@ -1146,33 +1280,33 @@ class LaneStopTests(unittest.TestCase):
         other_start = {**start, "session_id": "session-other", "session_title": "codex-5"}
         subprocess.run([sys.executable, str(HERE / "session_hook.py"), "start", "--host", "claude"],
             input=json.dumps(other_start), text=True, capture_output=True, env=self.env,
-            timeout=12, check=True, creationflags=NO_WINDOW)
+            timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW)
         other_stop = subprocess.run([sys.executable, str(HERE / "lane_stop_hook.py")],
             input=json.dumps({"session_id": "session-other", "cwd": str(repo)}),
-            text=True, capture_output=True, env=self.env, timeout=12, check=True, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW)
         self.assertEqual(other_stop.stdout, "")
 
         # Invalid titles write no lane identity; absent or incomplete team binding allows.
         invalid_start = {**start, "session_id": "invalid-title", "session_title": "free text title"}
         subprocess.run([sys.executable, str(HERE / "session_hook.py"), "start", "--host", "claude"],
             input=json.dumps(invalid_start), text=True, capture_output=True, env=self.env,
-            timeout=12, check=True, creationflags=NO_WINDOW)
+            timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW)
         self.assertFalse((home / ".graphhelm/lane-sessions/invalid-title.json").exists())
         no_identity = subprocess.run([sys.executable, str(HERE / "lane_stop_hook.py")],
             input=json.dumps({"session_id": "invalid-title", "cwd": str(repo)}),
-            text=True, capture_output=True, env=self.env, timeout=12, check=True, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW)
         self.assertEqual(no_identity.stdout, "")
         (home / ".graphhelm/lane-sessions/old-session.json").write_text(json.dumps({"actor": "codex-4"}))
         old_time = time.time() - 8 * 24 * 60 * 60
         os.utime(home / ".graphhelm/lane-sessions/old-session.json", (old_time, old_time))
         subprocess.run([sys.executable, str(HERE / "session_hook.py"), "start", "--host", "claude"],
             input=json.dumps({**start, "session_id": "prune-trigger", "session_title": "codex-4"}),
-            text=True, capture_output=True, env=self.env, timeout=12, check=True, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW)
         self.assertFalse((home / ".graphhelm/lane-sessions/old-session.json").exists())
         (repo / ".graphhelm/team.json").unlink()
         missing_team = subprocess.run([sys.executable, str(HERE / "lane_stop_hook.py")],
             input=json.dumps({"session_id": "session-desktop", "cwd": str(repo)}),
-            text=True, capture_output=True, env=self.env, timeout=12, check=True, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, check=True, creationflags=NO_WINDOW)
         self.assertEqual(missing_team.stdout, "")
 
     def test_session_end_removes_desktop_lane_identity(self):
@@ -1188,13 +1322,13 @@ class LaneStopTests(unittest.TestCase):
         payload = {"hook_event_name": "SessionStart", "session_id": "ended-session",
                    "session_title": "codex-4", "cwd": str(root)}
         start = subprocess.run([sys.executable, str(HERE / "session_hook.py"), "start", "--host", "claude"],
-            input=json.dumps(payload), text=True, capture_output=True, env=self.env, timeout=12, creationflags=NO_WINDOW)
+            input=json.dumps(payload), text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(start.returncode, 0, start.stderr)
         lane_file = home / ".graphhelm/lane-sessions/ended-session.json"
         self.assertTrue(lane_file.exists())
         end = subprocess.run([sys.executable, str(HERE / "session_hook.py"), "end", "--host", "claude"],
             input=json.dumps({"hook_event_name": "SessionEnd", "session_id": "ended-session"}),
-            text=True, capture_output=True, env=self.env, timeout=12, creationflags=NO_WINDOW)
+            text=True, capture_output=True, env=self.env, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(end.returncode, 0, end.stderr)
         self.assertFalse(lane_file.exists())
 
@@ -1216,7 +1350,7 @@ class LaneStopTests(unittest.TestCase):
         self.note("env-wins-note", to="codex-5")
         result = subprocess.run([sys.executable, str(HERE / "lane_stop_hook.py")],
             input=json.dumps({"session_id": "env-wins", "cwd": str(root)}), text=True,
-            capture_output=True, env=self.env, timeout=12, creationflags=NO_WINDOW)
+            capture_output=True, env=self.env, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["decision"], "block")
 
@@ -1232,6 +1366,10 @@ class LaneStopTests(unittest.TestCase):
     def test_slow_event_pages_still_remind_at_stop(self):
         """A 1.5 s head and page read must fit the Stop scan budget."""
         class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                read_body(self)
+                self.send_error(501)
+
             def do_GET(self):
                 if "/events?" not in self.path:
                     self.send_error(404)
@@ -1290,6 +1428,10 @@ class LaneStopTests(unittest.TestCase):
         digest = hashlib.sha256(content.encode()).hexdigest()
 
         class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                read_body(self)
+                self.send_error(501)
+
             def do_GET(self):
                 from urllib.parse import parse_qs, urlparse
                 calls.append(self.path)
@@ -1385,7 +1527,7 @@ class LaneStopTests(unittest.TestCase):
         child = subprocess.Popen([sys.executable, str(HERE / "lane_stop_hook.py"), "--rewake"], env=self.env,
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  text=True, creationflags=NO_WINDOW)
-        self.addCleanup(lambda: child.poll() is None and (child.kill(), child.wait(timeout=10)))
+        self.addCleanup(lambda: child.poll() is None and (child.kill(), child.wait(timeout=HANG_BOUND)))
         child.stdin.write(json.dumps({"cwd": self.tmp.name, "session_id": session}))
         child.stdin.close()
         return child
@@ -1398,19 +1540,19 @@ class LaneStopTests(unittest.TestCase):
         self.assertEqual(self.stop(MANIFESTS[0]), [])
         pid_files = lambda: list(self.hook_state_dir.glob("*.rewake.pid"))  # noqa: E731
         control = self.rewake()
-        end = time.monotonic() + 25 * time_scale()
+        end = time.monotonic() + HANG_BOUND * time_scale()
         while not pid_files() and time.monotonic() < end:
             time.sleep(0.2)
         self.assertTrue(pid_files(), "a lane outside OpenBot has its rewake waiting")
         self.assertIsNone(control.poll())
         control.kill()
-        control.wait(timeout=10)
+        control.wait(timeout=HANG_BOUND)
         for stale in pid_files():
             stale.unlink()
         self.env["GRAPHHELM_ACTOR"] = "openbot-sasuke"
         child = self.rewake()
         try:
-            _out, err = child.communicate(timeout=25 * time_scale())
+            _out, err = child.communicate(timeout=HANG_BOUND * time_scale())
         except subprocess.TimeoutExpired:
             self.fail("an openbot- lane's rewake kept waiting instead of exiting")
         self.assertEqual(child.returncode, 0, err)
@@ -1422,13 +1564,13 @@ class LaneStopTests(unittest.TestCase):
         self.assertEqual(self.stop(MANIFESTS[0]), [])
         self.env.update(env)
         child = self.rewake()
-        end = time.monotonic() + 25 * time_scale()
+        end = time.monotonic() + HANG_BOUND * time_scale()
         while child.poll() is None and not pid_files() and time.monotonic() < end:
             time.sleep(0.2)
         waiting = child.poll() is None and bool(pid_files())
         if child.poll() is None:
             child.kill()
-            child.wait(timeout=10)
+            child.wait(timeout=HANG_BOUND)
         for stale in pid_files():
             stale.unlink()
         return waiting
@@ -1633,7 +1775,7 @@ class LaneStopTests(unittest.TestCase):
         self.assertEqual(self.stop(MANIFESTS[0]), [])
         request = urllib.request.Request(self.url + "/v1/executions/lane-test",
                   headers={"Authorization": "Bearer " + self.owner_token})
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with urllib.request.urlopen(request, timeout=HANG_BOUND) as response:
             self.assertIn("codex-4", json.load(response)["data"]["wakeListeners"])
 
     def test_session_waiter_survives_unrelated_append_and_catches_ask(self):
@@ -1642,7 +1784,7 @@ class LaneStopTests(unittest.TestCase):
         payload = {"hook_event_name": "SessionStart", "session_id": session}
         result = subprocess.run([sys.executable, str(script), "start", "--host", "codex"],
                                 input=json.dumps(payload), text=True, env=self.env,
-                                capture_output=True, timeout=8, creationflags=NO_WINDOW)
+                                capture_output=True, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("UNOBSERVED", result.stdout)
         pid_files = list(Path(self.env.get("GRAPHHELM_HOOK_STATE_DIR", "")).glob("*.waiter.pid"))
@@ -1654,19 +1796,19 @@ class LaneStopTests(unittest.TestCase):
         self.assertTrue(session_hook._pid_alive(pid), "wake waiter exited before an append")
         again = subprocess.run([sys.executable, str(script), "start", "--host", "codex"],
                                input=json.dumps(payload), text=True, env=self.env,
-                               capture_output=True, timeout=8, creationflags=NO_WINDOW)
+                               capture_output=True, timeout=HANG_BOUND, creationflags=NO_WINDOW)
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(int(pid_files[0].read_text()), pid)
         self.note("other-2", to="codex-5")
         self.assertTrue(session_hook._pid_alive(pid), "wake waiter exited after unrelated append")
         request = urllib.request.Request(self.url + "/v1/executions/lane-test",
                   headers={"Authorization": "Bearer " + self.owner_token})
-        with urllib.request.urlopen(request, timeout=5) as response:
+        with urllib.request.urlopen(request, timeout=HANG_BOUND) as response:
             self.assertIn("codex-4", json.load(response)["data"]["wakeListeners"])
         # Repeated unrelated rings must leave a listener, including after a
         # waiter exits and Stop has to replace it for this same session.
         self.stop_waiter_pid(pid)
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + HANG_BOUND
         while session_hook._pid_alive(pid) and time.monotonic() < deadline:
             time.sleep(0.05)
         self.assertFalse(session_hook._pid_alive(pid))
@@ -1676,9 +1818,9 @@ class LaneStopTests(unittest.TestCase):
         self.addCleanup(lambda: self.stop_waiter_pid(replacement))
         for cycle in range(3):
             self.note(f"other-cycle-{cycle}", to="codex-5")
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + HANG_BOUND
             while time.monotonic() < deadline:
-                with urllib.request.urlopen(request, timeout=5) as response:
+                with urllib.request.urlopen(request, timeout=HANG_BOUND) as response:
                     if "codex-4" in json.load(response)["data"]["wakeListeners"]:
                         break
                 time.sleep(0.05)
@@ -1695,7 +1837,7 @@ class LaneStopTests(unittest.TestCase):
             command = subprocess.list2cmdline([sys.executable, str(script), "start", "--host", "codex"])
             host_code = ("import subprocess,sys,time; "
                          "p=subprocess.run(sys.argv[1:3]+[sys.argv[3]],input=sys.argv[4],text=True,"
-                         "capture_output=True,timeout=8); "
+                         f"capture_output=True,timeout={HANG_BOUND}); "
                          "print(p.returncode, flush=True); time.sleep(30)")
             host = subprocess.Popen([sys.executable, "-c", host_code, *shell, command, payload],
                                     env=self.env, stdout=subprocess.PIPE, text=True,
@@ -1709,7 +1851,7 @@ class LaneStopTests(unittest.TestCase):
             self.addCleanup(lambda p=pid: self.stop_waiter_pid(p))
             self.assertTrue(session_hook._pid_alive(pid), "waiter died with hook shell")
             host.kill()
-            host.wait(timeout=5)
+            host.wait(timeout=HANG_BOUND)
             self.note("host-exit-wake", to="codex-5")
             time.sleep(1)
             self.assertTrue(session_hook._pid_alive(pid), "waiter died with launcher")
@@ -1718,9 +1860,9 @@ class LaneStopTests(unittest.TestCase):
             self.note("heartbeat-aged-wake", to="codex-5")
             request = urllib.request.Request(self.url + "/v1/executions/lane-test",
                       headers={"Authorization": "Bearer " + self.owner_token})
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + HANG_BOUND
             while time.monotonic() < deadline:
-                with urllib.request.urlopen(request, timeout=5) as response:
+                with urllib.request.urlopen(request, timeout=HANG_BOUND) as response:
                     if "codex-4" in json.load(response)["data"]["wakeListeners"]:
                         break
                 time.sleep(0.05)
@@ -1730,10 +1872,10 @@ class LaneStopTests(unittest.TestCase):
 
             ended = subprocess.run([sys.executable, str(script), "end", "--host", "codex"],
                                    input=json.dumps({"hook_event_name": "SessionEnd", "session_id": "shell-host"}),
-                                   text=True, env=self.env, capture_output=True, timeout=8,
+                                   text=True, env=self.env, capture_output=True, timeout=HANG_BOUND,
                                    creationflags=NO_WINDOW)
             self.assertEqual(ended.returncode, 0, ended.stderr)
-            deadline = time.monotonic() + 5
+            deadline = time.monotonic() + HANG_BOUND
             while session_hook._pid_alive(pid) and time.monotonic() < deadline:
                 time.sleep(0.05)
             self.assertFalse(session_hook._pid_alive(pid), "SessionEnd did not stop waiter")
@@ -1782,7 +1924,7 @@ class ReconcileRefusedRecordTests(unittest.TestCase):
 
         class Stub(BaseHTTPRequestHandler):
             def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                body = json.loads(read_body(self))
                 written.append(json.loads(body["signal"]["description"])["pr"])
                 refuse = refuse_first and len(written) == 1
                 payload = ({"ok": False, "diagnostics": [{"severity": "error", "code": "GHE003_STUB_CONFLICT",

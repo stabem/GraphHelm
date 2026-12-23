@@ -3469,14 +3469,14 @@ fn a_base_without_the_list_has_no_protected_file() {
 }
 
 #[test]
-fn a_list_that_cannot_be_read_warns_and_does_not_block_its_repair() {
+fn a_list_that_cannot_be_read_only_warns() {
     let repo = manifests(
         &[(GUARD, "{"), ("gate/check.py", "strict\n")],
-        &[(GUARD, GUARD_LIST), ("gate/check.py", "lax\n")],
+        &[("gate/check.py", "lax\n")],
     );
     let warning = "keel.scope.protected_list_unreadable".to_owned();
     assert_eq!(
-        scope_findings(repo.path(), "Repairs the list."),
+        scope_findings(repo.path(), "Tidies."),
         (0, vec![(warning, GUARD.to_owned(), false)])
     );
 }

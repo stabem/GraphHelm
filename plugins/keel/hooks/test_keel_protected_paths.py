@@ -264,10 +264,11 @@ class Mark(Project):
                               ("http POST %s state=success" % api, "Bash"),
                               ("python -c \"import urllib.request as u; u.urlopen('%s', b'{}')\"" % api, "Bash"),
                               ('gh api repos/o/r/stat""uses/%s -f context=other' % SHA, "Bash"),
-                              ("Invoke-RestMethod -Method Post -Uri ('https://api.github.com/repos/o/r/statuses/' + $sha)"
-                               " -Body $b", "PowerShell"),
+                              ("Invoke-RestMethod -Method Post -Uri ('https://api.github.com/repos/o/r/statuses/' + $sha)", "PowerShell"),
                               ("gh api repos/o/r/statuses/$(git rev-parse HEAD) -f context=other", "Bash"),
                               ("gh api repos/o/r/statuses/`git rev-parse HEAD` -f context=other", "Bash"),
+                              ('gh api repos/o/r/stat""uses/`git rev-parse HEAD` -f context=other', "Bash"),
+                              ('gh api repos/o/r/statuses/"`git rev-parse HEAD`" -f context=other', "Bash"),
                               ("gh api repos/o/r/statuses/\\\n$SHA -f context=other", "Bash"),
                               ("gh api repos/o/r/statuses/`\n$sha -f context=other", "PowerShell"),
                               ('gh api "repos/{owner}/{repo}/statuses/{sha}" -f context=other', "Bash"),

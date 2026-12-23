@@ -10,8 +10,8 @@ text spells the address of a commit-status write is refused, whatever sends it a
 This is a speed bump, not a wall. Not seen: an edit made through the shell or any tool but Edit, Write,
 MultiEdit and NotebookEdit; a status address the command does not spell (a script file, a variable set
 elsewhere, an encoded letter) or one sent from outside the project; and a host that runs no hook from this
-plugin. The card is the branch's: a branch whose card already names a file may edit it. The old read
-address `statuses/<commit>` is refused too.
+plugin. The card is the branch's: a branch whose card already names a file may edit it. Refused although
+no write: the old read address `statuses/<commit>`, and any `statuses/` followed by 7 or more hex digits.
 
 Each answer is `(refusal, note)`: `(rule, message)` or None, and a text to tell the session or None.
 Both the graphhelm and the keel plugin ship this file, byte for byte.
@@ -30,9 +30,10 @@ GIT_SECONDS = 5
 # What `git show` says when origin/main, or the file on it, is simply not there.
 ABSENT = ("does not exist in", "exists on disk, but not in", "invalid object name", "unknown revision")
 
-# Removed before the address is looked for: line continuations, quotes and escapes. A backtick stays only
-# where it opens a substitution right after `statuses/`.
-NOISE = re.compile(r"[\\`^]\r?\n|['\"\\^]|(?<!statuses/)`|`(?!\w)")
+# Removed before the address is looked for: first line continuations, quotes and escapes; then backticks,
+# but not one that opens a substitution right after `statuses/`.
+NOISE = re.compile(r"[\\`^]\r?\n|['\"\\^]")
+BACKTICK = re.compile(r"(?<!statuses/)`|`(?!\w)", re.IGNORECASE)
 # The write address of a commit status: a commit id, or something the shell or program fills in.
 # A read goes through `commits/<sha>/status(es)`.
 STATUS_ADDRESS = re.compile(r"statuses/(?:[0-9a-f]{7,}(?![\w.-])|[$%{(`]|\s*\+)", re.IGNORECASE)
@@ -161,7 +162,7 @@ def edit_refusal(tool_input, cwd):
 
 def mark_refusal(command, cwd):
     """The answer for a shell command that the caller has not judged to be quoted text only."""
-    if not STATUS_ADDRESS.search(NOISE.sub("", command)):
+    if not STATUS_ADDRESS.search(BACKTICK.sub("", NOISE.sub("", command))):
         return None, None
     marks, note = set(), None
     for repo in _checkouts(Path(cwd or os.getcwd()) / "any"):

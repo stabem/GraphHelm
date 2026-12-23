@@ -53,7 +53,7 @@ They are patterns over the text a run wrote. They run nothing.
   commands take the cube of it: over a second from about 5 KB, about 11 s at 10 KB.
 - Inside a quoted substitution, `download-deadline` reads into a nested substitution or group, and
   cannot come back out of it, when a `curl` or `wget` there has a `-` after it before the first
-  `)`, or `timeout` stands there. So it refuses `x="$(a $(command -v curl "$1") && curl -m 5 u)"`.
+  `)`, or `timeout` stands there. So it refuses `x="$(a $(cat wget -m) && curl -m 5 u)"`.
 - `*-request-key` and `child-process-deadline` also take the square of the length on some repeated
   shapes: `*-request-key` over a second from about 48 KB, `child-process-deadline` under a second at
   96 KB.

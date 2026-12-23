@@ -12,6 +12,39 @@ fn command() -> Command {
     )))
 }
 
+/// Reads until the request is whole: the headers, plus the body `Content-Length` promises. A
+/// stand-in that closes with bytes unread resets the connection under the client.
+fn read_whole_request(stream: &mut std::net::TcpStream) -> String {
+    use std::io::Read;
+
+    let mut raw = Vec::new();
+    let mut chunk = [0; 4096];
+    while let Ok(size) = stream.read(&mut chunk) {
+        if size == 0 {
+            break;
+        }
+        raw.extend_from_slice(&chunk[..size]);
+        let text = String::from_utf8_lossy(&raw);
+        if text.starts_with("GET ") && text.contains("\r\n\r\n") {
+            break;
+        }
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let length = head
+                .lines()
+                .find_map(|line| {
+                    line.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                })
+                .unwrap_or(0);
+            if body.len() >= length {
+                break;
+            }
+        }
+    }
+    String::from_utf8_lossy(&raw).into_owned()
+}
+
 fn studio_identity_server(status: u16, body: String) -> (u16, std::thread::JoinHandle<()>) {
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -164,7 +197,7 @@ fn shared_studio_server(
     _first: String,
     register: (u16, String),
 ) -> (u16, std::thread::JoinHandle<Vec<String>>) {
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::net::TcpListener;
     use std::time::{Duration, Instant};
 
@@ -181,32 +214,7 @@ fn shared_studio_server(
                     stream
                         .set_read_timeout(Some(Duration::from_millis(500)))
                         .unwrap();
-                    let mut raw = Vec::new();
-                    let mut chunk = [0; 4096];
-                    while let Ok(size) = stream.read(&mut chunk) {
-                        if size == 0 {
-                            break;
-                        }
-                        raw.extend_from_slice(&chunk[..size]);
-                        let text = String::from_utf8_lossy(&raw);
-                        if text.starts_with("GET ") && text.contains("\r\n\r\n") {
-                            break;
-                        }
-                        if let Some((head, body)) = text.split_once("\r\n\r\n") {
-                            let length = head
-                                .lines()
-                                .find_map(|line| {
-                                    line.to_ascii_lowercase()
-                                        .strip_prefix("content-length:")
-                                        .map(|v| v.trim().parse::<usize>().unwrap_or(0))
-                                })
-                                .unwrap_or(0);
-                            if body.len() >= length {
-                                break;
-                            }
-                        }
-                    }
-                    let request = String::from_utf8_lossy(&raw).into_owned();
+                    let request = read_whole_request(&mut stream);
                     let (status, body) = register.clone();
                     write!(stream, "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
                     seen.push(request);

@@ -1,0 +1,12 @@
+{
+  "promise": "in this repository the documented merge command merges a pull request only when that exact commit has a green graphhelm/reached-tests mark; on any other answer it merges nothing and says why.",
+  "scopePaths": [
+    "tools/reached-tests/merge_if_green.py",
+    "tools/reached-tests/test_merge_if_green.py",
+    "docs/process/DELIVERY.md",
+    "docs/DECISION_REGISTER.md",
+    ".graphhelm/cards/issue-3072.json"
+  ],
+  "proof": "python -m unittest tools/reached-tests/test_merge_if_green.py: the command against a stand-in gh, green merges once with exact arguments, every other answer makes no merge call",
+  "journeys": []
+}

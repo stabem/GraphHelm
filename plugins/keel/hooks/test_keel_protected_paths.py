@@ -208,6 +208,41 @@ class Edits(Project):
         self.put(broken, GUARD_FILE, guard())
         self.refused(self.edit(".claude/settings.json", repo=broken))
 
+    def test_a_git_planted_below_the_root_frees_nothing(self):
+        for name, folder, path in (("tools", "tools", "tools/judge/run.py"),
+                                   ("claude", ".claude", ".claude/settings.json")):
+            for kind, planted in (("text", {".git": "x"}), ("own-list", {".git": "x", GUARD_FILE: guard([])}),
+                                  ("repository", {GUARD_FILE: guard([])})):
+                with self.subTest(folder=folder, kind=kind):
+                    repo = self.make("%s-%s" % (name, kind), guard())
+                    if kind == "repository":
+                        git(repo / folder, "init", "-q")
+                    for file, text in planted.items():
+                        if file == ".git":  # the edit tools alone can plant it
+                            self.assertIsNone(self.run_hook(self.edit(folder + "/.git", "Write", repo=repo), cwd=repo))
+                        self.put(repo, folder + "/" + file, text)
+                    self.refused(self.edit(path, repo=repo), cwd=repo)
+                    self.card(path, repo=repo)
+                    reply = self.run_hook(self.edit(path, repo=repo), cwd=repo)
+                    self.assertNotIn("hookSpecificOutput", reply or {})
+
+    def test_a_nested_worktree_keeps_its_own_list_and_card(self):
+        nested = self.repo / "nested"
+        git(self.repo, "worktree", "add", "-q", "-b", "issue-8-y", str(nested))
+        self.card(".claude/settings.json")
+        self.refused(self.edit(".claude/settings.json", repo=nested))
+        self.put(nested, ".graphhelm/cards/issue-8.json",
+                 json.dumps({"promise": "p", "scopePaths": [".claude/settings.json"], "proof": "t"}))
+        self.assertIsNone(self.run_hook(self.edit(".claude/settings.json", repo=nested)))
+
+    def test_one_enclosing_checkout_starts_one_git_process(self):
+        sys.path.insert(0, str(HERE))
+        import keel_protected_paths as protected
+        with mock.patch.object(protected.subprocess, "run", wraps=subprocess.run) as run:
+            self.assertEqual(protected.edit_refusal(self.edit("src/app.py")["tool_input"], str(self.repo)),
+                             (None, None))
+        self.assertEqual(run.call_count, 1)
+
     def test_both_plugins_refuse_as_their_hooks_json_starts_them(self):
         for plugin in ("keel", "graphhelm"):
             with self.subTest(plugin=plugin):
@@ -215,35 +250,52 @@ class Edits(Project):
 
 
 class Mark(Project):
-    def test_writing_the_required_mark_by_hand_is_refused_for_every_session(self):
-        for command, tool in ((WRITE, "Bash"), (WRITE, "PowerShell"),
-                              ("gh api --method POST /repos/o/r/statuses/$SHA -f context='%s' -f state=success" % MARK, "Bash"),
-                              ('gh api "repos/{owner}/{repo}/statuses/%s" -f context=graphhelm/"reached-tests"' % SHA, "Bash"),
-                              ("gh api repos/o/r/statuses/%s --input body.json" % SHA, "Bash"),
-                              ("gh api repos/o/r/statuses/%s -f state=success -f context=$MARK" % SHA, "Bash"),
-                              ("curl -X POST https://api.github.com/repos/o/r/statuses/%s -d '{\"context\":\"%s\"}'"
-                               % (SHA, MARK), "Bash"),
-                              ("curl https://api.github.com/repos/o/r/statuses/%s -d @body.json" % SHA, "Bash"),
-                              ('gh api repos/o/r/statuses/%s -f state=success -f context="$MARK"' % SHA, "Bash"),
-                              ('curl https://api.github.com/repos/o/r/statuses/%s -d "{\\"context\\":\\"$M\\"}"' % SHA,
-                               "Bash"),
-                              ('curl https://api.github.com/repos/o/r/statuses/%s -d "$BODY"' % SHA, "Bash"),
-                              ("Invoke-RestMethod -Method Post https://api.github.com/repos/o/r/statuses/%s -InFile b.json"
-                               % SHA, "PowerShell")):
+    def test_writing_any_status_by_hand_is_refused_for_every_session(self):
+        api = "https://api.github.com/repos/o/r/statuses/" + SHA
+        other = "gh api repos/o/r/statuses/%s -f state=success -f context=other" % SHA
+        for command, tool in ((WRITE, "Bash"), (WRITE, "PowerShell"), (other, "Bash"),
+                              (other + " --input b.json", "Bash"),
+                              ("A=repos/o/r; gh api $A/statuses/%s -f context=other" % SHA, "Bash"),
+                              ("gh api repositories/123/statuses/%s -f context=other" % SHA, "Bash"),
+                              ("gh api repos/o/r/statuses/abc1234 -f context=other", "Bash"),
+                              ("curl --json @b.json " + api, "Bash"),
+                              ("wget --post-file=b.json " + api, "Bash"),
+                              ("irm @p -Uri " + api, "PowerShell"),
+                              ("http POST %s state=success" % api, "Bash"),
+                              ("python -c \"import urllib.request as u; u.urlopen('%s', b'{}')\"" % api, "Bash"),
+                              ('gh api repos/o/r/stat""uses/%s -f context=other' % SHA, "Bash"),
+                              ("Invoke-RestMethod -Method Post -Uri ('https://api.github.com/repos/o/r/statuses/' + $sha)"
+                               " -Body $b", "PowerShell"),
+                              ("gh api repos/o/r/statuses/$(git rev-parse HEAD) -f context=other", "Bash"),
+                              ("gh api repos/o/r/statuses/`git rev-parse HEAD` -f context=other", "Bash"),
+                              ("gh api repos/o/r/statuses/\\\n$SHA -f context=other", "Bash"),
+                              ("gh api repos/o/r/statuses/`\n$sha -f context=other", "PowerShell"),
+                              ('gh api "repos/{owner}/{repo}/statuses/{sha}" -f context=other', "Bash"),
+                              ("python -c \"post('repos/o/r/statuses/%s' % sha)\"", "Bash")):
             for agent in (None, "keel:keel-reviewer"):
                 with self.subTest(command=command, tool=tool, agent=agent):
                     reason = self.refused(self.shell(command, tool, agent))
-                    self.assertIn(MARK, reason)
-                    self.assertIn("pr_mark.py", reason)
+                    for words in (MARK, "test runner", "commits/<sha>/status"):
+                        self.assertIn(words, reason)
+                    self.assertNotIn("pr_mark", reason)
 
-    def test_reading_a_status_and_the_tools_of_the_mark_stay_allowed(self):
+    def test_a_status_write_below_a_planted_git_is_refused(self):
+        self.put(self.repo, "tools/.git", "x")
+        self.refused(self.shell(WRITE), cwd=self.repo / "tools")
+
+    def test_reading_a_status_and_quoting_its_address_stay_allowed(self):
+        address = "repos/o/r/statuses/" + SHA
         for command in ("gh api repos/o/r/commits/%s/status" % SHA,
                         "gh api repos/o/r/commits/%s/statuses?per_page=100 --jq '.[] | select(.context==\"%s\")'"
                         % (SHA, MARK),
-                        "python tools/reached-tests/pr_mark.py --github o/r",
-                        'python tools/reached-tests/pr_mark.py --override 5 --reason "%s is red"' % MARK,
-                        "gh api repos/o/r/statuses/%s -f state=success -f context=other/check" % SHA,
-                        'git commit -m "refuse gh api repos/o/r/statuses/x for %s"' % MARK,
+                        "gh api repos/o/r/commits/$SHA/statuses",
+                        "cat app/api/statuses/route.ts", "node app/api/statuses/route.ts",
+                        "ls app/statuses/", "python -m pytest app/statuses/",
+                        "python note.py 'statuses/<sha>'",
+                        "python tools/reached-tests/pr_mark.py --pr 1",
+                        'gh pr comment 1 --body "never POST %s"' % address,
+                        'git commit -m "refuse gh api %s"' % address,
+                        'rg "%s" docs' % address,
                         "git status"):
             with self.subTest(command=command):
                 self.assertIsNone(self.run_hook(self.shell(command)))

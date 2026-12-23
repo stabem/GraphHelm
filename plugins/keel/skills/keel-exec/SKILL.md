@@ -42,7 +42,7 @@ Step 2, from an accepted card to a proven change. Read `KEEL.md` and the card fi
 - Stay inside the card's paths. A path outside it blocks; if the card was wrong, change the card
   first and say so in the pull request.
 - A file listed in `protectedPaths` of `.graphhelm/keel-guard.json` decides what passes: edit it only
-  when the card names that exact path (the hook refuses it otherwise; it does not see shell edits).
+  when the card names that exact path (the hook refuses the edit tools otherwise; it sees no other edit).
 - Reuse what the plan found. Add only what the promise needs: no speculative option, layer or
   abstraction, and no private function that only forwards to another.
 - Apply every value in `KEEL.md` as you write: no duplicate, no dead code, inward dependencies,

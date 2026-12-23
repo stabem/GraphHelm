@@ -3,12 +3,15 @@
 The list is project data: `protectedPaths` in `.graphhelm/keel-guard.json`, repository-relative paths
 with `/`; an entry ending in `/` covers everything below it. It is read from `origin/main` (a local
 `git show`) and from the working tree, and the two are joined, so removing an entry from the working
-copy frees nothing. An edit of a listed file needs the task's card to name that exact path. A shell
-command that writes the status `requiredMark` by hand is refused.
+copy frees nothing. Every checkout that encloses a file judges it: an edit of a file one of them lists
+needs that checkout's card to name the exact path. While `requiredMark` is set, a shell command whose own
+text spells the address of a commit-status write is refused, whatever sends it and whatever context it names.
 
-This is a speed bump, not a wall. Not seen: an edit of a listed file made through the shell (a redirect,
-an in-place editor), a status written from a script file or from another folder, and a host that runs no
-hook from this plugin.
+This is a speed bump, not a wall. Not seen: an edit made through the shell or any tool but Edit, Write,
+MultiEdit and NotebookEdit; a status address the command does not spell (a script file, a variable set
+elsewhere, an encoded letter) or one sent from outside the project; and a host that runs no hook from this
+plugin. The card is the branch's: a branch whose card already names a file may edit it. The old read
+address `statuses/<commit>` is refused too.
 
 Each answer is `(refusal, note)`: `(rule, message)` or None, and a text to tell the session or None.
 Both the graphhelm and the keel plugin ship this file, byte for byte.
@@ -27,14 +30,12 @@ GIT_SECONDS = 5
 # What `git show` says when origin/main, or the file on it, is simply not there.
 ABSENT = ("does not exist in", "exists on disk, but not in", "invalid object name", "unknown revision")
 
-# The write address of a commit status; a read goes through `commits/<sha>/status(es)`.
-STATUS_ADDRESS = re.compile(r"repos/(?:(?!commits/)[^/\s'\"]+/){1,2}statuses/", re.IGNORECASE)
-SENDER = re.compile(r"\bgh(?:\.exe)?\b.*?\bapi\b|\bcurl\b|\bwget\b|\bInvoke-(?:RestMethod|WebRequest)\b|\b(?:irm|iwr)\b",
-                    re.IGNORECASE | re.DOTALL)
-# The body, or the context in it, comes from a file, standard input or a variable.
-# Read with the quotes removed, so `context="$MARK"` is seen for what it is.
-HIDDEN_BODY = re.compile(r"--input\b|-InFile\b|-Body\s+\$|context[=:]\s*\$|(?:^|\s)(?:-d|--data(?:-\w+)?)(?:\s+|=)?\$"
-                         r"|(?:^|\s)(?:-d|--data(?:-\w+)?|-F|--field)(?:\s+|=)?(?:[\w.\[\]]+=)?@", re.IGNORECASE)
+# Removed before the address is looked for: line continuations, quotes and escapes. A backtick stays only
+# where it opens a substitution right after `statuses/`.
+NOISE = re.compile(r"[\\`^]\r?\n|['\"\\^]|(?<!statuses/)`|`(?!\w)")
+# The write address of a commit status: a commit id, or something the shell or program fills in.
+# A read goes through `commits/<sha>/status(es)`.
+STATUS_ADDRESS = re.compile(r"statuses/(?:[0-9a-f]{7,}(?![\w.-])|[$%{(`]|\s*\+)", re.IGNORECASE)
 
 
 def _parse(text):
@@ -98,12 +99,10 @@ def _project(repo):
     return listed | ({GUARD_FILE} if listed else set()), marks, note
 
 
-def _checkout(path):
-    """The work tree that holds `path`, read from the parents as they are spelled, or None."""
-    for folder in path.parents:
-        if (folder / ".git").exists():
-            return folder
-    return None
+def _checkouts(path):
+    """Every work tree that holds `path`, nearest first, read from the parents as they are spelled. All of
+    them judge: a `.git` planted or broken below a project does not hide the project's list."""
+    return [folder for folder in path.parents if (folder / ".git").exists()]
 
 
 def _spellings(path, cwd):
@@ -144,37 +143,34 @@ def edit_refusal(tool_input, cwd):
         return None, None
     note = None
     for target in _spellings(path, cwd):
-        repo = _checkout(target)
-        if repo is None:
-            continue
-        entries, _, note = _project(repo)
-        relative = target.relative_to(repo).as_posix()
-        if not _listed(relative, entries):
-            continue
-        card = card_path(repo)
-        if not _named_on_card(repo, card, relative):
-            message = ("Keel protected file: %s decides whether a change passes (protectedPaths in %s lists it). "
-                       "An agent may edit it only when the task's card names that exact file: add \"%s\" to "
-                       "scopePaths in %s, where the reviewer reads it. A folder or a glob does not count."
-                       % (relative, GUARD_FILE, relative, card_to_write(repo, card).as_posix()))
-            return ("protected", message), None
+        for repo in _checkouts(target):
+            entries, _, skipped = _project(repo)
+            note = skipped or note
+            relative = target.relative_to(repo).as_posix()
+            if not _listed(relative, entries):
+                continue
+            card = card_path(repo)
+            if not _named_on_card(repo, card, relative):
+                message = ("Keel protected file: %s decides whether a change passes (protectedPaths in %s lists it). "
+                           "An agent may edit it only when the task's card names that exact file: add \"%s\" to "
+                           "scopePaths in %s, where the reviewer reads it. A folder or a glob does not count."
+                           % (relative, GUARD_FILE, relative, card_to_write(repo, card).as_posix()))
+                return ("protected", message), None
     return None, note
 
 
 def mark_refusal(command, cwd):
     """The answer for a shell command that the caller has not judged to be quoted text only."""
-    if not (STATUS_ADDRESS.search(command) and SENDER.search(command)):
+    if not STATUS_ADDRESS.search(NOISE.sub("", command)):
         return None, None
-    here = Path(cwd or os.getcwd())
-    repo = _checkout(here / "any")
-    if repo is None:
-        return None, None
-    _, marks, note = _project(repo)
-    bare = re.sub(r"['\"`\\]", "", command)
-    for mark in marks:
-        if mark.casefold() in bare.casefold() or HIDDEN_BODY.search(bare):
-            message = ("Keel test mark: `%s` is written only by the test runner, never by hand, and this command "
-                       "writes a commit status that is or may be it. Run `python tools/reached-tests/pr_mark.py`; "
-                       "read a status with `gh api repos/<owner>/<repo>/commits/<sha>/status`." % mark)
-            return ("mark", message), None
-    return None, note
+    marks, note = set(), None
+    for repo in _checkouts(Path(cwd or os.getcwd()) / "any"):
+        _, required, skipped = _project(repo)
+        marks |= required
+        note = skipped or note
+    if not marks:
+        return None, note
+    message = ("Keel test mark: `%s` (requiredMark in %s) is written by this project's test runner, and no agent "
+               "command writes a commit status by hand, whatever its context. Run the test runner; read a status "
+               "with `gh api repos/<owner>/<repo>/commits/<sha>/status`." % ("`, `".join(sorted(marks)), GUARD_FILE))
+    return ("mark", message), None

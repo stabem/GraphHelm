@@ -141,7 +141,7 @@ Expected: `"command":"serve.health"` with a non-null `data.projectId` and `data.
 then `"command":"execution.list"` (the token is accepted). These HTTP checks do not prove that
 the host loaded its plugin or MCP registration; step 7 checks the host connection.
 
-## 5. Install the plugins in each requested host
+## 5. Install the plugin in each requested host
 
 Install `graphhelm` and `keel` together: GraphHelm's texts tell the agent to load Keel's skills,
 and the `keel` plugin is what holds them.
@@ -196,9 +196,7 @@ folder) with `git rev-parse origin/main` of `stabem/GraphHelm`.
 In the new session, the first context line says `GraphHelm FRESH` when the briefing was read, or `briefing deferred (slow host)` when the host was too slow to read it in time.
 
 The main plugin brings the `graphhelm-guide`, `graphhelm-setup` and `graphhelm-resume` skills; the
-`keel` plugin brings the Keel skills, its three agents and its hooks. `graphhelm setup` (step 3)
-installs neither: it writes a short Keel text into `CLAUDE.md` or `AGENTS.md` when you accept that
-decision. In Claude Code it also registers the main `graphhelm` MCP server; in Codex it does not, so step 6b
+`keel` plugin brings the Keel skills, its three agents and its hooks. In Claude Code it also registers the main `graphhelm` MCP server; in Codex it does not, so step 6b
 is required there. It does **not** install the CLI or start the Runtime: steps 2 and 4 do that. The hooks companion's task-handoff MCP is a separate
 surface; it does not replace the main Runtime tools.
 
@@ -228,13 +226,12 @@ the token itself. The thumbnail helper needs Python with Pillow; without it the 
 ### Keel only, in any project
 
 A project that wants only Keel's rules, with no Runtime, MCP server, task records or journeys,
-installs the standalone `keel` plugin and nothing else. Skip steps 1-6 for that project.
+installs the standalone `keel` plugin and nothing else. Skip steps 1-4 and 6 for that project.
 
 ```sh
 claude plugin marketplace add stabem/GraphHelm
 claude plugin install keel@graphhelm
 
-codex plugin marketplace add stabem/GraphHelm
 codex plugin add keel@graphhelm
 ```
 

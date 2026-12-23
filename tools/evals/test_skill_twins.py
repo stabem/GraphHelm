@@ -15,7 +15,10 @@ ROOT = Path(__file__).resolve().parents[2]
 EVAL_ROOTS = (
     ROOT / "plugins/graphhelm/evals",
     ROOT / "evals/graphhelm-development-contracts",
+    ROOT / "evals/graphhelm",
+    ROOT / "evals/graphhelm-jpd",
 )
+JUDGE_HEAD = "---\ntype: llm\nweight: 1\n---\n\n"
 INVOCATION = re.compile(r"Use the ([\w-]+) skill(?: in audit mode)?")
 
 
@@ -231,7 +234,16 @@ class SkillTwinsTest(unittest.TestCase):
                     ),
                     "Scenario drift",
                 )
-                criteria = (path.parent / "graders/criteria.md").read_text(encoding="utf-8")
+                # A case graded by programs alone has no judge text: its twin adds the judge for one line.
+                judged = path.parent / "graders/criteria.md"
+                others = self._other_graders(path.parent)
+                if not judged.is_file():
+                    self.assertTrue(
+                        any("\ntype: regex\n" in text for text in others.values()),
+                        "No judge criteria and no program grader",
+                    )
+                criteria = judged.read_text(encoding="utf-8") if judged.is_file() else JUDGE_HEAD
+                self.assertEqual(self._other_graders(twin), others, "Grader drift")
                 twin_criteria = (twin / "graders/criteria.md").read_text(encoding="utf-8")
                 self.assertTrue(twin_criteria.startswith(criteria), "Original criteria changed")
                 self.assertEqual(
@@ -239,6 +251,10 @@ class SkillTwinsTest(unittest.TestCase):
                     [f"Pass only if the transcript shows the `{skill}` skill was invoked."],
                     "Expected exactly one added skill-invocation condition",
                 )
+
+    @staticmethod
+    def _other_graders(case):
+        return {p.name: p.read_text(encoding="utf-8") for p in case.glob("graders/*.md") if p.name != "criteria.md"}
 
     @staticmethod
     def _scenario_without_skill_hint(prompt, invocation):

@@ -2257,3 +2257,65 @@ fn a_new_name_is_refused_unless_it_was_had_or_is_named() {
         expected.map(|(path, name)| (path.to_owned(), name.to_owned()))
     );
 }
+
+/// The paths `keel.test.weakened` refuses in `diff`, for an empty body.
+fn weaker(diff: &str) -> Vec<String> {
+    let mut paths: Vec<String> = graphhelm_policy::keel_weaker::check_weaker_tests(diff, "")
+        .into_iter()
+        .filter_map(|finding| finding.path)
+        .collect();
+    paths.sort_unstable();
+    paths
+}
+
+#[test]
+fn a_test_renamed_to_a_name_nothing_runs_is_a_weaker_test() {
+    let moved = |from: &str, to: &str| {
+        format!(
+            "diff --git a/{from} b/{to}\nsimilarity index 100%\nrename from {from}\nrename to {to}\n"
+        )
+    };
+    let beside = diff("src/a.rs", false, "let a = 1;\n");
+    for (from, to) in [
+        ("tests/test_a.py", "tests/test_a.py.off"),
+        ("src/a.test.ts", "src/a.test.ts.bak"),
+        ("tests/test_a.py", "src/a.py"),
+    ] {
+        assert_eq!(weaker(&(moved(from, to) + &beside)), [to], "{from}");
+    }
+    let edited = "diff --git a/tests/test_a.py b/src/a.py\nrename from tests/test_a.py\n\
+                  rename to src/a.py\n--- a/tests/test_a.py\n+++ b/src/a.py\n\
+                  @@ -1 +1 @@\n-assert a\n+a = 1\n";
+    assert_eq!(weaker(edited), ["src/a.py"]);
+    for (from, to) in [
+        ("tests/test_a.py", "tests/test_b.py"),
+        ("src/a.py", "tests/test_a.py"),
+        ("tests/data.json", "src/data.json"),
+    ] {
+        assert!(weaker(&moved(from, to)).is_empty(), "{from}");
+    }
+    let new_test = "diff --git a/src/a.py b/tests/test_a.py\nrename from src/a.py\n\
+                    rename to tests/test_a.py\n--- a/src/a.py\n+++ b/tests/test_a.py\n\
+                    @@ -1 +1 @@\n-a = 1\n+@skip\n";
+    assert!(weaker(new_test).is_empty());
+}
+
+#[test]
+fn a_line_that_looks_like_a_header_does_not_end_a_hunk() {
+    let file = "diff --git a/tests/a.rs b/tests/a.rs\n--- a/tests/a.rs\n+++ b/tests/a.rs\n";
+    for hunk in [
+        "@@ -1 +1 @@\n+++ tests/notes\n-assert!(a);\n",
+        "@@ -1,2 +0,0 @@\n--- /dev/null\n-assert!(a);\n",
+        // A removed and an added line that look like a header pair, last before the next hunk.
+        "@@ -1 +1 @@\n--- tests/notes\n+++ tests/notes\n@@ -9 +9 @@\n-assert!(a);\n+a();\n",
+        // Counts smaller than the lines, as in a hunk somebody cut or edited.
+        "@@ -1 +1 @@\n a\n+++ tests/notes\n-assert!(a);\n",
+        "@@ nonsense @@\n+++ tests/notes\n-assert!(a);\n",
+    ] {
+        assert_eq!(weaker(&format!("{file}{hunk}")), ["tests/a.rs"], "{hunk}");
+    }
+    // Counts larger than the lines, in a diff without `diff --git`: the next file is still read.
+    let cut = "--- a/README.md\n+++ b/README.md\n@@ -1,9 +1,9 @@\n-old\n+new\n\
+               --- a/tests/a.rs\n+++ b/tests/a.rs\n@@ -1 +1 @@\n-assert!(a);\n+a();\n";
+    assert_eq!(weaker(cut), ["tests/a.rs"]);
+}

@@ -2,7 +2,8 @@
 //! request body does not say why.
 
 use crate::keel::{
-    DiffFile, Finding, is_test_path, parse, shown, spellings, unclosed_comment_note,
+    DiffFile, Finding, is_test_path, parse, shown, spellings, symmetric_header_path,
+    unclosed_comment_note,
 };
 use crate::keel_lines::{Language, strip, without_block_comments};
 
@@ -30,7 +31,8 @@ const PYTHON_SKIP_DECORATORS: [&str; 7] = [
     "pytest.mark.xfail",
 ];
 
-const PYTHON_SKIP_CALLS: [&str; 5] = [
+const PYTHON_SKIP_CALLS: [&str; 6] = [
+    "pytest.importorskip(",
     "self.skipTest(",
     "pytest.skip(",
     "pytest.xfail(",
@@ -38,7 +40,14 @@ const PYTHON_SKIP_CALLS: [&str; 5] = [
     "raise unittest.SkipTest",
 ];
 
-const SCRIPT_RUNNERS: [&str; 3] = ["it", "test", "describe"];
+const SCRIPT_RUNNERS: [&str; 6] = [
+    "it",
+    "test",
+    "describe",
+    "it.concurrent",
+    "test.concurrent",
+    "describe.concurrent",
+];
 const SCRIPT_MODIFIERS: [&str; 6] = [".skip", ".todo", ".only", ".fails", ".skipIf", ".runIf"];
 const SCRIPT_SKIP_ALIASES: [&str; 5] = ["xit(", "xtest(", "xdescribe(", "fit(", "fdescribe("];
 
@@ -55,10 +64,84 @@ struct Counts {
 #[must_use]
 pub fn check_weaker_tests(diff: &str, body: &str) -> Vec<Finding> {
     let (text, note) = (shown(body), unclosed_comment_note(body));
-    parse(diff)
+    let mut findings: Vec<Finding> = parse(diff)
         .iter()
         .filter_map(|file| judge(file, &text, note))
-        .collect()
+        .collect();
+    findings.extend(judge_headers(diff, &text, note));
+    findings
+}
+
+/// The language of `path` when the rule judges a file of that name: a Rust file, or a test by its
+/// path in a language it reads.
+fn judged(path: &str) -> Option<Language> {
+    Language::of(path).filter(|_| path.ends_with(".rs") || is_test_path(path))
+}
+
+/// What a file's headers say without a hunk: a judged file renamed to a name that is not judged, or
+/// one whose diff git shows as binary.
+fn judge_headers(diff: &str, body: &str, note: &str) -> Vec<Finding> {
+    let unquoted = |path: &str| spellings(path).first().map(|path| (*path).to_owned());
+    let (mut named, mut from, mut to) = (None, None, None);
+    let mut findings = Vec::new();
+    for line in diff.lines() {
+        if let Some(rest) = line.strip_prefix("diff --git ") {
+            named = symmetric_header_path(rest).or_else(|| {
+                let quoted = rest.starts_with('"').then(|| spellings(rest).pop());
+                quoted.flatten().map(str::to_owned)
+            });
+            (from, to) = (None, None);
+        } else if let Some(path) = line.strip_prefix("rename from ") {
+            from = unquoted(path);
+        } else if let Some(path) = line.strip_prefix("rename to ") {
+            to = unquoted(path);
+            let (Some(old), Some(new)) = (&from, &to) else {
+                continue;
+            };
+            if judged(old).is_some()
+                && judged(new).is_none()
+                && !said_why(body, new)
+                && !in_deletion_record(body, new)
+            {
+                let what = format!(
+                    "checks less than before (renamed from {old} to a name that is not judged as a \
+                     test, so what it checked stops running)"
+                );
+                findings.push(weaker(new.clone(), &what, note));
+            }
+        } else if line.starts_with("Binary files ") && !line.starts_with("Binary files /dev/null ")
+        {
+            let Some(old) = from.as_ref().or(named.as_ref()) else {
+                continue;
+            };
+            let deleted = line.ends_with(" and /dev/null differ");
+            let new = to.as_ref().unwrap_or(old);
+            // A rename out of the judged names was reported at its `rename to` line.
+            if judged(old).is_none()
+                || !deleted && judged(new).is_none()
+                || said_why(body, new)
+                || deleted && in_deletion_record(body, new)
+            {
+                continue;
+            }
+            let what = "cannot be compared with what it checked before (git shows its diff as \
+                        binary)";
+            findings.push(weaker(new.clone(), what, note));
+        }
+    }
+    findings
+}
+
+fn weaker(path: String, what: &str, note: &str) -> Finding {
+    Finding {
+        rule: RULE.into(),
+        detail: format!(
+            "{path} {what}: write the line `Weaker test: {path}: <why>` in the pull request \
+             body{note}"
+        ),
+        path: Some(path),
+        blocking: true,
+    }
 }
 
 fn judge(file: &DiffFile, body: &str, note: &str) -> Option<Finding> {
@@ -72,13 +155,18 @@ fn judge(file: &DiffFile, body: &str, note: &str) -> Option<Finding> {
     };
     let old = file.old_path.as_deref().map(plain);
     let new = (file.path != "/dev/null").then(|| plain(&file.path));
-    let judged = |path: &String| path.ends_with(".rs") || is_test_path(path);
-    if !old.iter().chain(&new).any(judged) {
-        return None;
-    }
-    let path = new.or(old)?;
-    let language = Language::of(&path)?;
-    let tally = |lines: &[String]| {
+    // A file is judged by the name it had at the base. Renamed to a name that is not judged, it is
+    // answered from its headers.
+    let old = old?;
+    let before = judged(&old)?;
+    let (path, after) = match new {
+        Some(new) => {
+            let after = judged(&new)?;
+            (new, after)
+        }
+        None => (old, before),
+    };
+    let tally = |language: Language, lines: &[String]| {
         lines.iter().fold(Counts::default(), |mut counts, line| {
             let code = strip(language, line);
             let code = match language {
@@ -90,7 +178,7 @@ fn judge(file: &DiffFile, body: &str, note: &str) -> Option<Finding> {
             counts
         })
     };
-    let (added, removed) = (tally(&file.added), tally(&file.removed));
+    let (added, removed) = (tally(after, &file.added), tally(before, &file.removed));
     if said_why(body, &path) {
         return None;
     }
@@ -107,16 +195,8 @@ fn judge(file: &DiffFile, body: &str, note: &str) -> Option<Finding> {
             removed.asserts, added.asserts
         ));
     }
-    (!lost.is_empty()).then(|| Finding {
-        rule: RULE.into(),
-        detail: format!(
-            "{path} checks less than before ({}): write the line `Weaker test: {path}: <why>` in \
-             the pull request body{note}",
-            lost.join("; ")
-        ),
-        path: Some(path),
-        blocking: true,
-    })
+    let what = format!("checks less than before ({})", lost.join("; "));
+    (!lost.is_empty()).then(|| weaker(path, &what, note))
 }
 
 /// A character of an identifier, so a form found beside one is part of a longer name.
@@ -166,7 +246,17 @@ fn skips(language: Language, code: &str) -> usize {
                     .unwrap_or(name.len());
                 PYTHON_SKIP_DECORATORS.contains(&&name[..end])
             });
-            usize::from(decorator) + count(code, &PYTHON_SKIP_CALLS)
+            // `pytestmark = pytest.mark.skip(..)` skips the whole module.
+            let marked = if code.trim_start().starts_with("pytestmark") {
+                let marks = PYTHON_SKIP_DECORATORS.iter();
+                marks
+                    .filter(|mark| mark.starts_with("pytest."))
+                    .map(|mark| words(code, mark).count())
+                    .sum()
+            } else {
+                0
+            };
+            usize::from(decorator) + marked + count(code, &PYTHON_SKIP_CALLS)
         }
         Language::TypeScript => {
             let modified: usize = SCRIPT_RUNNERS
@@ -297,6 +387,9 @@ mod tests {
                 "pytest.xfail(\"x\")",
                 "raise SkipTest",
                 "raise unittest.SkipTest(\"x\")",
+                "pytest.importorskip(\"x\")",
+                "pytestmark = pytest.mark.skip(reason=\"x\")",
+                "pytestmark = [pytest.mark.xfail]",
             ],
         ),
         (
@@ -309,6 +402,7 @@ mod tests {
                 "test.skipIf(a)('x', f)",
                 "it.runIf(a)('x', f)",
                 "test.describe.skip('x', f)",
+                "test.concurrent.skip('x', f)",
                 "xit('x', f)",
                 "xtest('x', f)",
                 "xdescribe('x', f)",

@@ -91,7 +91,7 @@ table to the rule ids `graphhelm keel check` can emit.
 | `keel.semantic` | Correct behaviour for the user | What a screen says is true and agrees with every other screen that shows the same thing; the checklist is in `KEEL_REVIEW.md`. | journey `text` checks (#1781), review | review |
 | `keel.proof.reads_screen` | Proof | A journey over a screen asserts the text and value the user reads, not only that the flow runs; see `KEEL_EXEC.md`. | review | review |
 | `keel.test.intent` | Proof | A test's expected value comes from the intent (issue, copy, user report), never copied from the code's current output. | review | review |
-| `keel.test.weakened` | Proof | A pull request that adds a skip to a test that already existed, or removes more assertions from a file than it adds, says why in the body: `Weaker test: <path>: <why>`. Judged: test files by their path, and every Rust file. | `graphhelm keel check` (the body) | blocks |
+| `keel.test.weakened` | Proof | A pull request that adds a skip to a test file that already existed, or removes more assertions from a file than it adds, says why in the body: `Weaker test: <path>: <why>`. Judged: Python, TypeScript and JavaScript test files by their path, and every Rust file. | `graphhelm keel check` (the body) | blocks |
 | `keel.audit.sha` | Proof | An audit, review or live run names the commit it observed; a run during which that commit changed is not evidence. | review | review |
 | `keel.flow.self_report` | Proof | A delivery-flow step that should have run on its own and did not (workaround, stale record, uncaught check, failed tool) gets its own issue at once, after a search for a duplicate; see `KEEL_EXEC.md`. | review | review |
 

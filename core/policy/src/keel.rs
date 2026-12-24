@@ -1121,7 +1121,7 @@ fn push_unique(block: &mut Vec<String>, path: String) {
 
 /// `a/P b/P` -> `P`. Any other shape (a rename, a quoted path) returns `None`: the `---`/`+++` or
 /// `rename` lines name those sides.
-fn symmetric_header_path(rest: &str) -> Option<String> {
+pub(crate) fn symmetric_header_path(rest: &str) -> Option<String> {
     let after = rest.strip_prefix("a/")?;
     let length = after.len().checked_sub(3)?;
     if length % 2 != 0 {
@@ -1407,18 +1407,26 @@ pub(crate) fn parse(diff: &str) -> Vec<DiffFile> {
     let mut pending_new = false;
     let mut in_hunk = false;
     let mut old_path = None;
-    for raw in diff.lines() {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
+    // The lines the open hunk still owes each side, `(old, new)`, as its `@@` header counts them.
+    let mut left = (0_usize, 0_usize);
+    let lines: Vec<&str> = diff
+        .lines()
+        .map(|raw| raw.strip_suffix('\r').unwrap_or(raw))
+        .collect();
+    for (index, &line) in lines.iter().enumerate() {
         if line.starts_with("diff --git ") {
             pending_new = false;
             in_hunk = false;
             continue;
         }
-        if line.starts_with("new file mode") || line == "--- /dev/null" {
+        if in_hunk && is_file_header(&lines[index..], left) {
+            in_hunk = false;
+        }
+        if line.starts_with("new file mode") || !in_hunk && line == "--- /dev/null" {
             pending_new = true;
             continue;
         }
-        if let Some(path) = line.strip_prefix("+++ ") {
+        if !in_hunk && let Some(path) = line.strip_prefix("+++ ") {
             let path = path.strip_prefix("b/").unwrap_or(path);
             let path = path.split('\t').next().unwrap_or(path).to_owned();
             files.push(DiffFile {
@@ -1439,10 +1447,18 @@ pub(crate) fn parse(diff: &str) -> Vec<DiffFile> {
         }
         if line.starts_with("@@") {
             in_hunk = true;
+            left = hunk_counts(line);
             continue;
         }
         if !in_hunk {
             continue;
+        }
+        // A line past the counts is still read as content: a cut or edited hunk hides nothing.
+        match line.chars().next() {
+            Some('+') => left.1 = left.1.saturating_sub(1),
+            Some('-') => left.0 = left.0.saturating_sub(1),
+            Some(' ') | None => left = (left.0.saturating_sub(1), left.1.saturating_sub(1)),
+            _ => {}
         }
         let Some(file) = files.last_mut() else {
             continue;
@@ -1459,6 +1475,30 @@ pub(crate) fn parse(diff: &str) -> Vec<DiffFile> {
         }
     }
     files
+}
+
+/// The line counts of `@@ -a,b +c,d @@` as `(b, d)`; a missing count is 1.
+fn hunk_counts(header: &str) -> (usize, usize) {
+    let side = |mark: char| {
+        header
+            .split_whitespace()
+            .find_map(|part| part.strip_prefix(mark))
+            .map_or(0, |range| {
+                range
+                    .split_once(',')
+                    .map_or(1, |(_, count)| count.parse().unwrap_or(0))
+            })
+    };
+    (side('-'), side('+'))
+}
+
+/// Whether the lines at the head of `rest`, met inside a hunk, are the next file's headers: a
+/// `---`, `+++`, `@@` run, unless the hunk's counts say the first two are its last two lines.
+/// Every other `--- ` or `+++ ` inside a hunk is content.
+fn is_file_header(rest: &[&str], left: (usize, usize)) -> bool {
+    matches!(rest, [old, new, hunk, ..]
+        if old.starts_with("--- ") && new.starts_with("+++ ") && hunk.starts_with("@@"))
+        && left != (1, 1)
 }
 
 #[derive(Clone, Copy)]

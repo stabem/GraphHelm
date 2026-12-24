@@ -19,6 +19,8 @@ import urllib.error
 import urllib.request
 
 # The repo root holds the `plugins` package; put it on sys.path from this file so the import does not depend on the cwd.
+sys.path.append(str(Path(__file__).resolve().parents[2] / "graphhelm" / "hooks" / "tests"))
+import hook_fence  # noqa: E402,F401 - this run's own Runtime, team file and home (#3146)
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from plugins.graphhelm.hooks import session_hook
 from plugins.graphhelm.hooks.test_lane_stop_hook import (HANG_BOUND, now_as_identity,

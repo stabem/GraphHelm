@@ -1,0 +1,16 @@
+{
+  "promise": "A hook test talks only to a Runtime that the test started itself, and leaves nothing in the home folder of the person who runs it, wherever the temporary folder lies and whatever GRAPHHELM_* variables the shell has.",
+  "scopePaths": [
+    ".graphhelm/cards/issue-3146.json",
+    "plugins/graphhelm/hooks/tests/hook_fence.py",
+    "plugins/graphhelm/hooks/test_keel_pretool_hook.py",
+    "plugins/graphhelm/hooks/test_keel_stop_hook.py",
+    "plugins/graphhelm/hooks/test_lane_stop_hook.py",
+    "plugins/graphhelm/hooks/test_no_window_windows.py",
+    "plugins/graphhelm/hooks/test_ready_step_wiring.py",
+    "plugins/graphhelm/hooks/test_ring_write.py",
+    "plugins/graphhelm-codex-hooks/hooks/test_lane_stop_hook.py",
+    "plugins/graphhelm-codex-hooks/hooks/test_no_window_windows.py"
+  ],
+  "proof": "A stage runs each hook test file below a team file that names a stand-in Runtime: the base sends it requests and writes into the home folder, the head does neither, and every file passes."
+}

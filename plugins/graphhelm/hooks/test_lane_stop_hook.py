@@ -21,6 +21,9 @@ from unittest import mock
 import urllib.error
 import urllib.request
 
+sys.path.append(str(Path(__file__).resolve().parent / "tests"))
+import hook_fence  # noqa: E402,F401 - this run's own Runtime, team file and home (#3146)
+
 from plugins.graphhelm.hooks import tasks_reconcile
 from plugins.graphhelm.hooks import session_hook
 

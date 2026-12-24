@@ -26,6 +26,7 @@ ENTRY_POINTS = ("README.md", "AGENTS.md", "docs/INDEX.md")
 # endings counted as LF.
 SIZE_BUDGETS = {
     "AGENTS.md": 12_100,
+    "KEEL.md": 13_000,
     "docs/process/DELIVERY.md": 28_500,
     "docs/process/LANES.md": 22_000,
 }

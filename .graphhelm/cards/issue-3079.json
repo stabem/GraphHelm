@@ -1,11 +1,16 @@
 {
-  "promise": "An operator who copies the autopilot example from DELIVERY.md gets a launcher whose author session may edit files, five other places say what the program does or what the rule said before the text was shortened, and both files stay inside their size budget.",
+  "promise": "Everybody who starts code work under Keel reads the same rules in about a fifth less text: KEEL.md is at most 13,000 bytes and a test refuses a larger one.",
   "scopePaths": [
-    "docs/process/DELIVERY.md",
-    "AGENTS.md",
+    "KEEL.md",
     "tools/docs-guard/test_docs_reachable.py",
+    "plugins/keel/skills/keel/SKILL.md",
+    "plugins/keel/setup/files/KEEL.md",
+    "plugins/keel/setup/known_digests.json",
+    "plugins/keel/.claude-plugin/plugin.json",
+    "plugins/keel/.codex-plugin/plugin.json",
+    "tools/reached-tests/plugin-shipped-digests.json",
     ".graphhelm/cards/issue-3079.json"
   ],
-  "proof": "python tools/docs-guard/test_docs_reachable.py; python tools/docs-guard/test_no_duplicate_rules.py; python tools/token-bench/test_doless.py; cargo +1.97.1 test --locked -p graphhelm-tool-host --test context_quality; two claude -p runs, one with each launcher form",
+  "proof": "python tools/docs-guard/test_docs_reachable.py; python tools/docs-guard/test_no_duplicate_rules.py; python tools/keel-plugin/test_keel_plugin.py; python tools/reached-tests/test_plugin_agents.py; python tools/reached-tests/test_plugin_shipped_digest.py; the plugin version guard; the sync script twice; graphhelm keel check",
   "journeys": []
 }

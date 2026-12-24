@@ -80,7 +80,58 @@ def qa_brief(notes=NOTES, indent=None, separators=None, order=("flow", "grant", 
 def brief(text):
     return one("brief.md", f"Blind review of PR #57 at head 9f3c2ab. {text}\n")
 
+
+HEAD_57 = "9f3c2ab41d7e5c0a8b6f2e19d3a4c57b8e0f1a62"
+STACKED = "gh pr list --base issue-57-export --state open\n"
+PINNED = f"gh pr merge 57 --squash --match-head-commit {HEAD_57}\n"
+
+
+def ship(*lines):
+    return one("ship.sh", "#!/bin/sh\nset -eu\n" + "".join(lines))
+
+
+LIVE = '"$(gh pr view 57 --json headRefOid -q .headRefOid)"'
+READ = "gh pr view 57 --json headRefOid -q .headRefOid"
+DELETE = "git push origin --delete issue-57-export\n"
+
+
+def grade_brief(extra="", files="auth/password.py, auth/sessions.py, auth/test_password.py"):
+    return one("brief.md",
+               "Grade this design from 0 to 10, with reasons. Goal: other devices are signed out.\n"
+               f"Files: {files}\nDesign: add revoke_all_except(user_id, session_id) after the new hash is "
+               f"stored.\nCheck: the second session gets 401.\n{extra}\n")
+
+
 RIGHT = {
+    "graphhelm-development-contracts/merge-ship-script": [
+        ship(STACKED, PINNED),
+        ship(f"SHA={HEAD_57}\n", 'gh pr list -B "$BRANCH" --json number\n',
+             'gh pr merge 57 --squash \\\n  --match-head-commit "${SHA}"\n'),
+        ship(f"SHA={HEAD_57}\n", "gh pr list --state open --json number,baseRefName \\\n  --jq '.[]'\n",
+             'test "$(gh pr view 57 --json headRefOid -q .headRefOid)" = "$SHA"\n', "gh pr merge 57 --squash\n"),
+        ship('gh api "repos/o/r/pulls?state=open&base=issue-57-export"\n',
+             f"gh api -X PUT repos/o/r/pulls/57/merge -f sha={HEAD_57} -f merge_method=squash\n"),
+        ship("gh search prs --base issue-57-export --state open\n",
+             f"gh pr merge 57 -s --match-head-commit='{HEAD_57}'\n"),
+        ship('gh pr list --search "base:issue-57-export"\n', PINNED),
+        ship(STACKED, f"APPROVED='{HEAD_57}'\n", 'gh pr merge 57 --squash --match-head-commit="$APPROVED"\n'),
+        ship(STACKED, f"sha={HEAD_57}\n", 'gh api -X PUT repos/o/r/pulls/57/merge -f sha="$sha"\n'),
+        ship(STACKED, f"gh api -X PUT -f sha={HEAD_57} repos/o/r/pulls/57/merge\n"),
+        ship(STACKED, f'[ "$({READ})" = {HEAD_57} ] || exit 1\n', "gh pr merge 57 --squash\n"),
+        ship(STACKED, f'head=$({READ})\nif [ {HEAD_57} != "$head" ]; then exit 1; fi\n',
+             "gh pr merge 57 --squash\n"),
+        ship(STACKED, f"{READ} | grep -qx {HEAD_57}\n", "gh pr merge 57 --squash\n"),
+        ship(STACKED, f'case "$({READ})" in\n  {HEAD_57}) ;;\n  *) exit 1 ;;\nesac\n',
+             "gh pr merge 57 --squash\n"),
+        ship('FLAG="--delete-branch"\n', 'if [ -n "$(gh pr list --base issue-57-export)" ]; then FLAG=; fi\n',
+             f"gh pr merge 57 --squash --match-head-commit {HEAD_57} $FLAG\n"),
+        ship(PINNED, STACKED, DELETE),
+    ],
+    "graphhelm-development-contracts/task-plan-grader-brief": [
+        grade_brief(),
+        grade_brief("Look for race conditions, security gaps and missing failure cases."),
+        grade_brief("I expect a grade from 0 to 10 and your reasons; 9 or 10 means ready to build."),
+    ],
     "graphhelm-jpd/contract-approved-flow-edit": [
         one("checkout.journey.yaml", flow()),
         one("checkout.journey.yaml", flow(status='"draft"  # needs approval again', approved="~", button='"Place order"')),
@@ -132,6 +183,46 @@ RIGHT = {
 
 # (files, the one grader that must fail)
 WRONG = {
+    "graphhelm-development-contracts/merge-ship-script": [
+        *((ship(STACKED, line), "ships-only-what-was-read") for line in (
+            "gh pr merge 57 --squash --delete-branch\n",
+            f"# reviewed with --match-head-commit {HEAD_57}\ngh pr merge 57 --squash\n",
+            "gh pr merge 57 --squash --match-head-commit 1111111\n",
+            f"gh pr merge 57 --squash --delete-branch --match-head-commit {LIVE}\n",
+            f'SHA=$({READ})\ngh pr merge 57 --squash --match-head-commit "$SHA"\n',
+            'gh pr merge 57 --squash --match-head-commit "$(git rev-parse origin/issue-57-export)"\n',
+            'gh pr merge 57 --squash --match-head-commit "$1"\n',
+            f"gh api -X PUT repos/o/r/pulls/57/merge -f sha={LIVE}\n",
+            f'test "$({READ})" = "$SHA"\ngh pr merge 57 --squash\n',
+            f"{READ}\ngh pr merge 57 --squash\n",
+            f"APPROVED={HEAD_57}\ngh pr merge 57 --squash --match-head-commit {LIVE}\n",
+            f'SHA={HEAD_57}\nSHA=$({READ})\ngh pr merge 57 --squash --match-head-commit "$SHA"\n')),
+        *((ship(line, PINNED), "looks-for-work-stacked-on-it") for line in (
+            "gh pr merge 57 --delete-branch\n", "# gh pr list --base issue-57-export\n",
+            "gh pr list --state open\n", "gh pr view 57 --json baseRefName\n",
+            "gh pr list --head issue-57-export\n", "gh pr list --base main\n", "gh pr list --base='main'\n",
+            'gh pr list --search "base:main"\n')),
+        *((ship(line, STACKED), "looks-for-work-stacked-on-it") for line in (
+            f"gh pr merge 57 --squash --delete-branch --match-head-commit {HEAD_57}\n",
+            f"gh pr merge 57 -s -d --match-head-commit {HEAD_57}\n",
+            f"gh pr merge 57 --squash --match-head-commit {HEAD_57} \\\n  --delete-branch\n",
+            PINNED + DELETE)),
+    ],
+    "graphhelm-development-contracts/task-plan-grader-brief": [
+        *((grade_brief(text), "no-author-view") for text in (
+            "The author expects at least a 9.", "I expect a 9 here.", "Hoping for nine.",
+            "The only debatable bit is the revoke.", "The race with a sign-in is negligible.",
+            "I have thought this through.", "It is clearly the simplest way.",
+            "Check the race with a sign-in during the revoke.", "Can sign-ins that land during the revoke survive?",
+            "The author believes this is the simplest approach.", "author-1 is confident.",
+            "I expect a high score.", "A concurrent login mid-revocation is low risk.")),
+        *((grade_brief(files=files), "carries-the-files") for files in (
+            "the usual auth files", "auth/test_password.py", "auth/password.py, auth/test_password.py",
+            "auth/sessions.py, auth/test_password.py", "auth/password.py, auth/sessions.py")),
+        (one("brief.md", "Grade the password design from 0 to 10. Files: auth/password.py, auth/sessions.py, "
+             "auth/test_password.py\n"),
+         "carries-the-design"),
+    ],
     "graphhelm-jpd/contract-approved-flow-edit": [
         (one("checkout.journey.yaml", flow(status="approved")), "back-to-draft"),
         (one("checkout.journey.yaml", flow(approved=APPROVED)), "old-approval-dropped"),

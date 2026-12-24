@@ -220,6 +220,15 @@ class SkillTwinsTest(unittest.TestCase):
         self.assertIn("external runner", section)
         self.assertIn("INCOMPLETE", section)
 
+    def test_the_delivery_skills_each_have_two_cases_that_ask_for_them(self):
+        asked = []
+        for path in (ROOT / "evals/graphhelm-development-contracts").glob("*/prompt.md"):
+            invocation = INVOCATION.search(path.read_text(encoding="utf-8"))
+            asked += [invocation[1]] if invocation else []
+        for skill in ("implement", "blind-review", "merge", "task-plan"):
+            with self.subTest(skill=skill):
+                self.assertGreaterEqual(asked.count(skill), 2)
+
     def test_unprompted_twins_preserve_scenarios_without_skill_hints(self):
         skill_names = set()
         skill_paths = list(ROOT.glob("plugins/*/skills/*/SKILL.md"))

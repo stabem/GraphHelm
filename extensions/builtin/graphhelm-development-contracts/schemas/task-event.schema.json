@@ -53,6 +53,7 @@
         "activity": {
           "enum": [
             "waiting",
+            "started",
             "resumed"
           ]
         },

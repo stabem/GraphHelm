@@ -3448,3 +3448,121 @@ fn a_journey_qa_record_is_admitted_from_the_author_only_for_requested_and_must_k
         "{reply}"
     );
 }
+
+/// #3140: the pickup ack that LANES.md asks a reviewer for stands on the task.
+#[test]
+fn a_started_review_is_recorded_and_other_words_stay_refused() {
+    let scratch = tempfile::tempdir().unwrap();
+    let events = start(scratch.path());
+    let (_server, base, token_file) = review_runtime(&events, scratch.path());
+    let read_token = review_support::read_token(&token_file);
+    let head = "0123456789abcdef0123456789abcdef01234567";
+    let record = |lane: &str, kind: &str, args: &[&str]| {
+        let output = review_record(&base, &token_file, lane, kind, args);
+        assert!(
+            output.status.success(),
+            "{kind} {args:?}: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    };
+    let read = || {
+        review_support::get_json(
+            &format!("{base}/v1/executions/{RUN}/tasks?full=1"),
+            Some(read_token.trim()),
+        )
+    };
+    record(
+        "review-author",
+        "claimed",
+        &["--branch", "fixture", "--title", "T", "--summary", "S"],
+    );
+    record(
+        "review-author",
+        "pr_opened",
+        &[
+            "--pr",
+            "17",
+            "--head",
+            head,
+            "--reviewer",
+            "review-reader",
+            "--title",
+            "T",
+            "--summary",
+            "S",
+        ],
+    );
+    let context = read()["data"]["tasks"][0]["reviewContextSequence"]
+        .as_u64()
+        .unwrap()
+        .to_string();
+    let review = |revision: &str, activity: &str, extra: &[&str]| {
+        let mut args = vec![
+            "--pr",
+            "17",
+            "--head",
+            head,
+            "--review-context-sequence",
+            &context,
+            "--revision",
+            revision,
+            "--activity",
+            activity,
+        ];
+        args.extend_from_slice(extra);
+        record("review-reader", "review_activity", &args)
+    };
+    // The activity that stands, and how many records the run holds.
+    let state = |activity: &str| {
+        let reply = read();
+        assert_eq!(
+            reply["data"]["tasks"][0]["reviewActivity"]["activity"],
+            activity
+        );
+        reply["data"]["records"].as_array().unwrap().len()
+    };
+    let waiting = ["--reason", "Awaiting a dependency"];
+
+    review("1", "waiting", &waiting);
+    state("waiting");
+    review("2", "started", &[]);
+    let count = state("started");
+    review("2", "started", &[]);
+    assert_eq!(state("started"), count, "the same record sent twice");
+    review("3", "waiting", &waiting);
+    state("waiting");
+    review("4", "resumed", &[]);
+    let count = state("resumed");
+
+    // The recorder itself refuses these two, so they go to the Runtime over HTTP: its own
+    // transport of a valid `started`, with one field of the document changed.
+    let dry = review("5", "started", &["--dry-run"]);
+    let transport: Value = serde_json::from_slice(&dry.stdout).unwrap();
+    let credential_path = token_file.with_file_name(format!(
+        "{}.agent.review-reader.token",
+        token_file.file_stem().unwrap().to_str().unwrap()
+    ));
+    let credential = std::fs::read_to_string(credential_path).unwrap();
+    let post = |id: &str, field: &str, value: &str| {
+        let mut signal = transport["body"]["signal"].clone();
+        let mut document: Value =
+            serde_json::from_str(signal["description"].as_str().unwrap()).unwrap();
+        document[field] = json!(value);
+        signal["description"] = json!(document.to_string());
+        signal["id"] = json!(id);
+        review_post(&base, &credential, "review-reader", id, &signal)
+    };
+    for (id, field, value) in [
+        ("started-with-reason", "reason", "No reason belongs here"),
+        ("unknown-word", "activity", "paused"),
+    ] {
+        let refused = post(id, field, value);
+        assert_eq!(refused["ok"], false, "{id}: {refused}");
+        assert_eq!(state("resumed"), count, "{id} wrote nothing");
+    }
+    let accepted = post("started-unchanged", "activity", "started");
+    assert_eq!(accepted["ok"], true, "{accepted}");
+    assert_eq!(state("started"), count + 1);
+}

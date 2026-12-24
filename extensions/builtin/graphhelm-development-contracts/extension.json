@@ -975,7 +975,7 @@
           "id": "schema/task-event",
           "kind": "schema",
           "path": "schemas/task-event.schema.json",
-          "sha256": "sha256:3ef10fe70fb72a70c49d77fc3d11e7b5d4fde19946e789a90d8ca60c3ec60195",
+          "sha256": "sha256:1e364ef37c1469cdb0ee7b07cd8be85a4cbfc8ffcda3a1b968ee9d128b2f5793",
           "effects": [],
           "permissions": [],
           "requires": {

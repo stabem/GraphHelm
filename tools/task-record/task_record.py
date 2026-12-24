@@ -492,7 +492,19 @@ def words(args):
 
 
 def parse(argv):
-    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p = argparse.ArgumentParser(
+        description=__doc__.split("\n\n")[0],
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""\
+requests reply (GET /v1/executions/<execution>/requests), for request_recorded and request_linked:
+  linkedElsewhere  issues this run linked to a request another run of the project recorded, by
+                   (executionId, requestId). Join them onto that run's ask; record nothing.
+  dispatchLapsed   on a request with no linked issue: lanes whose hand-off lapsed. None is handed
+                   it again. The Runtime hands it to another lane, 3 hand-offs at most; after
+                   that only the owner's Hand off is left.
+  unlinked         issues with work in this run that no request or cross-run link names. Record the
+                   owner's ask if it was never recorded (request_recorded), then request_linked.
+""")
     p.add_argument("kind", choices=CLI_KINDS)
     p.add_argument("--lane", required=True, help="the recording actor (your ListAgents name)")
     p.add_argument("--issue", type=int, help="the task is issue-<N> for its whole life (every kind but queued)")

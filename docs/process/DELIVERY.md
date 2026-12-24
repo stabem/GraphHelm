@@ -37,8 +37,7 @@ only the surface the promise needs, prove with the smallest adequate observer. B
 author runs the tests of the touched crates/files and their direct tests, plus fmt, the source guard
 and clippy on touched Rust crates, and lists each command and result. Push as soon as the fix and
 its red-to-green regression proof exist, not after a broad batch, and finish the scoped checks on
-that pushed head. A changed head needs fresh proof for the affected scope, because a receipt from
-another head is not current evidence.
+that pushed head. A changed head needs fresh proof for the affected scope.
 
 The full reached plan is not a PR gate; it runs once nightly on main.
 [KEEL_MERGE.md](../../keel/KEEL_MERGE.md) step 2 says who runs it, when, and what a red run does.
@@ -75,9 +74,9 @@ can collect it in isolated fixtures; no gate, and missing coverage is unknown.
 **Which tests a change reaches** is computed, not guessed:
 `python tools/reached-tests/reached_tests.py [--base origin/main] [--head HEAD]` reads the diff and
 the workspace graph and prints the commands; its docstring and code hold the reach rules. A source
-change lists the crate and its dependents; ordinary PR proof narrows that list to touched
-crates/files and their direct tests, documenting the selection. The `INSTALL.md` walk is
-`UNOBSERVED` unless its `graphhelm` was built from the head (`--graphhelm` is used as given).
+change lists the crate and its dependents; ordinary PR proof narrows it as below and documents the
+selection. The `INSTALL.md` walk is `UNOBSERVED` unless its `graphhelm` was built from the head
+(`--graphhelm` is used as given).
 
 **One test budget for authors and reviewers:**
 
@@ -92,22 +91,22 @@ crates/files and their direct tests, documenting the selection. The `INSTALL.md`
   is reached. Run `npm ci --prefer-offline --no-audit --no-fund` in that worktree's `apps/studio`
   only when `node_modules` is missing or `package-lock.json` changed. Use `vitest --maxWorkers=1`,
   including for related tests, to keep the machine's load low.
-- Run journey previews only for flows whose file changed or whose screens the diff changes. Never
-  preview all flows by default. A card may name additional flows, but must explain why.
+- Run journey previews only for flows whose file changed or whose screens the diff changes. A card
+  may name additional flows, but must explain why.
 - Every cargo build, test and clippy run goes through the build slot ([LANES.md](LANES.md) §3). Run
   clippy only on touched crates; name and justify any broader lint scope in the card. Rust tests
-  use `-- --test-threads=2`. Rust edits still reach the fmt and workspace-source-guard checks.
-  Apply this budget to the commands the script prints.
+  use `-- --test-threads=2`.
 - Docs-only changes need only the applicable docs guards and `git diff --check`, not Rust builds,
   Studio checks or journey previews.
 - Broad audits and all-journey coverage are explicit work, not feedback for every edit.
 
 For scoped PR proof, retain a receipt with the exact head and base SHA, commands, scope,
 environment and passed/failed/skipped/unobserved results.
-A proportional `run_reached.py` JSON report (its `--output` file; `--help` covers resume and
-preflight) serves; a PR does not require the full plan. Raw receipts stay in PR attachments/comments
-or the untracked `.graphhelm/` area, not in source control. Browser observers: [LANES.md](LANES.md)
-§3.
+A proportional `run_reached.py` JSON report (its `--output` file) serves; a PR does not require the
+full plan. A rerun with the same `--output` reuses a step only if it passed, HEAD stayed, the tree
+was clean and commit tree, command, cwd, tools and environment match. Preflight checks free disk, a
+relative `CARGO_TARGET_DIR` and the browser toolchain path (`--skip-preflight` runs anyway). Raw
+receipts stay in PR attachments/comments or the untracked `.graphhelm/` area, not in source control.
 
 **Without a Runtime** (a cloud or CI session with no `.graphhelm/` and no Runtime to post to), the
 delivery runs on the CLI alone: put `Promise:`, `Scope:` and `Proof:` lines in the PR body, save it
@@ -130,9 +129,9 @@ each touched screen, a capture at the base and one at the head:
 with `--events`, `--execution`, `--keyring` and `--key-id`; or
 `tools/playwright-observer/playwright_observe.py --journey <contractId>` (same four) for the head
 ones. Name the journeys in the card (`journeys: [contractId]`, or a `Journeys:` line in the PR
-body); `graphhelm keel check` then warns, without blocking, about a touched screen with no fresh
-capture at the head. A PR without captures merges like any other, and the review says what was not
-observed.
+body); given the same four, `graphhelm keel check` warns, without blocking, about a touched screen
+with no fresh capture at the head. A PR without captures merges like any other, and the review says
+what was not observed.
 
 ### The agent verifies; the user never does
 
@@ -152,15 +151,15 @@ An owner-reported bug takes the P0 lane: assign its reviewer before the first pu
 next build-slot turn, and target merge within four hours. A holding lane yields at the next safe
 boundary, saving its checkpoint and receipt; never kill an unknown process or discard work.
 Normal work targets merge within one day. These targets never replace proof or independent review.
-Kakashi reports for each merged PR the issue-to-first-push, push-to-review-start and
-review-start-to-merge intervals. Record unavailable timestamps as unobserved.
+The release approver ([RELEASE.md](RELEASE.md)) reports for each merged PR the issue-to-first-push,
+push-to-review-start and review-start-to-merge intervals. Record unavailable timestamps as
+unobserved.
 
 ## 4. One review, by another session or a blind subagent
 
-- One review from a reviewer that did not write the change: another session, or a **blind
-  subagent**, spawned for the review only. What its brief may carry, who is not blind, and who
-  runs the long builds and tests when a subagent reviews, is
-  [`keel/KEEL_REVIEW.md`](../../keel/KEEL_REVIEW.md).
+- The reviewer did not write the change; a **blind subagent**, when used, is spawned for the review
+  only. What its brief may carry, who is not blind, and who runs the long builds and tests when a
+  subagent reviews, is [`keel/KEEL_REVIEW.md`](../../keel/KEEL_REVIEW.md).
 - Load probes, and whether a reviewer may create load, follow [LANES.md](LANES.md) §3.
 - An orchestrator spawns the `keel` plugin's `keel-author`, `keel-reviewer` and `keel-scout` agent
   types (and `graphhelm:keel-journey-qa`) instead of a general-purpose agent, which starts with a
@@ -198,7 +197,7 @@ review-start-to-merge intervals. Record unavailable timestamps as unobserved.
   says why) or removes the change. Counts and warnings are signals, not a verdict.
   A change whose row in §2 needs no card is checked without `--card` (counts only).
 - **A change to Rust code also runs the lints on the crates it touches**, by the author, because
-  tests alone do not catch a lint; the reviewer reuses the exact-head lint receipt:
+  tests alone do not catch a lint:
   `cargo +1.97.1 fmt --all -- --check` and, through the build slot,
   `cargo +1.97.1 clippy --locked -p <crate> --all-targets --all-features -- -D warnings` for each
   touched crate. If a manifest, lockfile or shared-crate change needs broader lint coverage, the
@@ -219,8 +218,7 @@ review-start-to-merge intervals. Record unavailable timestamps as unobserved.
 - For a change that displaces a production caller, check its `Retirement:` record against the
   pinned diff and source. Answer missing evidence or known dead leftovers before approving;
   uncertainty may receive `APPROVE-WITH-RISK` only with the specific gap and follow-up named.
-  Do not infer deletion safety from a zero-hit search, green tests or a green Keel check. Use the
-  existing review, not another reviewer or a new build gate.
+  Use the existing review, not another reviewer or a new build gate.
 - The verdict is a word in the comment text: `APPROVE`, `APPROVE-WITH-RISK` (name the risk) or
   `BLOCK` (name the defect). GitHub review state stays `COMMENTED`, because every session shares
   one account.
@@ -253,7 +251,8 @@ checks run from here:
    issue. Corrections go in a follow-up comment on the same PR.
 
 Delivered is defined once, in [`keel/KEEL_MERGE.md`](../../keel/KEEL_MERGE.md). Releasing is a later
-step: [`RELEASE.md`](RELEASE.md). Plugin pull requests do not bump versions.
+step. A plugin pull request that changes a group's shipped files bumps that group's version:
+[`RELEASE.md`](RELEASE.md), "Versions between releases".
 
 ### Task records
 
@@ -271,7 +270,7 @@ which the Runtime validates:
 | take the issue (§1), read and confirmed per LANES.md §4 "One issue lock" | `task.claimed` | `issue`, `lane`, `branch`, optional `plan`, `repo`, `journeys`, `parallel` (a second slice on its own branch), `leaseSeconds`. A held issue is refused (`GHCLI003`); a lane's own re-claim is admitted |
 | release your own pre-PR claim | `task.released` | `lane`, exact `claimSequence`, `reason`; a claim with a PR is not released |
 | release another lane's lapsed claim (Stop reconciler) | `task.released` | the same for that lane, plus `releasedBy: graphhelm`, signed only by `graphhelm` |
-| release any open slice by key (owner actor only) | `task.released` | `lane` (the slice's), `sliceKey` (as the tasks route serves it), `reason`, `releasedBy` |
+| release any open slice by key (owner actor only: `graphhelm execution signal`, or `/signal` with `X-GraphHelm-Actor-Type: owner`) | `task.released` | `lane` (the slice's), `sliceKey` (as the tasks route serves it), `reason`, `releasedBy` |
 | retire or restore lanes (owner only) | `task.lane_retired` | `lanes` (1-64), `retired`, `reason`. While retired, a lane's open slices read `orphaned` and the Runtime refuses its records |
 | plan it, **right after the claim** (§2) | `task.planned` | `lane`, `classes`, `reviews`, `proof`, `critic` `{mode, passScore, maxRounds}`, `summary` |
 | say an open pre-PR claim is alive (the Stop reconciler does it each turn end) | `task.heartbeat` | `lane`; needs an open pre-PR claim, one per 300 s per task |
@@ -293,6 +292,7 @@ Runtime hands a request with no linked issue to a free lane as an owner `operato
 opens the issue, claims it and records `request_linked`. A hand-off with no link lapses
 (`GRAPHHELM_DISPATCH_LEASE_SECONDS`, default 600) and goes to another lane, at most 3 in all. A lane
 that recorded a request, or never owned or reviewed a slice, is never handed one.
+`task_record.py --help` says how to read the requests reply.
 
 `taskId` is `issue-<N>` for the whole life of the task. An issue worked in several PRs is one
 task with one slice per PR: record `task.claimed` with the new slice's own branch before its
@@ -325,7 +325,6 @@ the table in LANES.md §4. The script derives a critic round's verdict from its 
   the owner's `events.token` as a lane record's bearer.
 - **Defaults.** `--url` (loopback only) is `http://127.0.0.1:8793`, `--repo` is `stabem/GraphHelm`,
   and the execution comes from `--execution` or a `team.json` binding, never a fallback.
-  `--dry-run` sends nothing.
 - **Every push is a `pr_opened`**, because a verdict counts only on a head that has one. It requires
   `--reviewer` and records `review_assigned` too; record `review_assigned` alone only when the
   reviewer changes.
@@ -342,25 +341,28 @@ door for `task.*` records, and a call without them is refused for a lane's recor
 ### The pipeline autopilot
 
 `graphhelm serve --autopilot <file.json>` (#2005) starts an agent to fix a broken delivery stage;
-`serve --help` names the stages, and an invalid file stops `serve` from starting. The stages are
+`serve --help` names the stages. The stages are
 `core/execution/src/autopilot.rs`; the waits, caps, file fields and defaults, pause conditions and
 the environment the agent inherits (an allow list, so no provider key passes and there is no paid
 fallback; `env.allow` adds names) are `apps/cli/src/commands/serve/autopilot.rs`. Its `launcher`
-argv may hold `{lane}`, `{role}` and `{brief}`.
+argv may hold `{lane}`, `{role}` and `{brief}`. Shortest file, beside its prompt files:
+
+    {"execution": "team", "launcher": ["claude", "-p", "{brief}"],
+     "prompts": {"author": "author.md", "reviewer": "reviewer.md", "merger": "merger.md"}}
 
 ## 6. Housekeeping
 
-Lanes sharing one machine follow [LANES.md](LANES.md) on top of this section: where a lane writes,
-how it removes a worktree, the single build slot and the per-worktree cargo target.
+Lanes sharing one machine also follow [LANES.md](LANES.md).
 
 - A session removes only what it created, by name: its worktree, its branch, its scratch
   directory. A worktree or directory is removed with `graphhelm workspace remove <dir>`, which
   never follows a junction (#1663). Never sweep other sessions' worktrees or branches, and never run
   `git worktree prune` by hand. The one exception is `graphhelm workspace sweep --all`, which the
-  merger and the hourly scheduled task run by rule ([LANES.md](LANES.md) §2, #1578).
-- Worktrees live under `<repo>/.worktrees/<branch>` (or the tool's own root, such as
-  `.claude/worktrees/`). Put scratch and cargo targets in a task-specific directory outside the
-  repository. Follow any stricter local disk policy supplied by the owner.
+  merger and the scheduled job run by rule ([LANES.md](LANES.md) §2, #1578).
+- A lane's worktree is `<root>/<lane>/<task>/wt`, made by `graphhelm workspace claim` (LANES.md
+  §2). Outside lanes, worktrees live under `<repo>/.worktrees/<branch>` (or the tool's own root,
+  such as `.claude/worktrees/`). Put scratch and cargo targets in a task-specific directory outside
+  the repository. Follow any stricter local disk policy supplied by the owner.
 
 ## 7. Traps that produced false readings
 

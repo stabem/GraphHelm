@@ -1,0 +1,14 @@
+{
+  "promise": "A reviewer's task.review_activity record with the activity started and no reason is accepted by a running Runtime and stands on the task; started with a reason, and any activity other than waiting, started and resumed, is still refused.",
+  "scopePaths": [
+    "apps/cli/tests/task_event_cli.rs",
+    "apps/cli/src/commands/execution/documents.rs",
+    "extensions/builtin/graphhelm-development-contracts/schemas/task-event.schema.json",
+    "extensions/builtin/graphhelm-development-contracts/extension.json",
+    "core/protocols/tests/fixtures/canonical-goldens/graphhelm-development-contracts.json",
+    ".graphhelm/cards/issue-3140.json"
+  ],
+  "proof": "cargo test -p graphhelm-cli --test cli task_event_cli: a real Runtime accepts waiting, started and resumed and refuses started with a reason and an unknown word, red on the parent at started",
+  "exportedSymbols": [],
+  "journeys": []
+}

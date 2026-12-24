@@ -547,7 +547,7 @@ pub(crate) fn validate_task_event(
                             && reason.chars().count() <= 500
                             && !reason.chars().any(char::is_control)
                     }),
-                    Some("resumed") => document.get("reason").is_none(),
+                    Some("started" | "resumed") => document.get("reason").is_none(),
                     _ => false,
                 },
             &[

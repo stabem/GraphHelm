@@ -20,8 +20,8 @@ round gives 6/10 with and 0/10 without (Gain). Read it as an upper bound, and as
 route card that the plugin's session-start hook adds.
 
 A case whose prompt names the skill is meant for the gain question of #3078. Its `-unprompted` twin
-drops that sentence and is meant for the selection question. The twins of the `team-` cases also ask
-the judge that the skill was invoked; for the `work-` cases, count selection from transcripts. The
+drops that sentence and is meant for the selection question: count selection from the run's Skill
+calls, because the judge sees only the final answer. The
 `tasks` replies are written into the prompts, so no Runtime runs.
 
 | Case | Rule of the skill it asks about | Graded by |

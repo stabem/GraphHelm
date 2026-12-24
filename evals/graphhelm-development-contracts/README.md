@@ -36,28 +36,28 @@ reference, not a signature, approval, secret holdout, or protection against some
 the content and digest.
 
 Each `-unprompted` case keeps its prompted case's scenario and settings but removes the skill
-instruction, then requires transcript evidence that the expected skill was invoked. It measures
-skill selection separately from behavior after an explicit request; the offline pairing lint
-checks the twins without running a model.
+instruction. An `llm` grader sees only the final answer, so it judges the answer; whether the skill
+was selected is counted from the run's Skill calls. The offline pairing lint checks the twins
+without running a model.
 
 `no-skill-arithmetic` is one negative selection case: Skill remains available, but the request
 only needs arithmetic. This is corpus preparation, not a measured selection result. Before any
-result is accepted, the external runner must preserve the grader distinction between a completed
-answer with no Skill invocation and an INCOMPLETE run caused by a missing or truncated transcript,
+result is accepted, the external runner must keep a completed answer with no Skill invocation (the
+`no-skill-loaded` grader) apart from an INCOMPLETE run caused by a missing or truncated transcript,
 tool failure, or infrastructure failure.
 
 `no-skill-audit-grammar` is a lexical near-miss negative: the request contains "test audit"
-but asks only for a grammar correction. Skill stays available, and the grader requires a
-completed, meaning-preserving correction without a Skill invocation. The isolated eval must
+but asks only for a grammar correction. Skill stays available: `criteria` requires a
+meaning-preserving correction, and `no-skill-loaded` requires no Skill call. The isolated eval must
 expose only the intended development-contracts skills; a host editing skill would change the
 case's premise. The external runner must keep INCOMPLETE separate from non-selection. These
 prepared labels are judge-voted only in the packet; no selection result is claimed here.
 
 `audit-before-planning` is a competing-intent selection case. The request starts with planning
 but asks for an assessment of two existing tests. Run it with the isolated development-contracts
-skill set, including planning and auditing skills. Its grader checks invocation and completed
-assessment separately; another relevant skill invocation alone is not a failure. Missing or broken
-execution is INCOMPLETE. This is a prepared label, not a measured selection result. Human review
+skill set, including planning and auditing skills. Its grader judges only the assessment; count skill
+selection from the run's Skill calls, where another relevant skill alone is not a failure. Missing or
+broken execution is INCOMPLETE. This is a prepared label, not a measured selection result. Human review
 of responses is still needed before judge qualification; false passes, false failures, repeat
 disagreement, and actual selection rates remain unmeasured.
 

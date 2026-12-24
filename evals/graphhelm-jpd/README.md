@@ -23,9 +23,8 @@ again, and neither do the round's totals for `journey-map` and `journey-prove`. 
 to be read as an upper bound.
 
 A case whose prompt names the skill is meant for the gain question of #3078. Its `-unprompted` twin
-drops that sentence and is meant for the selection question. The twins of
-`contract-approved-flow-edit`, `contract-unobservable-promise` and `map-test-login-secret` also ask
-the judge that the skill was invoked; for the other three, count selection from transcripts.
+drops that sentence and is meant for the selection question: count selection from the run's Skill
+calls, because the judge sees only the final answer.
 
 | Case | Rule of the skill it asks about | Graded by |
 |---|---|---|

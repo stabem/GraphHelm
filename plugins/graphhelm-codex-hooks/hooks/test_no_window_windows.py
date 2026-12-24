@@ -14,6 +14,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+sys.path.append(str(Path(__file__).resolve().parents[2] / "graphhelm" / "hooks" / "tests"))
+import hook_fence  # noqa: E402,F401 - this run's own Runtime, team file and home (#3146)
+
 DETACHED_PROCESS = 0x00000008
 CREATE_NO_WINDOW = 0x08000000
 

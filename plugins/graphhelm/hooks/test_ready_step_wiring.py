@@ -6,6 +6,8 @@ import sys
 import unittest
 from pathlib import Path
 
+sys.path.append(str(Path(__file__).resolve().parent / "tests"))
+import hook_fence  # noqa: E402,F401 - this run's own Runtime, team file and home (#3146)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import lane_stop_hook as hook  # noqa: E402

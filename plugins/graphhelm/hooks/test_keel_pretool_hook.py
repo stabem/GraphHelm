@@ -8,6 +8,9 @@ import tempfile
 import unittest
 import os
 
+sys.path.append(str(Path(__file__).resolve().parent / "tests"))
+import hook_fence  # noqa: E402,F401 - this run's own Runtime, team file and home (#3146)
+
 # Owner rule: children run hidden in the calling terminal, never in a new console window.
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 

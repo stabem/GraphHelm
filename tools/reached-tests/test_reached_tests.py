@@ -411,6 +411,8 @@ class Reach(unittest.TestCase):
                 "extensions/builtin/graphhelm-development-contracts/skills/merge/SKILL.md", repo=repo)
             self.assertIn("skill_transitions", [module for _, _, module in single])
             self.assertIn("python -m unittest tools/evals/test_skill_twins.py", tools)
+            _, single, *_ = reach("docs/guides/how-graphhelm-works.md", repo=repo)
+            self.assertIn("skill_transitions", [module for _, _, module in single])
         output = io.StringIO()
         with tempfile.TemporaryDirectory() as repo, \
                 patch.object(rt, "run", return_value="extensions/builtin/x/skills/y/SKILL.md"), \
@@ -428,7 +430,7 @@ class Reach(unittest.TestCase):
         Cost: selector fixture only; milliseconds, no Cargo, network, browser, or Runtime.
         """
         with tempfile.TemporaryDirectory() as repo, \
-                patch.object(rt, "run", return_value="plugins/graphhelm/skills/graphhelm-guide/SKILL.md"), \
+                patch.object(rt, "run", return_value="plugins/graphhelm/skills/graphhelm-work/SKILL.md"), \
                 patch.object(rt, "workspace", return_value=[]), \
                 patch.object(rt, "embeds", return_value={}), \
                 patch.dict(rt.os.environ, {"GRAPHHELM_CLI": ""}), \

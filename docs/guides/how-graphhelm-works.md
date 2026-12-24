@@ -14,6 +14,74 @@ are compared. GraphHelm is experimental; the README lists
 5. **You inspect the evidence.** Each step shows its result, the checks it made, the captured frame (browser journeys) and how it compares with an earlier run.
 6. **You review the result.** For a PR, the review screen compares the journey's frames on `main` with the PR head's. The request moves to Proven only when its journeys passed.
 
+## The whole flow, in order
+
+Shipped (#2829): one entry skill, `graphhelm-work`, drives every task. A session handed a task loads it, reads `next` from that task in the `tasks` answer (the MCP `tasks` tool, `GET /v1/executions/{id}/tasks`, `execution status --tasks`), loads the skill `next` names, does that step, records it, and asks again. `next` is computed from the folded task alone: no clock, no network, no model.
+
+`next` is on every task object and has four fields: `step`, `skill` (the skill to load, or null), `actor` (`{id, role}` or null; the role is `author`, `reviewer` or `approver`) and `because` (a fixed phrase plus at most one name; never a path, a URL or free text). `step` is one of `plan`, `critic`, `implement`, `review`, `merge` or `done`. A null skill on any step but `done` is reported as `OBSERVER_MISSING`, never as success: the session stops and names the missing skill.
+
+| Task state | `step` | Actor | `because` |
+|---|---|---|---|
+| released and not merged | `done` | none | `released by <who>` |
+| merged | `done` | none | `merged` |
+| claimed, no plan recorded | `plan` | the lane, `author` | `claimed, no plan recorded` |
+| design plan, critic has not passed | `critic` | none | `design plan waits for its critic` |
+| planned, no PR open on a head | `implement` | the lane, `author` | `planned, no PR open on a head` |
+| BLOCK on the head | `implement` | the lane, `author` | `BLOCK on head by <reviewer>` |
+| PR open, no verdict | `review` | the reviewer assigned on the head, `reviewer`; none if unassigned or if the assigned reviewer is the author | `PR open on head, no verdict`, `PR open on head, no reviewer assigned` or `reviewer assigned is the author; another reviewer must be assigned` |
+| approved on the head | `merge` | the reviewer who approved the current head, `approver`; none if that is the author | `approved on head`, `approved with risk on head` or `approval is the author's own; another reviewer must approve` |
+
+Not shipped: the answers `claim`, `cleanup` and `diagnose` (no task record says when a cleanup finished or that no unblocker resolves a block, so they cannot be derived from records; the diagram below still draws them); the turn-start hook that hands a session its `next` (#2639); and the end-to-end demo.
+
+```mermaid
+stateDiagram-v2
+    [*] --> plan: task opened
+    plan --> implement: plan recorded, no PR yet
+    implement --> review: PR opened on head
+    review --> implement: BLOCK on head (same branch)
+    review --> merge: APPROVE on head
+    merge --> cleanup: merged
+    cleanup --> done: worktrees removed
+    review --> diagnose: blocked, no unblocker resolves it
+    diagnose --> implement: owner names the fix
+    diagnose --> done: owner closes it
+    done --> [*]
+```
+
+Each arrow is a transition between two `next` answers, labelled with the record that causes it. State ids match the `step` names above, except `cleanup` and `diagnose`, which `next` does not answer yet.
+
+Who acts at each state (the author never reviews or merges their own work). `plan`, `critic`, `implement`, `review`, `merge`, `journey-qa` and `done` are what `next` answers today. The skills:
+
+| State | Acts | Skill |
+|---|---|---|
+| `plan` | the author plans the claimed task | `task-plan` |
+| `critic` | the design critic grades the design plan | none; waits for the critic |
+| `implement` | the author writes and pushes the change | `implement` |
+| `review` | one blind reviewer on the pinned head | `blind-review` |
+| `merge` | the approving reviewer merges the pinned head | `merge` |
+| `journey-qa` | one blind QA subagent checks the draft flow the author handed over (never the author) | `keel-journey-qa` |
+| `cleanup` | the merger removes the PR's worktrees and local branch | `merge` |
+| `diagnose` | the owner decides why the task is stuck | none; owner decides |
+| `done` | the task is finished or was released | none; stop and report |
+
+Declared detours: step-skill transitions the diagram does not draw.
+
+| From skill | To | When |
+|---|---|---|
+| `task-plan` | `task-plan` | the plan lacks a proof kind |
+| `implement` | `implement` | a BLOCK on your head (same branch, then a new review) |
+| `implement` | `journey-prove` | the proof kind is journey or both |
+| `journey-prove` | `blind-review` | every approved flow replays green |
+| `journey-prove` | `implement` | a step fails on replay, or the QA rejected a draft flow |
+| `journey-prove` | `keel-journey-qa` | a draft flow the author wrote or edited goes to one blind QA subagent; the author records `journey_qa --qa-verdict requested`, and `next` answers `journey-qa` until the QA records `pass` or `reject` (a `reject` sends the author back to `implement` naming the flow) |
+| `merge` | `blind-review` | the head moved after approval |
+
+A blocked task names its unblocker (`cause`, `unblocker`, `where`, from the owner heartbeat), whose step comes next: a BLOCK on a PR sends the author back to `implement` on the same branch with the named defect, and a stall that only the owner can clear goes to `diagnose`.
+
+Every step skill ends with its transition table (what its record leads to, who acts next), sends the session back to `graphhelm-work`, and carries the same "If in doubt" index for an unsure session.
+
+The conformance test (`apps/cli/tests/skill_transitions.rs`) fails on a transition to a missing skill, a table row that is neither an arrow nor a declared detour, an arrow with no row, or a Runtime `(step, skill)` answer that the State table lacks or contradicts. The planned proof is not run: a demo task taken end to end by agents that received only `graphhelm-work` (claim, PR, review, BLOCK, fix, APPROVE, merge, cleanup).
+
 ## The Studio: Graph, Lanes, Proof
 
 The Studio is a local web page connected to your project's Runtime. It uses only the public Runtime API, so everything it does can also be done from the CLI or MCP. Details: [apps/studio/README.md](../../apps/studio/README.md).

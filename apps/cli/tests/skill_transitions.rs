@@ -142,7 +142,7 @@ fn every_owned_skill_carries_the_canonical_index() {
 
 // ---- Part 2: transition tables, flowchart and reading map ----
 
-const GUIDE: &str = "plugins/graphhelm/skills/graphhelm-guide/SKILL.md";
+const GUIDE: &str = "docs/guides/how-graphhelm-works.md";
 const TRANSITION_HEADER: [&str; 3] = ["After this", "Next skill", "Who acts"];
 /// Outcomes a "Next skill" cell may start with instead of a skill.
 const NON_SKILL_OUTCOMES: &[&str] = &["done", "report", "wait", "author"];

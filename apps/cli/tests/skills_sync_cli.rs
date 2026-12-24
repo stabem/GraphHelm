@@ -112,7 +112,7 @@ fn a_fresh_home_receives_every_bundled_entry_and_a_second_run_changes_nothing() 
         "{expected:?}"
     );
     assert!(
-        expected.contains(&"graphhelm-guide".to_owned()),
+        expected.contains(&"graphhelm-kickoff".to_owned()),
         "{expected:?}"
     );
 
@@ -177,25 +177,25 @@ fn a_packaged_skill_finds_the_package_files_it_cites() {
 fn a_directory_it_did_not_install_is_never_touched_unless_it_is_already_identical() {
     let home = tempfile::tempdir().unwrap();
     let skills = home.path().join("skills");
-    // A hand-copied, stale `graphhelm-guide` and a hand-copied, current `graphhelm-resume`.
-    std::fs::create_dir_all(skills.join("graphhelm-guide")).unwrap();
-    std::fs::write(skills.join("graphhelm-guide/SKILL.md"), "old hand copy").unwrap();
+    // A hand-copied, stale `graphhelm-kickoff` and a hand-copied, current `graphhelm-resume`.
+    std::fs::create_dir_all(skills.join("graphhelm-kickoff")).unwrap();
+    std::fs::write(skills.join("graphhelm-kickoff/SKILL.md"), "old hand copy").unwrap();
     copy_tree(
         &repo().join("plugins/graphhelm/skills/graphhelm-resume"),
         &skills.join("graphhelm-resume"),
     );
 
     let report = sync(home.path(), &[]);
-    assert_eq!(names(&report, "foreign"), vec!["graphhelm-guide"]);
+    assert_eq!(names(&report, "foreign"), vec!["graphhelm-kickoff"]);
     assert_eq!(names(&report, "adopted"), vec!["graphhelm-resume"]);
     assert_eq!(
-        std::fs::read_to_string(skills.join("graphhelm-guide/SKILL.md")).unwrap(),
+        std::fs::read_to_string(skills.join("graphhelm-kickoff/SKILL.md")).unwrap(),
         "old hand copy"
     );
     // Adopted means owned: the next run sees it as ours.
     let again = sync(home.path(), &[]);
     assert!(names(&again, "unchanged").contains(&"graphhelm-resume".to_owned()));
-    assert_eq!(names(&again, "foreign"), vec!["graphhelm-guide"]);
+    assert_eq!(names(&again, "foreign"), vec!["graphhelm-kickoff"]);
 }
 
 #[test]
@@ -225,9 +225,9 @@ fn an_entry_dropped_from_the_bundle_is_removed_only_when_still_ours() {
         serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
     // Two entries a previous bundle installed and this one no longer ships: `ghost` is still the
     // bytes we wrote, `edited-ghost` was changed by hand afterwards.
-    let guide = manifest["skills"]["graphhelm-guide"].clone();
+    let guide = manifest["skills"]["graphhelm-kickoff"].clone();
     for ghost in ["ghost", "edited-ghost"] {
-        copy_tree(&skills.join("graphhelm-guide"), &skills.join(ghost));
+        copy_tree(&skills.join("graphhelm-kickoff"), &skills.join(ghost));
         manifest["skills"][ghost] = guide.clone();
     }
     std::fs::write(skills.join("edited-ghost/SKILL.md"), "edited").unwrap();
@@ -255,11 +255,11 @@ fn a_manifest_name_that_leaves_the_skills_directory_is_refused() {
     // A victim beside `skills/` holding the exact bytes of an entry we installed: digest-equal,
     // so only the name check stands between it and `remove_dir_all`.
     let victim = home.path().join("victim");
-    copy_tree(&skills.join("graphhelm-guide"), &victim);
+    copy_tree(&skills.join("graphhelm-kickoff"), &victim);
     let manifest_path = skills.join(".graphhelm-skills.json");
     let mut manifest: Value =
         serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
-    manifest["skills"]["../victim"] = manifest["skills"]["graphhelm-guide"].clone();
+    manifest["skills"]["../victim"] = manifest["skills"]["graphhelm-kickoff"].clone();
     std::fs::write(&manifest_path, manifest.to_string()).unwrap();
 
     refused(home.path());
@@ -271,7 +271,7 @@ fn a_leftover_staging_directory_is_refused_not_deleted() {
     let home = tempfile::tempdir().unwrap();
     let staging = home
         .path()
-        .join("skills/.graphhelm-guide.graphhelm-staging");
+        .join("skills/.graphhelm-kickoff.graphhelm-staging");
     std::fs::create_dir_all(&staging).unwrap();
     std::fs::write(staging.join("keep.txt"), "not yours").unwrap();
 
@@ -293,7 +293,7 @@ fn the_home_defaults_to_codex_home() {
     assert!(output.status.success());
     assert!(
         home.path()
-            .join("skills/graphhelm-guide/SKILL.md")
+            .join("skills/graphhelm-kickoff/SKILL.md")
             .is_file()
     );
 }

@@ -3,6 +3,7 @@
   "scopePaths": [
     "docs/process/DELIVERY.md",
     "AGENTS.md",
+    "tools/docs-guard/test_docs_reachable.py",
     ".graphhelm/cards/issue-3079.json"
   ],
   "proof": "python tools/docs-guard/test_docs_reachable.py; python tools/docs-guard/test_no_duplicate_rules.py; python tools/token-bench/test_doless.py; cargo +1.97.1 test --locked -p graphhelm-tool-host --test context_quality; two claude -p runs, one with each launcher form",

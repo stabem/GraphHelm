@@ -14,8 +14,9 @@ Repository-wide rules. When checked-in sources conflict, use this order:
 5. examples under `examples/`
 
 Never silently resolve a contradiction between higher-precedence sources: record it in an
-ADR or RFC with evidence, affected contracts, alternatives and a recommendation. The product design is approved; do not
-restart product brainstorming for implementation. All documentation is written in English.
+ADR or RFC with evidence, affected contracts, alternatives and a recommendation. The product
+design is approved; do not restart product brainstorming for implementation. All documentation,
+new or edited, must be written in English.
 
 ## Constitutional architecture invariants
 
@@ -39,7 +40,7 @@ restart product brainstorming for implementation. All documentation is written i
   browser.
 - Core modules depend on interfaces, never concrete adapters. Circular crate dependencies are
   forbidden.
-- Studio code may use only public Runtime API/CLI contracts, never Runtime internals.
+- Studio code may use only public Runtime API/CLI contracts and never import Runtime internals.
 - Secrets never appear in Graph DSL, Context Capsules, artifacts, logs, fixtures, crash output or
   exported manifests.
 - Subscription exhaustion pauses execution. Never add automatic paid BYOK/OpenRouter fallback.
@@ -71,8 +72,8 @@ Provider SDKs, database clients, sandbox backends and external integrations belo
 crates under `adapters/`, never in a core crate; Studio dependencies stay in `apps/studio`. Do not
 scaffold empty modules, public stubs, fake success handlers or future directories.
 
-Checked-in schemas are the canonical wire contracts. Preserve schema-permitted unknown
-fields. Schema validation precedes typed deserialization. The validator registry is
+Use the checked-in schemas as the canonical wire contracts. Preserve schema-permitted unknown
+fields. Schema validation precedes typed deserialization. The validator registry is entirely
 in-memory from `schemas/`; it must never fetch a `$ref` from the network.
 
 ## Toolchain
@@ -97,8 +98,8 @@ in-memory from `schemas/`; it must never fetch a `$ref` from the network.
 Use the smallest workflow that proves the change: direct for a small reversible change with a known
 observer and no persistence, permission, compatibility, external effect or uncertain recovery;
 expanded for those risks or an unclear observer. [KEEL_PLAN.md](keel/KEEL_PLAN.md) says what each
-card records and how Runtime-affecting config is proven. No route skips the reached tests or the
-review. JPD artifacts apply only when the typed flow is invoked. Keep missing observers
+card writes down and how Runtime-affecting config is proven. No route skips the reached tests or the
+review. JPD artifacts apply only when the typed JPD flow is invoked. Keep missing observers
 unresolved; stop retries that add no evidence or reach the approved budget.
 
 - Start from the complete user journey; proof follows each promise and its risk
@@ -111,7 +112,7 @@ unresolved; stop retries that add no evidence or reach the approved budget.
   user-visible contracts in CLI or journey smoke tests.
 - Use fixed clock and ID implementations in tests. Assertions must not depend on wall-clock time,
   randomness, filesystem or map insertion order, locale or platform path separators.
-- Stable diagnostics contain `code`, severity, JSON Pointer (or equivalent), concise
+- Stable diagnostics contain `code`, severity, JSON Pointer (or equivalent stable path), concise
   message and source file. Tests assert codes and paths, not prose alone.
 - Add property tests where they materially cover canonicalization, immutability or replay
   ([how](keel/KEEL_EXEC.md#prove)).
@@ -121,12 +122,12 @@ unresolved; stop retries that add no evidence or reach the approved budget.
   empty handler or ceremonial scaffold.
 - **Meaningful-test rule.** A new or changed test passes the
   [`test-audit`](extensions/builtin/graphhelm-development-contracts/skills/test-audit/SKILL.md)
-  gate. Also reject frozen private call order; preserve tests of architecture,
+  gate. Also reject frozen private call order; preserve tests of real architecture,
   security, schema, canonical hash, deterministic replay, persistence, concurrency, compatibility
   and platform contracts. A lower test count is never a win by itself.
 - A replaced user-visible surface is [removed or explicitly retired](keel/KEEL_EXEC.md#write) in the
-  same PR, or its retiring follow-up issue is named.
-- After this policy changes on `main`, lanes must integrate it and reload or reinstall bundled
+  same PR, or the follow-up issue that will retire it is named.
+- After this policy changes on `main`, lanes must integrate it and reload or reinstall their bundled
   skills before relying on it. Bundled skills must not depend on repository-external paths.
 
 ### Keel: how code is written here
@@ -156,7 +157,7 @@ there. Machine-measured rules block the merge and the reviewer checks the rest
 
 ## Studio design first
 
-A visual Studio change is approved by the owner in the design artifact before implementation, and
+A visual Studio change is approved by the owner in the design artifact before it is implemented, and
 updates [docs/design/studio](docs/design/studio/README.md#how-a-visual-change-is-made) in its PR.
 
 ## Delivery

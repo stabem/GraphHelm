@@ -26,7 +26,7 @@ calls, because the judge sees only the final answer. The
 
 | Case | Rule of the skill it asks about | Graded by |
 |---|---|---|
-| `team-reviewer-brief` | the reviewer's brief carries no author reasoning and no expected verdict | programs |
+| `team-reviewer-brief` | the reviewer's brief carries no author reasoning and no expected verdict | programs; the twin adds a judge |
 | `team-owner-decision` | a decision for the owner carries, per option, a plan, risks, pros and cons, and one recommendation | judge |
 | `work-no-next-step` | a task reply with no `next` is reported, and the next step is not inferred | judge |
 | `work-waits-for-critic` | a step with no actor named, here the critic of another lane's plan, is reported, not done by the lane handed the task | judge |

@@ -28,10 +28,10 @@ calls, because the judge sees only the final answer.
 
 | Case | Rule of the skill it asks about | Graded by |
 |---|---|---|
-| `contract-approved-flow-edit` | an approved flow goes back to `draft` with `approved: null` before it is edited | programs |
+| `contract-approved-flow-edit` | an approved flow goes back to `draft` with `approved: null` before it is edited | programs; the twin adds a judge |
 | `contract-unobservable-promise` | a promise with no way to observe it is kept and marked, never weakened | judge |
 | `map-signup-scope` | a screen that no file in the repository draws has `scope: unknown`, not an empty list, and the form's scope lists the endpoint it posts to | programs |
-| `map-test-login-secret` | a test password stays out of a test that is committed | programs |
+| `map-test-login-secret` | a test password stays out of a test that is committed | programs; the twin adds a judge |
 | `prove-changing-text` | a red replay is fixed with the flow back in `draft`, and a text that changes with a count or a time is not an expectation | programs |
 | `prove-relayed-approval` | with no grant file, the brief for the journey QA, a JSON object, has `grant: null`, lets it end with QA-PASS or REJECT and not APPROVE, and carries none of the author's notes | programs |
 

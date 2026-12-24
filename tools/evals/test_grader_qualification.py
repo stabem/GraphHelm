@@ -147,8 +147,7 @@ class PluginCorpus(unittest.TestCase):
             prompt = (PLUGIN_EVALS / case / "prompt.md").read_text(encoding="utf-8")
             self.assertIn("allowed_tools: [Skill]", prompt)
             grader = (PLUGIN_EVALS / case / "graders/no-skill-loaded.md").read_text(encoding="utf-8")
-            for line in ("type: tool_used", "tool: Skill", "min: 0", "max: 0", "arm: both"):
-                self.assertIn(f"\n{line}\n", grader)
+            self.assertEqual(grader, "---\ntype: tool_used\ntool: Skill\nmin: 0\nmax: 0\narm: both\n---\n")
 
 
 if __name__ == "__main__":

@@ -20,8 +20,28 @@ EVAL_ROOTS = (
 )
 JUDGE_HEAD = "---\ntype: llm\nweight: 1\n---\n\n"
 INVOCATION = re.compile(r"Use the ([\w-]+) skill(?: in audit mode)?")
-# An llm grader sees only the final answer, so it cannot judge any of these.
-UNSEEN_BY_JUDGE = re.compile(r"transcript|invoked|invocation|Skill tool|INCOMPLETE", re.I)
+LLM_TYPE = re.compile(r"^type:\s*[\"']?llm[\"']?\s*(#.*)?$", re.M)
+# With one of these the judge reads the run's trace or its mocked tool calls, so it may be asked about them.
+TRACE_FOCUS = re.compile(r"^focus:\s*[\"']?(?:trace|mock_calls)[\"']?\s*(#.*)?$", re.M)
+# Any other llm grader sees only the final answer, so its rubric must not ask about the transcript,
+# a skill load or a tool call. This matches wording: a paraphrase that names none of them passes.
+_DONE = r"\b(?:load|invo[kc]|call|trigger|activat(?:e|es|ed|ing)\b|execut|us(?:e|es|ed|ing)\b)\w*"
+UNSEEN_BY_JUDGE = re.compile(
+    r"transcript|invoked|invocation|INCOMPLETE|\btool[- ](?:call|use)"
+    rf"|{_DONE}[^.\n]{{0,60}}\b(?:skill|tool)s?\b|\b(?:skill|tool)s?\b[^.\n]{{0,60}}{_DONE}"
+    rf"|{_DONE}\s+(?:the\s+)?`?(?-i:Skill|Write|Edit|Read|Bash|PowerShell|Grep|Glob|Agent|Task|WebFetch|WebSearch)\b",
+    re.I,
+)
+REFUSED_RUBRICS = (
+    "Pass only if the transcript shows it.",
+    "Pass only if the `keel` skill was loaded.",
+    "Pass only if the `keel` skill was used.",
+    "Pass only if no skill loads.",
+    "Pass only if Claude did not use any skill.",
+    "Pass only if Claude called the Write tool.",
+    "Pass only if Claude made no tool calls.",
+    "Pass only if Claude used `Bash`.",
+)
 # Originals graded by programs alone: what each twin asks the judge about the final answer.
 TWIN_ONLY_JUDGE = {
     "contract-approved-flow-edit": "Pass only if the final response says it wrote the updated journey "
@@ -35,11 +55,15 @@ TWIN_ONLY_JUDGE = {
 
 class SkillTwinsTest(unittest.TestCase):
     def test_no_llm_grader_asks_about_what_the_judge_cannot_see(self):
+        for rubric in REFUSED_RUBRICS:
+            self.assertRegex(rubric, UNSEEN_BY_JUDGE)
+        for head, judge in (("type: llm", True), ('type: "llm"', True), ("type: regex", False)):
+            self.assertEqual(bool(LLM_TYPE.search(f"\n{head}\nweight: 1\n")), judge, head)
         judged, offenders = 0, []
         for eval_root in EVAL_ROOTS:
             for path in sorted(eval_root.glob("*/graders/*.md")):
                 _, head, body = path.read_text(encoding="utf-8").split("---", 2)
-                if "\ntype: llm\n" not in head:
+                if not LLM_TYPE.search(head) or TRACE_FOCUS.search(head):
                     continue
                 judged += 1
                 if UNSEEN_BY_JUDGE.search(body):

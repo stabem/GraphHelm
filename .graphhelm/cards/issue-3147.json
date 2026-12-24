@@ -1,5 +1,5 @@
 {
-  "promise": "No llm grader in the eval suites asks the judge about a transcript, a tool call or a skill load, and one test refuses it in every suite.",
+  "promise": "No llm grader in the eval suites asks the judge about a transcript, a tool call or a skill load, and one test refuses, in every suite, wording that names one.",
   "scopePaths": [
     ".graphhelm/cards/issue-3147.json",
     "evals/graphhelm-development-contracts/README.md",

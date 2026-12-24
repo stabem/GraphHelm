@@ -5,7 +5,7 @@ verify step; a partial install (plugin without MCP, MCP without Runtime) is not 
 
 ## Scope and authority
 
-These rules cover the whole repository. When checked-in sources conflict, use this order:
+Repository-wide rules. When checked-in sources conflict, use this order:
 
 1. `docs/DECISION_REGISTER.md`
 2. accepted ADRs and normative schemas under `schemas/`
@@ -13,10 +13,9 @@ These rules cover the whole repository. When checked-in sources conflict, use th
 4. `docs/product/PRODUCT_REQUIREMENTS.md` and `docs/product/ROADMAP_AND_ACCEPTANCE.md`
 5. examples under `examples/`
 
-Never resolve such a contradiction silently: record it in an ADR or RFC with evidence, affected
-contracts, alternatives and a recommendation. The product design is approved; do not restart product
-brainstorming for implementation work. All documentation, new or edited, must be written in
-English.
+Never silently resolve a contradiction between higher-precedence sources: record it in an
+ADR or RFC with evidence, affected contracts, alternatives and a recommendation. The product design is approved; do not
+restart product brainstorming for implementation. All documentation is written in English.
 
 ## Constitutional architecture invariants
 
@@ -40,7 +39,7 @@ English.
   browser.
 - Core modules depend on interfaces, never concrete adapters. Circular crate dependencies are
   forbidden.
-- Studio code may use only public Runtime API/CLI contracts and never import Runtime internals.
+- Studio code may use only public Runtime API/CLI contracts, never Runtime internals.
 - Secrets never appear in Graph DSL, Context Capsules, artifacts, logs, fixtures, crash output or
   exported manifests.
 - Subscription exhaustion pauses execution. Never add automatic paid BYOK/OpenRouter fallback.
@@ -49,8 +48,8 @@ English.
 
 ## Repository boundaries
 
-Use a Rust workspace with small responsibility-focused crates (`Cargo.toml` `[workspace] members`
-lists all). These have a stated boundary:
+Use a Rust workspace of small responsibility-focused crates (`Cargo.toml` `[workspace] members`).
+Stated boundaries:
 
 - `core/protocols`: shared wire/domain types, stable diagnostics, events, drafts, policies, actors
   and states; no adapters.
@@ -72,8 +71,8 @@ Provider SDKs, database clients, sandbox backends and external integrations belo
 crates under `adapters/`, never in a core crate; Studio dependencies stay in `apps/studio`. Do not
 scaffold empty modules, public stubs, fake success handlers or future directories.
 
-Use the checked-in schemas as the canonical wire contracts. Preserve schema-permitted unknown
-fields. Schema validation precedes typed deserialization. The validator registry is entirely
+Checked-in schemas are the canonical wire contracts. Preserve schema-permitted unknown
+fields. Schema validation precedes typed deserialization. The validator registry is
 in-memory from `schemas/`; it must never fetch a `$ref` from the network.
 
 ## Toolchain
@@ -82,11 +81,11 @@ in-memory from `schemas/`; it must never fetch a `$ref` from the network.
   `graphhelm_process::command` and ORs `CREATE_NO_WINDOW` into other creation flags; Python passes
   `creationflags=NO_WINDOW`; checked by
   `core/process/tests/no_console_window.rs` and `tools/reached-tests/test_no_console_window.py`.
-  `tools/no-window/observe.ps1` observes real Windows.
+  `tools/no-window/observe.ps1` observes real Windows; pending beyond journey previews (#1683).
 - Rust is pinned to `1.97.1` with `rustfmt` and `clippy`
   ([install](docs/install/GETTING_STARTED.md#prerequisites) when missing).
 - No separate gate run: [DELIVERY.md §3](docs/process/DELIVERY.md#3-work) owns the tests to run
-  and the `graphhelm/reached-tests` mark the merge door reads.
+  and the `graphhelm/reached-tests` mark the merge command reads.
 - All commands must work on Windows PowerShell; core crates also compile and test on Linux. Tests
   may not require internet, Docker, credentials, provider accounts, browser sessions or production
   infrastructure.
@@ -98,8 +97,8 @@ in-memory from `schemas/`; it must never fetch a `$ref` from the network.
 Use the smallest workflow that proves the change: direct for a small reversible change with a known
 observer and no persistence, permission, compatibility, external effect or uncertain recovery;
 expanded for those risks or an unclear observer. [KEEL_PLAN.md](keel/KEEL_PLAN.md) says what each
-card writes down and how Runtime-affecting config is proven. No route skips the reached tests or the
-review. JPD artifacts apply only when the typed JPD flow is invoked. Keep missing observers
+card records and how Runtime-affecting config is proven. No route skips the reached tests or the
+review. JPD artifacts apply only when the typed flow is invoked. Keep missing observers
 unresolved; stop retries that add no evidence or reach the approved budget.
 
 - Start from the complete user journey; proof follows each promise and its risk
@@ -112,7 +111,7 @@ unresolved; stop retries that add no evidence or reach the approved budget.
   user-visible contracts in CLI or journey smoke tests.
 - Use fixed clock and ID implementations in tests. Assertions must not depend on wall-clock time,
   randomness, filesystem or map insertion order, locale or platform path separators.
-- Stable diagnostics contain `code`, severity, JSON Pointer (or equivalent stable path), concise
+- Stable diagnostics contain `code`, severity, JSON Pointer (or equivalent), concise
   message and source file. Tests assert codes and paths, not prose alone.
 - Add property tests where they materially cover canonicalization, immutability or replay
   ([how](keel/KEEL_EXEC.md#prove)).
@@ -122,11 +121,12 @@ unresolved; stop retries that add no evidence or reach the approved budget.
   empty handler or ceremonial scaffold.
 - **Meaningful-test rule.** A new or changed test passes the
   [`test-audit`](extensions/builtin/graphhelm-development-contracts/skills/test-audit/SKILL.md)
-  gate. Also reject frozen private call order; preserve tests of architecture, canonical hash,
-  deterministic replay and concurrency contracts. A lower test count is never a win by itself.
+  gate. Also reject frozen private call order; preserve tests of architecture,
+  security, schema, canonical hash, deterministic replay, persistence, concurrency, compatibility
+  and platform contracts. A lower test count is never a win by itself.
 - A replaced user-visible surface is [removed or explicitly retired](keel/KEEL_EXEC.md#write) in the
-  same PR, or the follow-up issue that will retire it is named.
-- After this policy changes on `main`, lanes must integrate it and reload or reinstall their bundled
+  same PR, or its retiring follow-up issue is named.
+- After this policy changes on `main`, lanes must integrate it and reload or reinstall bundled
   skills before relying on it. Bundled skills must not depend on repository-external paths.
 
 ### Keel: how code is written here
@@ -156,7 +156,7 @@ there. Machine-measured rules block the merge and the reviewer checks the rest
 
 ## Studio design first
 
-A visual Studio change is approved by the owner in the design artifact before it is implemented, and
+A visual Studio change is approved by the owner in the design artifact before implementation, and
 updates [docs/design/studio](docs/design/studio/README.md#how-a-visual-change-is-made) in its PR.
 
 ## Delivery

@@ -5,7 +5,7 @@ verify step; a partial install (plugin without MCP, MCP without Runtime) is not 
 
 ## Scope and authority
 
-These rules cover the whole repository. When checked-in sources conflict, use this order:
+Repository-wide rules. When checked-in sources conflict, use this order:
 
 1. `docs/DECISION_REGISTER.md`
 2. accepted ADRs and normative schemas under `schemas/`
@@ -13,10 +13,10 @@ These rules cover the whole repository. When checked-in sources conflict, use th
 4. `docs/product/PRODUCT_REQUIREMENTS.md` and `docs/product/ROADMAP_AND_ACCEPTANCE.md`
 5. examples under `examples/`
 
-Never resolve such a contradiction silently: record it in an ADR or RFC with evidence, affected
-contracts, alternatives and a recommendation. The product design is approved; do not restart product
-brainstorming for implementation work. All documentation, new or edited, must be written in
-English.
+Never silently resolve a contradiction between higher-precedence sources: record it in an
+ADR or RFC with evidence, affected contracts, alternatives and a recommendation. The product
+design is approved; do not restart product brainstorming for implementation. All documentation,
+new or edited, must be written in English.
 
 ## Constitutional architecture invariants
 
@@ -49,8 +49,8 @@ English.
 
 ## Repository boundaries
 
-Use a Rust workspace with small responsibility-focused crates (`Cargo.toml` `[workspace] members`
-lists all). These have a stated boundary:
+Use a Rust workspace of small responsibility-focused crates (`Cargo.toml` `[workspace] members`).
+Stated boundaries:
 
 - `core/protocols`: shared wire/domain types, stable diagnostics, events, drafts, policies, actors
   and states; no adapters.
@@ -82,11 +82,11 @@ in-memory from `schemas/`; it must never fetch a `$ref` from the network.
   `graphhelm_process::command` and ORs `CREATE_NO_WINDOW` into other creation flags; Python passes
   `creationflags=NO_WINDOW`; checked by
   `core/process/tests/no_console_window.rs` and `tools/reached-tests/test_no_console_window.py`.
-  `tools/no-window/observe.ps1` observes real Windows.
+  `tools/no-window/observe.ps1` observes real Windows; pending beyond journey previews (#1683).
 - Rust is pinned to `1.97.1` with `rustfmt` and `clippy`
   ([install](docs/install/GETTING_STARTED.md#prerequisites) when missing).
 - No separate gate run: [DELIVERY.md §3](docs/process/DELIVERY.md#3-work) owns the tests to run
-  and the `graphhelm/reached-tests` mark the merge door reads.
+  and the `graphhelm/reached-tests` mark the merge command reads.
 - All commands must work on Windows PowerShell; core crates also compile and test on Linux. Tests
   may not require internet, Docker, credentials, provider accounts, browser sessions or production
   infrastructure.
@@ -122,8 +122,9 @@ unresolved; stop retries that add no evidence or reach the approved budget.
   empty handler or ceremonial scaffold.
 - **Meaningful-test rule.** A new or changed test passes the
   [`test-audit`](extensions/builtin/graphhelm-development-contracts/skills/test-audit/SKILL.md)
-  gate. Also reject frozen private call order; preserve tests of architecture, canonical hash,
-  deterministic replay and concurrency contracts. A lower test count is never a win by itself.
+  gate. Also reject frozen private call order; preserve tests of real architecture,
+  security, schema, canonical hash, deterministic replay, persistence, concurrency, compatibility
+  and platform contracts. A lower test count is never a win by itself.
 - A replaced user-visible surface is [removed or explicitly retired](keel/KEEL_EXEC.md#write) in the
   same PR, or the follow-up issue that will retire it is named.
 - After this policy changes on `main`, lanes must integrate it and reload or reinstall their bundled

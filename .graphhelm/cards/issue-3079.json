@@ -1,10 +1,11 @@
 {
-  "promise": "Every agent session starts with the same rules in less text: AGENTS.md goes from 15156 to at most 12000 bytes with no rule lost by accident, and a test fails when the file grows past its budget.",
+  "promise": "An operator who copies the autopilot example from DELIVERY.md gets a launcher whose author session may edit files, five other places say what the program does or what the rule said before the text was shortened, and both files stay inside their size budget.",
   "scopePaths": [
+    "docs/process/DELIVERY.md",
     "AGENTS.md",
     "tools/docs-guard/test_docs_reachable.py",
     ".graphhelm/cards/issue-3079.json"
   ],
-  "proof": "python tools/docs-guard/test_docs_reachable.py; python tools/docs-guard/test_no_duplicate_rules.py; cargo +1.97.1 test --locked -p graphhelm-cli --test cli skill_transitions; cargo +1.97.1 test --locked -p graphhelm-tool-host --test context_quality; python tools/reached-tests/run_reached.py --base origin/main; break-once: the budget test is red on the parent's AGENTS.md",
+  "proof": "python tools/docs-guard/test_docs_reachable.py; python tools/docs-guard/test_no_duplicate_rules.py; python tools/token-bench/test_doless.py; cargo +1.97.1 test --locked -p graphhelm-tool-host --test context_quality; two claude -p runs, one with each launcher form",
   "journeys": []
 }

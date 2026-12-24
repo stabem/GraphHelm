@@ -71,10 +71,10 @@ Turn marking on with `tools/reached-tests/register_pr_mark.ps1`, off with `-Remo
 For journey execution evidence, [`keel test validation`](../keel/KEEL_TEST_VALIDATION.md)
 can collect it in isolated fixtures; no gate, and missing coverage is unknown.
 
-**Which tests a change reaches** is computed, not guessed:
+**Which tests a change reaches** is computed:
 `python tools/reached-tests/reached_tests.py [--base origin/main] [--head HEAD]` reads the diff and
 the workspace graph and prints the commands; its docstring and code hold the reach rules. A source
-change lists the crate and its dependents; ordinary PR proof narrows it as below and documents the
+change lists the crate and its dependents; PR proof narrows it as below and documents the
 selection. The `INSTALL.md` walk is `UNOBSERVED` unless its `graphhelm` was built from the head
 (`--graphhelm` is used as given).
 
@@ -90,9 +90,9 @@ selection. The `INSTALL.md` walk is `UNOBSERVED` unless its `graphhelm` was buil
 - Run Studio checks (`vitest`, `tsc`, npm scripts) only when `apps/studio` or something it imports
   is reached. Run `npm ci --prefer-offline --no-audit --no-fund` in that worktree's `apps/studio`
   only when `node_modules` is missing or `package-lock.json` changed. Use `vitest --maxWorkers=1`,
-  including for related tests, to keep the machine's load low.
+  including for related tests, to keep load low.
 - Run journey previews only for flows whose file changed or whose screens the diff changes. A card
-  may name additional flows, but must explain why.
+  may name more flows, saying why.
 - Every cargo build, test and clippy run goes through the build slot ([LANES.md](LANES.md) §3). Run
   clippy only on touched crates; name and justify any broader lint scope in the card. Rust tests
   use `-- --test-threads=2`.
@@ -106,7 +106,7 @@ A proportional `run_reached.py` JSON report (its `--output` file) serves; a PR d
 full plan. A rerun with the same `--output` reuses a step only if it passed, HEAD stayed, the tree
 was clean and commit tree, command, cwd, tools and environment match. Preflight checks free disk, a
 relative `CARGO_TARGET_DIR` and the browser toolchain path (`--skip-preflight` runs anyway). Raw
-receipts stay in PR attachments/comments or the untracked `.graphhelm/` area, not in source control.
+receipts stay in PR attachments/comments or untracked `.graphhelm/`, not source control.
 
 **Without a Runtime** (a cloud or CI session with no `.graphhelm/` and no Runtime to post to), the
 delivery runs on the CLI alone: put `Promise:`, `Scope:` and `Proof:` lines in the PR body, save it
@@ -120,7 +120,7 @@ observed.
 journey screen runs `graphhelm journey replay <id>` at the head for each journey its card names and
 pastes the JSON summary (paths observed, captured signal ids). `keel check` warns with
 `keel.journey.card_missing_journey` and `keel.journey.replay_not_green` until that is true; both
-stay warnings until the first end-to-end replay on this repository has run.
+stay warnings until the first end-to-end replay here has run.
 
 **Before/after captures for screens (guidance, not a gate).** When the card's scope touches a
 journey screen's `scopePaths` (`.graphhelm/journeys/<contractId>.json`), link in the PR body, for
@@ -129,9 +129,9 @@ each touched screen, a capture at the base and one at the head:
 with `--events`, `--execution`, `--keyring` and `--key-id`; or
 `tools/playwright-observer/playwright_observe.py --journey <contractId>` (same four) for the head
 ones. Name the journeys in the card (`journeys: [contractId]`, or a `Journeys:` line in the PR
-body); given the same four, `graphhelm keel check` warns, without blocking, about a touched screen
-with no fresh capture at the head. A PR without captures merges like any other, and the review says
-what was not observed.
+body); `graphhelm keel check` then warns, without blocking, about a touched screen with no fresh
+capture at the head (give it the same four: without them it reads none and warns for each). A PR
+without captures merges like any other, and the review says what was not observed.
 
 ### The agent verifies; the user never does
 
@@ -347,7 +347,7 @@ the environment the agent inherits (an allow list, so no provider key passes and
 fallback; `env.allow` adds names) are `apps/cli/src/commands/serve/autopilot.rs`. Its `launcher`
 argv may hold `{lane}`, `{role}` and `{brief}`. Shortest file, beside its prompt files:
 
-    {"execution": "team", "launcher": ["claude", "-p", "{brief}"],
+    {"execution": "team", "launcher": ["claude", "-p", "--permission-mode", "acceptEdits"],
      "prompts": {"author": "author.md", "reviewer": "reviewer.md", "merger": "merger.md"}}
 
 ## 6. Housekeeping

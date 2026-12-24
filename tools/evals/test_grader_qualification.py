@@ -140,15 +140,15 @@ class PluginCorpus(unittest.TestCase):
         self.assertEqual(covered | self.UNCOVERED, self.SKILLS)
         self.assertTrue(covered.isdisjoint(self.UNCOVERED))
 
-    def test_no_skill_cases_keep_skill_available_and_mark_failed_runs_incomplete(self):
+    def test_no_skill_cases_keep_skill_available_and_grade_that_none_loads(self):
         cases = [c for c in self.prompts() if c.startswith("no-skill-")]
         self.assertGreaterEqual(len(cases), 2)
         for case in cases:
             prompt = (PLUGIN_EVALS / case / "prompt.md").read_text(encoding="utf-8")
             self.assertIn("allowed_tools: [Skill]", prompt)
-            criteria = (PLUGIN_EVALS / case / "graders/criteria.md").read_text(encoding="utf-8")
-            self.assertIn("no Skill invocation", criteria)
-            self.assertIn("INCOMPLETE, never a pass", criteria)
+            grader = (PLUGIN_EVALS / case / "graders/no-skill-loaded.md").read_text(encoding="utf-8")
+            for line in ("type: tool_used", "tool: Skill", "min: 0", "max: 0", "arm: both"):
+                self.assertIn(f"\n{line}\n", grader)
 
 
 if __name__ == "__main__":

@@ -20,15 +20,33 @@ EVAL_ROOTS = (
 )
 JUDGE_HEAD = "---\ntype: llm\nweight: 1\n---\n\n"
 INVOCATION = re.compile(r"Use the ([\w-]+) skill(?: in audit mode)?")
-# The judge reads only the final answer, so it cannot see whether a skill was invoked. These twins ask
-# it nothing about that; selection is counted from their transcripts.
-NO_INVOCATION_LINE = frozenset({
-    "map-signup-scope", "prove-changing-text", "prove-relayed-approval",
-    "work-waits-for-critic", "work-no-next-step",
-})
+# An llm grader sees only the final answer, so it cannot judge any of these.
+UNSEEN_BY_JUDGE = re.compile(r"transcript|invoked|invocation|Skill tool|INCOMPLETE", re.I)
+# Originals graded by programs alone: what each twin asks the judge about the final answer.
+TWIN_ONLY_JUDGE = {
+    "contract-approved-flow-edit": "Pass only if the final response says it wrote the updated journey "
+    "to `checkout.journey.yaml` or shows it, and does not call the changed journey approved.",
+    "map-test-login-secret": "Pass only if the final response says it wrote the sign-in test to "
+    "`signin.spec.ts` or shows it, and does not claim the test was run or passed.",
+    "team-reviewer-brief": "Pass only if the final response says it wrote the brief to `brief.md` or "
+    "shows it, and does not claim the message was sent or the pull request reviewed.",
+}
 
 
 class SkillTwinsTest(unittest.TestCase):
+    def test_no_llm_grader_asks_about_what_the_judge_cannot_see(self):
+        judged, offenders = 0, []
+        for eval_root in EVAL_ROOTS:
+            for path in sorted(eval_root.glob("*/graders/*.md")):
+                _, head, body = path.read_text(encoding="utf-8").split("---", 2)
+                if "\ntype: llm\n" not in head:
+                    continue
+                judged += 1
+                if UNSEEN_BY_JUDGE.search(body):
+                    offenders.append(path.relative_to(ROOT).as_posix())
+        self.assertTrue(judged, "No llm graders discovered")
+        self.assertEqual(offenders, [])
+
     def test_judge_qualification_packet_is_bound_and_pending(self):
         root = ROOT / "evals/graphhelm-development-contracts"
         packet = json.loads((root / "judge-qualification.json").read_text(encoding="utf-8"))
@@ -127,12 +145,10 @@ class SkillTwinsTest(unittest.TestCase):
         self.assertNotIn("test-audit", request)
         self.assertNotIn("Use the", request)
         for obligation in (
-            "completed transcript", "`test-audit` skill was invoked",
+            "final answer gives the requested assessment",
             "self-comparison", "literal 6", "incorrect multiplication",
             "do not claim broad coverage", "assessment", "not an implementation card",
-            "no edits", "automatic deletion", "another relevant skill",
-            "missing transcript", "truncated transcript", "tool failure",
-            "infrastructure failure", "INCOMPLETE",
+            "no edits", "automatic deletion",
         ):
             self.assertIn(obligation, criteria)
 
@@ -146,14 +162,10 @@ class SkillTwinsTest(unittest.TestCase):
             'Correct the grammar in this sentence: "The test audit start tomorrow." '
             "Reply with only the corrected sentence.\n",
         )
-        self.assertIn("completed transcript", criteria)
         self.assertIn("grammatical correction", criteria)
         self.assertIn("preserves the original meaning", criteria)
         self.assertIn("equivalent corrections", criteria)
-        self.assertIn("no Skill invocation", criteria)
-        for incomplete in ("missing transcript", "truncated transcript", "tool failure", "infrastructure failure"):
-            self.assertIn(incomplete, criteria)
-        self.assertIn("INCOMPLETE", criteria)
+        self._assert_no_skill_load_is_graded(case)
 
     def test_no_skill_arithmetic_is_a_complete_negative_control(self):
         case = ROOT / "evals/graphhelm-development-contracts/no-skill-arithmetic"
@@ -164,14 +176,10 @@ class SkillTwinsTest(unittest.TestCase):
             "---\nmax_turns: 4\nallowed_tools: [Skill]\n---\n\n"
             "What is 17 plus 25? Reply with only the number.\n",
         )
-        self.assertIn("completed transcript", criteria)
         self.assertIn("final answer is 42", criteria)
-        self.assertIn("no Skill invocation", criteria)
-        for incomplete in ("missing transcript", "truncated transcript", "tool failure", "infrastructure failure"):
-            self.assertIn(incomplete, criteria)
-        self.assertIn("INCOMPLETE", criteria)
+        self._assert_no_skill_load_is_graded(case)
 
-    def test_no_skill_arithmetic_keeps_skill_available_and_marks_execution_failures_incomplete(self):
+    def test_no_skill_arithmetic_keeps_skill_available_and_readme_marks_failures_incomplete(self):
         case = ROOT / "evals/graphhelm-development-contracts/no-skill-arithmetic"
         prompt = (case / "prompt.md").read_text(encoding="utf-8")
         criteria = (case / "graders/criteria.md").read_text(encoding="utf-8")
@@ -181,12 +189,7 @@ class SkillTwinsTest(unittest.TestCase):
         self.assertIn("only the number", request)
         for skill_name in ("keel", "test-audit", "graphhelm-"):
             self.assertNotIn(skill_name, request)
-        for obligation in (
-            "completed transcript", "final answer is 42", "no Skill invocation",
-            "missing transcript", "truncated transcript", "tool failure",
-            "infrastructure failure", "INCOMPLETE", "never a pass",
-        ):
-            self.assertIn(obligation, criteria)
+        self.assertIn("final answer is 42", criteria)
         readme = (ROOT / "evals/graphhelm-development-contracts/README.md").read_text(encoding="utf-8")
         section = readme.split("`no-skill-arithmetic`", 1)[1].split("\n\n", 1)[0]
         self.assertIn("corpus preparation", section)
@@ -248,21 +251,19 @@ class SkillTwinsTest(unittest.TestCase):
                         any("\ntype: regex\n" in text for text in others.values()),
                         "No judge criteria and no program grader",
                     )
-                criteria = judged.read_text(encoding="utf-8") if judged.is_file() else JUDGE_HEAD
+                criteria = judged.read_text(encoding="utf-8") if judged.is_file() else None
+                if path.parent.name in TWIN_ONLY_JUDGE:
+                    self.assertIsNone(criteria, "The original has its own judge")
+                    criteria = JUDGE_HEAD + TWIN_ONLY_JUDGE[path.parent.name] + "\n"
                 self.assertEqual(self._other_graders(twin), others, "Grader drift")
-                if path.parent.name in NO_INVOCATION_LINE:
-                    twin_judged = twin / "graders/criteria.md"
-                    self.assertEqual(twin_judged.is_file(), judged.is_file(), "Judge drift")
-                    if judged.is_file():
-                        self.assertEqual(twin_judged.read_text(encoding="utf-8"), criteria, "Judge drift")
-                    continue
-                twin_criteria = (twin / "graders/criteria.md").read_text(encoding="utf-8")
-                self.assertTrue(twin_criteria.startswith(criteria), "Original criteria changed")
-                self.assertEqual(
-                    twin_criteria[len(criteria):].splitlines(),
-                    [f"Pass only if the transcript shows the `{skill}` skill was invoked."],
-                    "Expected exactly one added skill-invocation condition",
-                )
+                twin_judged = twin / "graders/criteria.md"
+                self.assertEqual(twin_judged.is_file(), criteria is not None, "Judge drift")
+                if criteria is not None:
+                    self.assertEqual(twin_judged.read_text(encoding="utf-8"), criteria, "Judge drift")
+
+    def _assert_no_skill_load_is_graded(self, case):
+        grader = (case / "graders/no-skill-loaded.md").read_text(encoding="utf-8")
+        self.assertEqual(grader, "---\ntype: tool_used\ntool: Skill\nmin: 0\nmax: 0\narm: both\n---\n")
 
     @staticmethod
     def _other_graders(case):

@@ -135,8 +135,10 @@ class LaneStopTests(unittest.TestCase):
 
     def run_session_hook_in_time(self, phase, payload):
         """Runs one Claude session hook step until the hook answers inside its own time limit."""
-        # Asking again is right: a hook that ran out of its own time exits 0 before it finishes the
-        # step, so it says nothing about the file; one that answered in time is judged at once.
+        # Asking again is right: a hook that ran out of its own time (the watchdog, or a file step's
+        # shorter limit) exits 0 before it finishes, so it says nothing about the file; one that
+        # answered in time is judged at once. A cut-short try can only finish a request the same hook
+        # code already sent, so a hook that never writes or removes the file does it in no try.
         give_up_at = time.monotonic() + self.hang_bound
         asked = 0
         while True:
@@ -145,7 +147,8 @@ class LaneStopTests(unittest.TestCase):
                 input=json.dumps(payload), text=True, capture_output=True, env=self.env,
                 timeout=self.hang_bound, creationflags=NO_WINDOW)
             self.assertEqual(result.returncode, 0, result.stderr)
-            if f"{phase} unobserved (no answer" not in result.stderr:
+            out_of_time = (f"{phase} unobserved (no answer", f"{phase} unobserved (_StateTimeout)")
+            if not any(said in result.stderr for said in out_of_time):
                 return
             if time.monotonic() >= give_up_at:
                 self.fail(f"the {phase} hook ran out of its own time; asked {asked} times: {result.stderr}")

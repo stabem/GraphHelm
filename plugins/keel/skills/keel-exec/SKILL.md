@@ -43,7 +43,10 @@ Step 2, from an accepted card to a proven change. Read `KEEL.md` and the card fi
   first and say so in the pull request.
 - A file listed in `protectedPaths` of `.graphhelm/keel-guard.json` decides what passes: edit it only
   when the card names that exact path (the hook refuses the edit tools otherwise; it sees no other edit),
-  and write that path in the pull request body too, with why it changes (`keel check` refuses it otherwise).
+  and write that path in the pull request body too, with why it changes (`keel check` refuses a body without
+  the path; the reviewer reads the reason).
+- A test that gains a skip or loses assertions needs the body line `Weaker test: <path>: <why>` (`keel check`
+  refuses it otherwise).
 - Reuse what the plan found. Add only what the promise needs: no speculative option, layer or
   abstraction, and no private function that only forwards to another.
 - Apply every value in `KEEL.md` as you write: no duplicate, no dead code, inward dependencies,

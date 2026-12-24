@@ -1121,7 +1121,7 @@ fn push_unique(block: &mut Vec<String>, path: String) {
 
 /// `a/P b/P` -> `P`. Any other shape (a rename, a quoted path) returns `None`: the `---`/`+++` or
 /// `rename` lines name those sides.
-fn symmetric_header_path(rest: &str) -> Option<String> {
+pub(crate) fn symmetric_header_path(rest: &str) -> Option<String> {
     let after = rest.strip_prefix("a/")?;
     let length = after.len().checked_sub(3)?;
     if length % 2 != 0 {
@@ -1221,7 +1221,7 @@ fn is_protected(path: &str, protected: &[String]) -> bool {
 /// The paths one entry may stand for. A quoted header is kept as written by `changed_paths`, so its
 /// quoted parts are read here, escapes left as they are. A part is read as it stands and without an
 /// `a/` or `b/` side: a `rename` line has none, so there such a folder is a real one.
-fn spellings(path: &str) -> Vec<&str> {
+pub(crate) fn spellings(path: &str) -> Vec<&str> {
     if !path.starts_with('"') {
         return vec![path];
     }
@@ -1250,7 +1250,7 @@ fn spellings(path: &str) -> Vec<&str> {
 
 /// `body` without its HTML comments, which the rendered page does not show. One that is never closed
 /// hides the rest.
-fn shown(body: &str) -> String {
+pub(crate) fn shown(body: &str) -> String {
     let mut shown = String::new();
     let mut rest = body;
     while let Some((before, comment)) = rest.split_once("<!--") {
@@ -1259,6 +1259,18 @@ fn shown(body: &str) -> String {
     }
     shown.push_str(rest);
     shown
+}
+
+/// What a refusal adds when a comment left open is why the body does not show the line it asks for.
+pub(crate) fn unclosed_comment_note(body: &str) -> &'static str {
+    let open = body
+        .rsplit_once("<!--")
+        .is_some_and(|(_, after)| !after.contains("-->"));
+    if open {
+        " (the body opens an HTML comment that is never closed, which hides the rest of it)"
+    } else {
+        ""
+    }
 }
 
 /// Whether `body` holds `path` as a whole path: no path character beside it, a sentence's full stop
@@ -1283,7 +1295,7 @@ pub fn check_protected_named(
     protected: &[String],
     body: &str,
 ) -> Vec<Finding> {
-    let body = shown(body);
+    let (body, note) = (shown(body), unclosed_comment_note(body));
     let unnamed: BTreeSet<&str> = changed
         .iter()
         .flat_map(|entry| spellings(&entry.path))
@@ -1296,7 +1308,7 @@ pub fn check_protected_named(
             path: Some(path.to_owned()),
             detail: format!(
                 "it decides what passes: write `{path}` in the pull request body and say why it \
-                 changes"
+                 changes{note}"
             ),
             blocking: true,
         })
@@ -1376,6 +1388,10 @@ pub(crate) struct DiffFile {
     /// Added and context lines in order, with a leading marker `+` or ` ` so manifest section
     /// tracking can see headings that were not themselves added.
     pub(crate) added_with_context: Vec<String>,
+    /// The `---` side: the name a deleted or renamed file had at the base.
+    pub(crate) old_path: Option<String>,
+    /// Removed lines, without the leading `-`.
+    pub(crate) removed: Vec<String>,
 }
 
 #[cfg(test)]
@@ -1390,18 +1406,27 @@ pub(crate) fn parse(diff: &str) -> Vec<DiffFile> {
     let mut files: Vec<DiffFile> = Vec::new();
     let mut pending_new = false;
     let mut in_hunk = false;
-    for raw in diff.lines() {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
+    let mut old_path = None;
+    // The lines the open hunk still owes each side, `(old, new)`, as its `@@` header counts them.
+    let mut left = (0_usize, 0_usize);
+    let lines: Vec<&str> = diff
+        .lines()
+        .map(|raw| raw.strip_suffix('\r').unwrap_or(raw))
+        .collect();
+    for (index, &line) in lines.iter().enumerate() {
         if line.starts_with("diff --git ") {
             pending_new = false;
             in_hunk = false;
             continue;
         }
-        if line.starts_with("new file mode") || line == "--- /dev/null" {
+        if in_hunk && is_file_header(&lines[index..], left) {
+            in_hunk = false;
+        }
+        if line.starts_with("new file mode") || !in_hunk && line == "--- /dev/null" {
             pending_new = true;
             continue;
         }
-        if let Some(path) = line.strip_prefix("+++ ") {
+        if !in_hunk && let Some(path) = line.strip_prefix("+++ ") {
             let path = path.strip_prefix("b/").unwrap_or(path);
             let path = path.split('\t').next().unwrap_or(path).to_owned();
             files.push(DiffFile {
@@ -1409,19 +1434,31 @@ pub(crate) fn parse(diff: &str) -> Vec<DiffFile> {
                 is_new: pending_new,
                 added: Vec::new(),
                 added_with_context: Vec::new(),
+                old_path: old_path.take(),
+                removed: Vec::new(),
             });
             in_hunk = false;
             continue;
         }
-        if line.starts_with("--- ") {
+        if !in_hunk && let Some(path) = line.strip_prefix("--- ") {
+            let path = path.strip_prefix("a/").unwrap_or(path);
+            old_path = path.split('\t').next().map(str::to_owned);
             continue;
         }
         if line.starts_with("@@") {
             in_hunk = true;
+            left = hunk_counts(line);
             continue;
         }
         if !in_hunk {
             continue;
+        }
+        // A line past the counts is still read as content: a cut or edited hunk hides nothing.
+        match line.chars().next() {
+            Some('+') => left.1 = left.1.saturating_sub(1),
+            Some('-') => left.0 = left.0.saturating_sub(1),
+            Some(' ') | None => left = (left.0.saturating_sub(1), left.1.saturating_sub(1)),
+            _ => {}
         }
         let Some(file) = files.last_mut() else {
             continue;
@@ -1429,6 +1466,8 @@ pub(crate) fn parse(diff: &str) -> Vec<DiffFile> {
         if let Some(added) = line.strip_prefix('+') {
             file.added.push(added.to_owned());
             file.added_with_context.push(format!("+{added}"));
+        } else if let Some(removed) = line.strip_prefix('-') {
+            file.removed.push(removed.to_owned());
         } else if let Some(context) = line.strip_prefix(' ') {
             file.added_with_context.push(format!(" {context}"));
         } else if line.is_empty() {
@@ -1436,6 +1475,30 @@ pub(crate) fn parse(diff: &str) -> Vec<DiffFile> {
         }
     }
     files
+}
+
+/// The line counts of `@@ -a,b +c,d @@` as `(b, d)`; a missing count is 1.
+fn hunk_counts(header: &str) -> (usize, usize) {
+    let side = |mark: char| {
+        header
+            .split_whitespace()
+            .find_map(|part| part.strip_prefix(mark))
+            .map_or(0, |range| {
+                range
+                    .split_once(',')
+                    .map_or(1, |(_, count)| count.parse().unwrap_or(0))
+            })
+    };
+    (side('-'), side('+'))
+}
+
+/// Whether the lines at the head of `rest`, met inside a hunk, are the next file's headers: a
+/// `---`, `+++`, `@@` run, unless the hunk's counts say the first two are its last two lines.
+/// Every other `--- ` or `+++ ` inside a hunk is content.
+fn is_file_header(rest: &[&str], left: (usize, usize)) -> bool {
+    matches!(rest, [old, new, hunk, ..]
+        if old.starts_with("--- ") && new.starts_with("+++ ") && hunk.starts_with("@@"))
+        && left != (1, 1)
 }
 
 #[derive(Clone, Copy)]

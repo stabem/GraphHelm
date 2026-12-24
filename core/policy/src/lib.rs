@@ -9,6 +9,7 @@ pub mod keel_deps;
 pub mod keel_lines;
 pub mod keel_plan;
 pub mod keel_prove;
+pub mod keel_weaker;
 
 pub use code_contract::{
     CodeRuleSpec, Dominance, ResolutionRefusal, ResolvedCodeContract, RuleRecord, dominance,

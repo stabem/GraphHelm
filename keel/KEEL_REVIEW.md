@@ -58,7 +58,7 @@ review subagents' cache writes there).
    blocking `keel.card.body_unread` means the body rules (identity line, skills line, declared
    skills) did not run, and the check does not pass: rerun with `--body` before approving.
 3. **List only the values in `KEEL.md` that do not hold** on the diff, plus every value the
-   card's risk row names, whether it holds or not. A value marked `to build` is checked by reading.
+   card's risk row names, whether it holds or not. A value marked `review` is checked by reading.
 4. **Check every exception** the change adds: is the reason true, and does it expire? Refuse one
    that excuses a value instead of a constraint.
 5. **Measure any promised gain live**, before and after, under the same condition, enough runs to

@@ -15,6 +15,7 @@
     "core/policy/src/keel_lines.rs",
     "core/policy/src/keel_plan.rs",
     "core/policy/src/keel_prove.rs",
+    "core/policy/src/keel_weaker.rs",
     "apps/cli/src/commands/keel.rs",
     "apps/cli/src/commands/keel_deps.rs",
     "apps/cli/src/commands/keel_guard.rs",

@@ -52,14 +52,14 @@ pub struct LineReport {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Language {
+pub(crate) enum Language {
     Rust,
     TypeScript,
     Python,
 }
 
 impl Language {
-    fn of(path: &str) -> Option<Self> {
+    pub(crate) fn of(path: &str) -> Option<Self> {
         match path.rsplit('.').next()? {
             "rs" => Some(Self::Rust),
             "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => Some(Self::TypeScript),
@@ -639,7 +639,7 @@ fn any_type(code: &str) -> bool {
 }
 
 /// `code` without its `/* .. */` comments; one left open ends the line.
-fn without_block_comments(code: &str) -> String {
+pub(crate) fn without_block_comments(code: &str) -> String {
     let mut out = String::with_capacity(code.len());
     let mut rest = code;
     while let Some((head, comment)) = rest.split_once("/*") {
@@ -764,7 +764,7 @@ fn cfg_test_lines(lines: &[&str]) -> Vec<bool> {
 
 /// The line with its string literals emptied and its trailing comment removed, so a pattern
 /// inside a string or a comment is not a finding.
-fn strip(language: Language, line: &str) -> String {
+pub(crate) fn strip(language: Language, line: &str) -> String {
     let comment = match language {
         Language::Python => "#",
         Language::Rust | Language::TypeScript => "//",

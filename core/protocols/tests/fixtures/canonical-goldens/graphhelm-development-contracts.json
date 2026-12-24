@@ -1,7 +1,7 @@
 {
   "extensions/builtin/graphhelm-development-contracts/.claude-plugin/plugin.json": "bdf6e5b2e534236237f22aeafc975774d408a626c9139b11295c210ffec0fd8f",
   "extensions/builtin/graphhelm-development-contracts/.codex-plugin/plugin.json": "d6db2aa74b3b0b2ea1c5b3e8d6072f55296017a388a7e50ee727ae6d201e01de",
-  "extensions/builtin/graphhelm-development-contracts/extension.json": "9c4096e5d9495e33959e33e4ae904cbaf173d5dfad6d0ca7f35fa2529dcf7c62",
+  "extensions/builtin/graphhelm-development-contracts/extension.json": "6de234dcf79ee217235fa7a865724010a58f781f0e7a11f629ebf466bfb62d33",
   "extensions/builtin/graphhelm-development-contracts/fixtures/context/citation-belongs-to-another-capsule.json": "69876ac7ea400d83a2f8b694c428d0bace3770c8cecb8e9df22c41730d58fd88",
   "extensions/builtin/graphhelm-development-contracts/fixtures/context/citation-resolves-to-no-item.json": "2e74b7e3d365b9542cc2f9b9fe3a2cbe4976f3880f2d9b7fd4d0f40e3dd7fd27",
   "extensions/builtin/graphhelm-development-contracts/fixtures/context/required-citation-missing.json": "3d3cbf29c2dcd85df94c36e1c247346e0295b5325e3551efe2b9d4dc33860dfe",
@@ -67,7 +67,7 @@
   "extensions/builtin/graphhelm-development-contracts/schemas/owner-output-policy.schema.json": "e280ef2bb858bcd77c980ec6dcc814f71c3c3f7c8248b0308a861470956b2229",
   "extensions/builtin/graphhelm-development-contracts/schemas/retrieval-admission-policy.schema.json": "b3ac428af3da243efba1203675c23705cd8307d91eb920c59d05a6049ca16aff",
   "extensions/builtin/graphhelm-development-contracts/schemas/retrieval-coverage-receipt.schema.json": "dcee0f731b18a6a99d47723cf85cfe8c2494c6d9a1476d32e48cafa31779a2cb",
-  "extensions/builtin/graphhelm-development-contracts/schemas/task-event.schema.json": "343a6d30dd1647e345e9ca760ad38e28137be684ca5f10bd01a847ff25395a4e",
+  "extensions/builtin/graphhelm-development-contracts/schemas/task-event.schema.json": "bfe5095eae507ddd4904723186795a07f98ad805ff3affc095e20046d84f8f1a",
   "extensions/builtin/graphhelm-development-contracts/schemas/task-plan.schema.json": "0115d9b18bd1148d1f9054d419662767bbf32e3cbc1a8fd98f9e4a3a365f4ba3",
   "extensions/builtin/graphhelm-development-contracts/schemas/token-efficiency-evaluator.schema.json": "1bde4790162d21917b754785541a1e08ff770c7e1d663dd4e239cbd934f22b05"
 }

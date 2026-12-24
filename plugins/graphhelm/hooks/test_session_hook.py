@@ -1604,10 +1604,10 @@ class SessionHookTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("graphhelm-probe-exit", result.stderr)
 
-    def run_hook_timed(self, phase):
+    def run_hook_timed(self, phase, host="claude"):
         """#2367: the hook itself ended the hang: an exit mark, or the backstop dump, no later than
         the backstop's moment after the first line. Never timed from spawn."""
-        result = self.run_hook(phase)
+        result = self.run_hook(phase, host=host)
         self.assertIsNotNone(self.last_exit, f"{phase}: the hook made no exit request:\n{result.stderr}")
         path, first_to_exit = self.last_exit
         if path != "backstop":
@@ -2225,13 +2225,9 @@ class SessionHookTests(unittest.TestCase):
         end = self.run_hook_timed("end")
         self.assertEqual((end.returncode, end.stdout), (0, ""))
         self.assertIn("end unobserved (no answer 6 s after the first line)", end.stderr)
-        # The staged hang makes the hook use its whole own limit, so what `deadline` adds to that limit is
-        # all a slow start gets: give it room. A hook that never leaves is still red (the hang is 120 s).
-        portable = subprocess.run(
-            [sys.executable, str(SCRIPT), "end", "--host", "third-party-agent"],
-            input=json.dumps({"hook_event_name": "SessionEnd", "session_id": "session-123"}),
-            text=True, capture_output=True, env=self.env, timeout=deadline(30), check=False, creationflags=NO_WINDOW)
+        portable = self.run_hook_timed("end", host="third-party-agent")
         self.assertEqual(portable.returncode, 0, portable.stderr)
+        self.assertIn("end unobserved (no answer 6 s after the first line)", portable.stderr)
         self.assertEqual(json.loads(portable.stdout)["activation"], "unobserved")
         self.assertEqual(json.loads(portable.stdout)["delivery"], "unobserved")
         self.assertEqual([r for r in RuntimeHandler.requests if r[0] == "POST"], [])

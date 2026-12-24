@@ -1,6 +1,6 @@
 ---
 name: journey-map
-description: "Map user journeys into an existing project from zero: discover its screens from route definitions, draft 3-5 journey flows (.graphhelm/journeys/<id>.journey.yaml) with screens and scope, validate and compile them, hand approval to the owner, bootstrap the Playwright observer, scaffold one test per step, and record the first capture baseline. Use when a project has code and users but no .graphhelm/journeys/ yet."
+description: "Use when a project has no journeys yet and you want them written, like 'map the user journeys of this app', or when some screens have no journey. Leaves draft journey files in .graphhelm/journeys/ for approval (never by their author), one test per step and a first screenshot baseline, not proof that they work. To check that mapped journeys still work, use journey-prove; for one new behaviour on an already mapped project, use journey-contract."
 ---
 
 # Journey map

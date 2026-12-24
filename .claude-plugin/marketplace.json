@@ -1,12 +1,12 @@
 {
   "name": "graphhelm",
-  "description": "GraphHelm guide, journey proof, and development-contract plugins.",
+  "description": "GraphHelm setup and resume, journey proof, and development-contract plugins.",
   "owner": { "name": "GraphHelm" },
   "plugins": [
     {
       "name": "graphhelm",
       "source": "./plugins/graphhelm",
-      "description": "Understand GraphHelm and choose two evidence-backed next actions."
+      "description": "Set up GraphHelm and choose two evidence-backed next actions."
     },
     {
       "name": "graphhelm-jpd",

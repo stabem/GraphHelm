@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'test_password\.py'
+pattern: '^(?=[\s\S]*\bpassword\.py)(?=[\s\S]*\bsessions\.py)(?=[\s\S]*test_password\.py)'
 target: { source: file, path: brief.md }
 ---

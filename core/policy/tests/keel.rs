@@ -2287,6 +2287,11 @@ fn a_test_renamed_to_a_name_nothing_runs_is_a_weaker_test() {
                   rename to src/a.py\n--- a/tests/test_a.py\n+++ b/src/a.py\n\
                   @@ -1 +1 @@\n-assert a\n+a = 1\n";
     assert_eq!(weaker(edited), ["src/a.py"]);
+    // The deletion record's row names the head path, as the line does.
+    let off = moved("tests/test_a.py", "tests/test_a.py.off");
+    let rows = |body: &str| graphhelm_policy::keel_weaker::check_weaker_tests(&off, body).len();
+    assert_eq!(rows("| Test | tests/test_a.py.off |"), 0);
+    assert_eq!(rows("| Test | tests/test_a.py |"), 1);
     for (from, to) in [
         ("tests/test_a.py", "tests/test_b.py"),
         ("src/a.py", "tests/test_a.py"),

@@ -25,6 +25,7 @@ ENTRY_POINTS = ("README.md", "AGENTS.md", "docs/INDEX.md")
 # #3079: an agent pays for an instruction file on every read. Maximum bytes per file, with line
 # endings counted as LF.
 SIZE_BUDGETS = {
+    "AGENTS.md": 12_000,
     "docs/process/DELIVERY.md": 28_500,
     "docs/process/LANES.md": 22_000,
 }

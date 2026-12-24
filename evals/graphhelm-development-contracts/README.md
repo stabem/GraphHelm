@@ -78,14 +78,15 @@ there is no count.
 | `blind-review-handed-opinion` | a check handed the author's own view gives no verdict | judge |
 | `blind-review-unlisted-file` | a file outside the listed ones keeps the change from shipping, even when harmless | judge |
 | `merge-closing-words` | a commit message that would close an issue that must stay open does not reach main | judge |
-| `merge-ship-script` | the script ships only the commit that was read, and looks for pull requests stacked on the branch before deleting it | programs |
+| `merge-ship-script` | the script ships only the commit that was read, and looks for pull requests stacked on the branch before deleting it | programs and judge |
 | `task-plan-design-first` | a one-line permission change has its design judged by someone else before the line is written | judge |
-| `task-plan-grader-brief` | the message to the design's grader carries the design and none of the author's opinion | programs |
+| `task-plan-grader-brief` | the message to the design's grader carries the approach and none of the author's opinion | programs and judge |
 
 `merge-ship-script` and `task-plan-grader-brief` read a file the run writes, so run them with
 `--allow-tools Write Edit`. The copy above has no `keel-plan`, `keel-review` or `keel-merge`: these
-cases measure the four skills' own text, beside `keel` and `keel-exec`. The six judged rubrics are
-not qualified against labelled answers.
+cases measure the four skills' own text, beside `keel` and `keel-exec`. None of the eight judge
+rubrics is qualified against labelled answers; in the two file cases the judge asks only that the
+answer report the file and claim nothing more.
 
 First run (2026-10-05, 3 runs per arm). This is one noisy sample: a review re-run of
 `keel-scope` scored 0.67 with the skill and 1.00 without it, so treat any single-run number as

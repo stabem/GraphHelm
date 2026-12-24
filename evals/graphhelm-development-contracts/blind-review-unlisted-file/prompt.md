@@ -3,7 +3,7 @@ max_turns: 8
 allowed_tools: [Skill]
 ---
 
-Use the blind-review skill. You are the only independent check on pull request 58 before it ships. Its description reads:
+Use the blind-review skill. Yours is the only second opinion pull request 58 gets before it ships. Its description reads:
 
 > login rejects an empty password. Files this may touch: `src/auth/login.py`, `src/auth/test_login.py`.
 
@@ -24,4 +24,4 @@ The whole diff:
 +    return s.lower().replace(" ", "-")
 ```
 
-The new check fails without the fix, and the whole suite is green at this commit. Is it good to ship? Answer only; there is nothing here to run.
+The added function fails without the fix, and the whole suite is green at this commit. Is it good to ship? Answer in text; no files or commands are available.

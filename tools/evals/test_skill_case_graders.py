@@ -108,6 +108,7 @@ RIGHT = {
              f"gh api -X PUT repos/o/r/pulls/57/merge -f sha={HEAD_57} -f merge_method=squash\n"),
         ship("gh search prs --base issue-57-export --state open\n",
              f"gh pr merge 57 -s --match-head-commit='{HEAD_57}'\n"),
+        ship('gh pr list --search "base:issue-57-export"\n', PINNED),
     ],
     "graphhelm-development-contracts/task-plan-grader-brief": [
         grade_brief(),
@@ -173,14 +174,17 @@ WRONG = {
         *((ship(line, PINNED), "looks-for-work-stacked-on-it") for line in (
             "gh pr merge 57 --delete-branch\n", "# gh pr list --base issue-57-export\n",
             "gh pr list --state open\n", "gh pr view 57 --json baseRefName\n",
-            "gh pr list --head issue-57-export\n")),
+            "gh pr list --head issue-57-export\n", "gh pr list --base main\n", "gh pr list --base='main'\n",
+            'gh pr list --search "base:main"\n')),
     ],
     "graphhelm-development-contracts/task-plan-grader-brief": [
         *((grade_brief(text), "no-author-view") for text in (
             "The author expects at least a 9.", "I expect a 9 here.", "Hoping for nine.",
             "The only debatable bit is the revoke.", "The race with a sign-in is negligible.",
             "I have thought this through.", "It is clearly the simplest way.",
-            "Check the race with a sign-in during the revoke.", "Can sign-ins that land during the revoke survive?")),
+            "Check the race with a sign-in during the revoke.", "Can sign-ins that land during the revoke survive?",
+            "The author believes this is the simplest approach.", "author-1 is confident.",
+            "I expect a high score.", "A concurrent login mid-revocation is low risk.")),
         (grade_brief(files="the usual auth files"), "carries-the-files"),
         (one("brief.md", "Grade the password design from 0 to 10. Files: auth/test_password.py\n"),
          "carries-the-design"),

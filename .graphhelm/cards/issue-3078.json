@@ -19,7 +19,8 @@
     "evals/graphhelm-development-contracts/task-plan-design-first-unprompted",
     "evals/graphhelm-development-contracts/task-plan-grader-brief",
     "evals/graphhelm-development-contracts/task-plan-grader-brief-unprompted",
-    "tools/evals/test_skill_case_graders.py"
+    "tools/evals/test_skill_case_graders.py",
+    "tools/evals/test_skill_twins.py"
   ],
   "proof": "python -B -m unittest tools/evals/test_skill_case_graders.py tools/evals/test_skill_twins.py",
   "journeys": []

@@ -1,7 +1,7 @@
 {
   "extensions/builtin/graphhelm-development-contracts/.claude-plugin/plugin.json": "bdf6e5b2e534236237f22aeafc975774d408a626c9139b11295c210ffec0fd8f",
   "extensions/builtin/graphhelm-development-contracts/.codex-plugin/plugin.json": "d6db2aa74b3b0b2ea1c5b3e8d6072f55296017a388a7e50ee727ae6d201e01de",
-  "extensions/builtin/graphhelm-development-contracts/extension.json": "6de234dcf79ee217235fa7a865724010a58f781f0e7a11f629ebf466bfb62d33",
+  "extensions/builtin/graphhelm-development-contracts/extension.json": "6528ef8d95130e70672f6e2132c685b128fce0f4f850fdb6e4f5162f128004dd",
   "extensions/builtin/graphhelm-development-contracts/fixtures/context/citation-belongs-to-another-capsule.json": "69876ac7ea400d83a2f8b694c428d0bace3770c8cecb8e9df22c41730d58fd88",
   "extensions/builtin/graphhelm-development-contracts/fixtures/context/citation-resolves-to-no-item.json": "2e74b7e3d365b9542cc2f9b9fe3a2cbe4976f3880f2d9b7fd4d0f40e3dd7fd27",
   "extensions/builtin/graphhelm-development-contracts/fixtures/context/required-citation-missing.json": "3d3cbf29c2dcd85df94c36e1c247346e0295b5325e3551efe2b9d4dc33860dfe",

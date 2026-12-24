@@ -1003,7 +1003,7 @@
           "id": "skill/journey-contract",
           "kind": "skill",
           "path": "skills/journey-contract/SKILL.md",
-          "sha256": "sha256:6ad5a6d3e91364f8960a3c9bc202ecd573a60d5f7da106861ad11e60bef9e9df",
+          "sha256": "sha256:4b205cf45dde16cdc35912fe4b795049a2f7b9e6c659ae7db3014d44d055d1e3",
           "effects": [
             "artifact.local.write",
             "artifact.propose",
@@ -1036,7 +1036,7 @@
           "id": "skill/journey-map",
           "kind": "skill",
           "path": "skills/journey-map/SKILL.md",
-          "sha256": "sha256:f3ac5ede66cfca0e77487b08af61faf20db55a91c3cc72ad248fe3655a19e169",
+          "sha256": "sha256:8c1f72f54b5ea72bc01765abc7c0756da8b24258bb07457e03017c2393227be4",
           "effects": [
             "artifact.local.write",
             "artifact.propose"
@@ -1061,7 +1061,7 @@
           "id": "skill/journey-prove",
           "kind": "skill",
           "path": "skills/journey-prove/SKILL.md",
-          "sha256": "sha256:8527322c6c2d700cf751413b1ac06e1986204162432bfc20962e39a99650d2c1",
+          "sha256": "sha256:5b9751f1a1a56bb65b9f02f351867754287693ce3eaaa0da5db66d8888962a15",
           "effects": [
             "artifact.local.write",
             "artifact.propose"

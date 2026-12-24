@@ -195,10 +195,12 @@ folder) with `git rev-parse origin/main` of `stabem/GraphHelm`.
 
 In the new session, the first context line says `GraphHelm FRESH` when the briefing was read, or `briefing deferred (slow host)` when the host was too slow to read it in time.
 
-The main plugin brings the `graphhelm-guide`, `graphhelm-setup` and `graphhelm-resume` skills; the
-`keel` plugin brings the Keel skills, its three agents and its hooks. In Claude Code it also registers the main `graphhelm` MCP server; in Codex it does not, so step 6b
-is required there. It does **not** install the CLI or start the Runtime: steps 2 and 4 do that. The hooks companion's task-handoff MCP is a separate
-surface; it does not replace the main Runtime tools.
+The main `graphhelm` plugin brings the skills in
+[`plugins/graphhelm/skills/`](plugins/graphhelm/skills/); the `keel` plugin brings the Keel skills,
+its three agents and its hooks. In Claude Code the `graphhelm` plugin also registers the main
+`graphhelm` MCP server; in Codex it does not, so step 6b is required there. It does **not** install
+the CLI or start the Runtime: steps 2 and 4 do that. The hooks companion's task-handoff MCP is a
+separate surface; it does not replace the main Runtime tools.
 
 ### Journey review in the Claude Code chat
 

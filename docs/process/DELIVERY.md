@@ -277,7 +277,7 @@ which the Runtime validates:
 | open the PR (§3), and **again after every push** to it | `task.pr_opened` | `pr`, `headSha`, `journeys`, `lane`, optional `repo` |
 | ask a reviewer (§4) | `task.review_assigned` | `pr`, `headSha`, `reviewer`, `ordinal` (1 or 2) |
 | post the verdict (§4) | `task.review_verdict` | `pr`, `headSha`, `reviewer`, `verdict`, `commentUrl` |
-| report a deliberate current-review wait or resume | `task.review_activity` | `repo`, `pr`, full `headSha`, `reviewer` (the signer), current `reviewContextSequence`, a newer `revision`, `activity` (`waiting` with a one-line `reason`, or `resumed` without). Never renews a lease or changes verdict or owner |
+| report current-review start, wait or resume | `task.review_activity` | `repo`, `pr`, full `headSha`, `reviewer` (the signer), current `reviewContextSequence`, a newer `revision`, `activity` (`waiting` with a one-line `reason`; `started` or `resumed` without). Never renews a lease or changes verdict or owner |
 | merge and read what landed (§5) | `task.merged` | `pr`, `mergeSha`, `closes` (exactly the issues the squash closed), `merger` |
 | a PR closed without a merge (the Stop reconciler records it; by hand only to repair) | `task.closed` | `pr`, `reason` (`superseded` or `abandoned`), `by` (the superseding PR, or the PR itself) |
 | grade the design, once per round, when the plan says `critic: design` | `task.critic_verdict` | `round`, `score`, `passScore`, `maxRounds`, `verdict`, `designRef`, `lane`, `reasons` |

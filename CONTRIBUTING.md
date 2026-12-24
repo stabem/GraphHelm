@@ -30,8 +30,12 @@ GraphHelm does not use hosted GitHub Actions as its CI system. Run the tests the
 and list each command and result in the pull request. For a documentation-only change, inspect
 the changed text and check links and whitespace. A Rust code change also requires formatting
 and Clippy on the touched crates; see [the delivery process](docs/process/DELIVERY.md) for the
-exact commands and review rules. There is no gate script to run: the gate runner was retired
-on 2026-09-24 and deleted in #1204.
+exact commands and review rules.
+
+The reached tests also run by themselves on the pull request's head. The result is the commit
+status `graphhelm/reached-tests`, and the merge command reads it. A head from another repository
+(a fork) gets no status until a maintainer starts it. For the rest, see "Pull request status" in
+[the delivery process](docs/process/DELIVERY.md).
 
 Do not enable or run GitHub Actions. Local, change-directed evidence is the source of truth for
 validation.

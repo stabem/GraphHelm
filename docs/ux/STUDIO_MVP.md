@@ -149,7 +149,7 @@ as a claim the evidence repeats.
 
 ## 7. Known limits
 
-- **The Studio's tests are run by hand.** There is no gate (retired 2026-09-24; its runner, which had an `apps/studio (npm)` stage, was deleted in #1204). Run `npx vitest run` and `npx tsc -b` from `apps/studio` and list the results in the PR body.
+- **The Studio's tests run by themselves on a pull request.** When a change reaches `apps/studio`, the reached plan runs its `vitest` suite and `tsc -b`, and the result shows in the `graphhelm/reached-tests` status. While working, run `npx vitest run` and `npx tsc -b` from `apps/studio` and list the results in the PR body.
 - **`resume` needs a graph file path on the Runtime host.** The Studio relays it and never reads
   it, which is the correct security posture and also means the operator must know the Runtime's
   working directory. There is no server-side "resume from the graph you started with" verb to

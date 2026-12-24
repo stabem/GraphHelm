@@ -3533,3 +3533,70 @@ fn every_keel_check_source_is_on_the_protected_list() {
         }
     }
 }
+
+const CHECKS: &str = "#[test]\nfn holds() {\n    assert_eq!(2 + 2, 4);\n}\n";
+const SKIPPED: &str = "#[test]\n#[ignore]\nfn holds() {\n    assert_eq!(2 + 2, 4);\n}\n";
+const BARE: &str = "#[test]\nfn holds() {}\n";
+
+/// The exit code and each `keel.test.weakened` finding as `(path, detail)` on `HEAD~1..HEAD`, for a
+/// pull request body that says `text`.
+fn weakened(repo: &Path, text: &str) -> (i32, Vec<(String, String)>) {
+    let scratch = tempfile::tempdir().unwrap();
+    let card = card(scratch.path(), &["tests", "src"]);
+    let body = scratch.path().join("pr-body.md");
+    fs::write(
+        &body,
+        format!("Session: Author [2ba4e9] \u{b7} Head: 0123abcd\nSkills: keel:keel\n{text}\n"),
+    )
+    .unwrap();
+    let (code, reply) = run_with_body(repo, &card, &body);
+    let findings = reply["data"]["findings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"))
+        .iter()
+        .filter(|finding| finding["rule"] == "keel.test.weakened")
+        .map(|finding| {
+            assert_eq!(finding["blocking"], true, "{finding}");
+            let text = |key: &str| finding[key].as_str().unwrap_or_default().to_owned();
+            (text("path"), text("detail"))
+        })
+        .collect();
+    (code, findings)
+}
+
+#[test]
+fn a_weaker_test_is_refused_until_the_body_says_why() {
+    let repo = manifests(
+        &[("tests/a.rs", CHECKS), ("tests/b.rs", CHECKS)],
+        &[("tests/a.rs", SKIPPED), ("tests/b.rs", BARE)],
+    );
+    let (code, found) = weakened(repo.path(), "Tidies tests/a.rs and tests/b.rs.");
+    assert_eq!(code, 2);
+    let paths: Vec<&str> = found.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(paths, ["tests/a.rs", "tests/b.rs"]);
+    assert!(
+        found[0].1.contains("Weaker test: tests/a.rs:"),
+        "{}",
+        found[0].1
+    );
+    let said = "Weaker test: tests/a.rs: flaky, see the issue\nWeaker test: `tests/b.rs`: moved";
+    assert_eq!(weakened(repo.path(), said), (0, Vec::new()));
+    let scratch = tempfile::tempdir().unwrap();
+    let (_, reply) = run(repo.path(), Some(&card(scratch.path(), &["tests", "src"])));
+    assert_eq!(codes(&reply), vec!["keel.card.body_unread"], "{reply}");
+}
+
+/// The diff the check reads has the old side of a deleted or renamed file.
+#[test]
+fn a_deleted_and_a_renamed_test_file_are_judged_from_a_real_diff() {
+    let other = "fn other() {\n    assert!(true);\n}\n";
+    let repo = manifests(&[("tests/gone.rs", other), ("tests/old.rs", CHECKS)], &[]);
+    git(repo.path(), &["rm", "-q", "tests/gone.rs"]);
+    git(repo.path(), &["mv", "tests/old.rs", "tests/new.rs"]);
+    fs::write(repo.path().join("tests/new.rs"), SKIPPED).unwrap();
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "-q", "-m", "weaker"]);
+    let (_, found) = weakened(repo.path(), "Tidies.");
+    let paths: Vec<&str> = found.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(paths, ["tests/gone.rs", "tests/new.rs"]);
+}

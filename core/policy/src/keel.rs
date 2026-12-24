@@ -1221,7 +1221,7 @@ fn is_protected(path: &str, protected: &[String]) -> bool {
 /// The paths one entry may stand for. A quoted header is kept as written by `changed_paths`, so its
 /// quoted parts are read here, escapes left as they are. A part is read as it stands and without an
 /// `a/` or `b/` side: a `rename` line has none, so there such a folder is a real one.
-fn spellings(path: &str) -> Vec<&str> {
+pub(crate) fn spellings(path: &str) -> Vec<&str> {
     if !path.starts_with('"') {
         return vec![path];
     }
@@ -1250,7 +1250,7 @@ fn spellings(path: &str) -> Vec<&str> {
 
 /// `body` without its HTML comments, which the rendered page does not show. One that is never closed
 /// hides the rest.
-fn shown(body: &str) -> String {
+pub(crate) fn shown(body: &str) -> String {
     let mut shown = String::new();
     let mut rest = body;
     while let Some((before, comment)) = rest.split_once("<!--") {
@@ -1259,6 +1259,18 @@ fn shown(body: &str) -> String {
     }
     shown.push_str(rest);
     shown
+}
+
+/// What a refusal adds when a comment left open is why the body does not show the line it asks for.
+pub(crate) fn unclosed_comment_note(body: &str) -> &'static str {
+    let open = body
+        .rsplit_once("<!--")
+        .is_some_and(|(_, after)| !after.contains("-->"));
+    if open {
+        " (the body opens an HTML comment that is never closed, which hides the rest of it)"
+    } else {
+        ""
+    }
 }
 
 /// Whether `body` holds `path` as a whole path: no path character beside it, a sentence's full stop
@@ -1283,7 +1295,7 @@ pub fn check_protected_named(
     protected: &[String],
     body: &str,
 ) -> Vec<Finding> {
-    let body = shown(body);
+    let (body, note) = (shown(body), unclosed_comment_note(body));
     let unnamed: BTreeSet<&str> = changed
         .iter()
         .flat_map(|entry| spellings(&entry.path))
@@ -1296,7 +1308,7 @@ pub fn check_protected_named(
             path: Some(path.to_owned()),
             detail: format!(
                 "it decides what passes: write `{path}` in the pull request body and say why it \
-                 changes"
+                 changes{note}"
             ),
             blocking: true,
         })
@@ -1376,6 +1388,10 @@ pub(crate) struct DiffFile {
     /// Added and context lines in order, with a leading marker `+` or ` ` so manifest section
     /// tracking can see headings that were not themselves added.
     pub(crate) added_with_context: Vec<String>,
+    /// The `---` side: the name a deleted or renamed file had at the base.
+    pub(crate) old_path: Option<String>,
+    /// Removed lines, without the leading `-`.
+    pub(crate) removed: Vec<String>,
 }
 
 #[cfg(test)]
@@ -1390,6 +1406,7 @@ pub(crate) fn parse(diff: &str) -> Vec<DiffFile> {
     let mut files: Vec<DiffFile> = Vec::new();
     let mut pending_new = false;
     let mut in_hunk = false;
+    let mut old_path = None;
     for raw in diff.lines() {
         let line = raw.strip_suffix('\r').unwrap_or(raw);
         if line.starts_with("diff --git ") {
@@ -1409,11 +1426,15 @@ pub(crate) fn parse(diff: &str) -> Vec<DiffFile> {
                 is_new: pending_new,
                 added: Vec::new(),
                 added_with_context: Vec::new(),
+                old_path: old_path.take(),
+                removed: Vec::new(),
             });
             in_hunk = false;
             continue;
         }
-        if line.starts_with("--- ") {
+        if !in_hunk && let Some(path) = line.strip_prefix("--- ") {
+            let path = path.strip_prefix("a/").unwrap_or(path);
+            old_path = path.split('\t').next().map(str::to_owned);
             continue;
         }
         if line.starts_with("@@") {
@@ -1429,6 +1450,8 @@ pub(crate) fn parse(diff: &str) -> Vec<DiffFile> {
         if let Some(added) = line.strip_prefix('+') {
             file.added.push(added.to_owned());
             file.added_with_context.push(format!("+{added}"));
+        } else if let Some(removed) = line.strip_prefix('-') {
+            file.removed.push(removed.to_owned());
         } else if let Some(context) = line.strip_prefix(' ') {
             file.added_with_context.push(format!(" {context}"));
         } else if line.is_empty() {

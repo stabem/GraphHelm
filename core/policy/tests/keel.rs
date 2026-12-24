@@ -1338,7 +1338,8 @@ const KEEL_TABLE: &str = include_str!("../../../KEEL.md");
 
 /// Every source that builds a `keel check` finding. `include_str!` also makes a change to any of
 /// them reach this test.
-const CHECK_SOURCES: [(&str, &str); 9] = [
+const CHECK_SOURCES: [(&str, &str); 10] = [
+    ("keel_weaker.rs", include_str!("../src/keel_weaker.rs")),
     ("keel.rs", include_str!("../src/keel.rs")),
     ("keel_lines.rs", include_str!("../src/keel_lines.rs")),
     ("keel_deps.rs", include_str!("../src/keel_deps.rs")),
@@ -1422,6 +1423,7 @@ const REFUSES: &[(&str, bool)] = &[
     ("keel.test.green_on_parent", false),
     ("keel.test.red_on_head", false),
     ("keel.test.unproven", false),
+    ("keel.test.weakened", true),
     ("keel.types.boundary", true),
 ];
 
@@ -1563,6 +1565,10 @@ fn specimens(row: &str) -> Vec<graphhelm_policy::keel::Finding> {
             }],
         ),
         "keel.test" => unproven_test_findings(),
+        "keel.test.weakened" => graphhelm_policy::keel_weaker::check_weaker_tests(
+            &diff("tests/a.rs", false, "#[ignore]\n"),
+            "",
+        ),
         "keel.deps.fewer" => graphhelm_policy::keel_deps::check_new_dependencies(
             &[],
             &[("Cargo.toml".into(), vec!["left-pad".into()])],

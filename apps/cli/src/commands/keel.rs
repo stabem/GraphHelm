@@ -429,6 +429,11 @@ pub(super) fn check(
             .findings
             .extend(policy_keel::check_identity_line(text, source));
         report.findings.extend(policy_keel::check_skills_line(text));
+        report
+            .findings
+            .extend(graphhelm_policy::keel_weaker::check_weaker_tests(
+                &diff, text,
+            ));
         report.findings.extend(super::keel_guard::findings(
             repo,
             &merge_base,

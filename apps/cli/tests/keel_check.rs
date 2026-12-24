@@ -3534,8 +3534,8 @@ fn every_keel_check_source_is_on_the_protected_list() {
     }
 }
 
-const CHECKS: &str = "#[test]\nfn holds() {\n    assert_eq!(2 + 2, 4);\n}\n";
-const SKIPPED: &str = "#[test]\n#[ignore]\nfn holds() {\n    assert_eq!(2 + 2, 4);\n}\n";
+const CHECKS: &str = "#[test]\nfn holds() {\nassert_eq!(2 + 2, 4);\n}\n";
+const SKIPPED: &str = "#[test]\n#[ignore]\nfn holds() {\nassert_eq!(2 + 2, 4);\n}\n";
 const BARE: &str = "#[test]\nfn holds() {}\n";
 
 /// The exit code and each `keel.test.weakened` finding as `(path, detail)` on `HEAD~1..HEAD`, for a
@@ -3589,7 +3589,7 @@ fn a_weaker_test_is_refused_until_the_body_says_why() {
 /// The diff the check reads has the old side of a deleted or renamed file.
 #[test]
 fn a_deleted_and_a_renamed_test_file_are_judged_from_a_real_diff() {
-    let other = "fn other() {\n    assert!(true);\n}\n";
+    let other = "fn other() {\nassert!(true);\n}\n";
     let repo = manifests(&[("tests/gone.rs", other), ("tests/old.rs", CHECKS)], &[]);
     git(repo.path(), &["rm", "-q", "tests/gone.rs"]);
     git(repo.path(), &["mv", "tests/old.rs", "tests/new.rs"]);

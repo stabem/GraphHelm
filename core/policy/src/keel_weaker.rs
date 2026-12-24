@@ -68,7 +68,6 @@ fn judge(file: &DiffFile, body: &str, note: &str) -> Option<Finding> {
     // A quoted header keeps its escapes; the last spelling is the one without the `a/` or `b/` side.
     let plain = |path: &str| {
         let spelled = spellings(path).pop().unwrap_or(path);
-        let spelled = spelled.strip_prefix("a/").unwrap_or(spelled);
         spelled.to_owned()
     };
     let old = file.old_path.as_deref().map(plain);
@@ -287,17 +286,17 @@ mod tests {
             "tests/test_a.py",
             &[
                 "@skip(\"x\")",
-                "    @unittest.skipIf(a, \"x\")",
+                "\t@unittest.skipIf(a, \"x\")",
                 "@skipUnless(a, \"x\")",
                 "@unittest.expectedFailure",
                 "@pytest.mark.skip",
                 "@pytest.mark.skipif(a)",
                 "@pytest.mark.xfail",
-                "    self.skipTest(\"x\")",
-                "    pytest.skip(\"x\")",
-                "    pytest.xfail(\"x\")",
-                "    raise SkipTest",
-                "    raise unittest.SkipTest(\"x\")",
+                "self.skipTest(\"x\")",
+                "pytest.skip(\"x\")",
+                "pytest.xfail(\"x\")",
+                "raise SkipTest",
+                "raise unittest.SkipTest(\"x\")",
             ],
         ),
         (
@@ -336,11 +335,11 @@ mod tests {
         (
             "tests/test_a.py",
             &[
-                "    assert a == b",
-                "    assert(a)",
-                "    self.assertEqual(a, b)",
-                "    self.fail(\"x\")",
-                "    with pytest.raises(ValueError):",
+                "assert a == b",
+                "assert(a)",
+                "self.assertEqual(a, b)",
+                "self.fail(\"x\")",
+                "with pytest.raises(ValueError):",
             ],
         ),
         (
@@ -445,6 +444,9 @@ mod tests {
             ["src/a.rs"]
         );
         assert!(refused(&edit("src/a.ts", &["expect(a);"], &[]), "").is_empty());
+        // A folder that is really called `a` is part of the path.
+        let under_a = edit("a/tests/x.rs", &["assert!(a);"], &[]);
+        assert_eq!(refused(&under_a, ""), ["a/tests/x.rs"]);
         // A removed line that starts with two dashes is a line, not a header.
         assert_eq!(
             refused(&edit("tests/a.rs", &["-- assert!(a)"], &[]), ""),

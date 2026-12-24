@@ -26,6 +26,7 @@ mod journey_validate;
 mod journeys;
 mod keel;
 mod keel_deps;
+mod keel_guard;
 mod keel_sabotage;
 mod keel_skills;
 mod keel_validation;

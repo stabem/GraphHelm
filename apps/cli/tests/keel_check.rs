@@ -3386,3 +3386,150 @@ fn a_name_after_an_escape_in_a_json_card_counts_as_named() {
         Vec::<(String, String)>::new()
     );
 }
+
+const GUARD: &str = ".graphhelm/keel-guard.json";
+const GUARD_LIST: &str = r#"{"protectedPaths": [".graphhelm/keel-guard.json", "gate/"]}"#;
+
+/// The exit code and the findings of `keel.scope` on `HEAD~1..HEAD`, as `(rule, path, blocking)`,
+/// for a pull request body that says `text`.
+fn scope_findings(repo: &Path, text: &str) -> (i32, Vec<(String, String, bool)>) {
+    let scratch = tempfile::tempdir().unwrap();
+    let card = scratch.path().join("card.json");
+    fs::write(
+        &card,
+        format!(r#"{{"promise": "p", "scopePaths": ["gate", "{GUARD}"], "proof": "cargo test"}}"#),
+    )
+    .unwrap();
+    let body = scratch.path().join("pr-body.md");
+    fs::write(
+        &body,
+        format!("Session: Author [2ba4e9] \u{b7} Head: 0123abcd\nSkills: keel:keel\n{text}\n"),
+    )
+    .unwrap();
+    let (code, reply) = run_with_body(repo, &card, &body);
+    let findings = reply["data"]["findings"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reply}"))
+        .iter()
+        .filter_map(|finding| {
+            let rule = finding["rule"].as_str()?;
+            let path = finding["path"].as_str().unwrap_or_default();
+            rule.starts_with("keel.scope.").then(|| {
+                let blocking = finding["blocking"] == true;
+                (rule.to_owned(), path.to_owned(), blocking)
+            })
+        })
+        .collect();
+    (code, findings)
+}
+
+fn unnamed(path: &str) -> (String, String, bool) {
+    let rule = "keel.scope.protected_path_unnamed".to_owned();
+    (rule, path.to_owned(), true)
+}
+
+#[test]
+fn a_protected_file_is_refused_until_the_body_names_it() {
+    let repo = manifests(
+        &[(GUARD, GUARD_LIST), ("gate/check.py", "strict\n")],
+        &[("gate/check.py", "lax\n")],
+    );
+    assert_eq!(
+        scope_findings(repo.path(), "Loosens gate/check.py.bak."),
+        (2, vec![unnamed("gate/check.py")])
+    );
+    assert_eq!(
+        scope_findings(repo.path(), "Changes `gate/check.py`: less strict."),
+        (0, Vec::new())
+    );
+}
+
+#[test]
+fn a_list_emptied_at_the_head_is_still_in_force() {
+    let repo = manifests(
+        &[(GUARD, GUARD_LIST), ("gate/check.py", "strict\n")],
+        &[
+            (GUARD, r#"{"protectedPaths": []}"#),
+            ("gate/check.py", "lax\n"),
+        ],
+    );
+    assert_eq!(
+        scope_findings(repo.path(), "Tidies."),
+        (2, vec![unnamed(GUARD), unnamed("gate/check.py")])
+    );
+}
+
+/// A project whose list does not name the guard file is protected the same way: otherwise one pull
+/// request empties the list in silence and the next one is free.
+#[test]
+fn a_list_that_does_not_name_itself_still_protects_itself() {
+    let repo = manifests(
+        &[(GUARD, r#"{"protectedPaths": ["ci/"]}"#)],
+        &[(GUARD, r#"{"protectedPaths": []}"#)],
+    );
+    assert_eq!(
+        scope_findings(repo.path(), "Tidies."),
+        (2, vec![unnamed(GUARD)])
+    );
+    assert_eq!(
+        scope_findings(repo.path(), &format!("Empties `{GUARD}`.")),
+        (0, Vec::new())
+    );
+    // An empty list is no list: it does not protect its own file.
+    let empty = manifests(&[(GUARD, r#"{"protectedPaths": []}"#)], &[(GUARD, "{}")]);
+    assert_eq!(scope_findings(empty.path(), "Tidies."), (0, Vec::new()));
+}
+
+#[test]
+fn a_base_without_the_list_has_no_protected_file() {
+    let repo = manifests(
+        &[("gate/check.py", "strict\n")],
+        &[("gate/check.py", "lax\n")],
+    );
+    assert_eq!(scope_findings(repo.path(), "Tidies."), (0, Vec::new()));
+}
+
+#[test]
+fn a_list_that_cannot_be_read_only_warns() {
+    let repo = manifests(
+        &[(GUARD, "{"), ("gate/check.py", "strict\n")],
+        &[("gate/check.py", "lax\n")],
+    );
+    let warning = "keel.scope.protected_list_unreadable".to_owned();
+    assert_eq!(
+        scope_findings(repo.path(), "Tidies."),
+        (0, vec![(warning, GUARD.to_owned(), false)])
+    );
+}
+
+/// The Stop gate runs the check with a JSON card and no body: an author who has no pull request
+/// body yet hears only that the body was not read.
+#[test]
+fn without_a_body_no_protected_file_is_reported() {
+    let repo = manifests(
+        &[(GUARD, GUARD_LIST), ("gate/check.py", "strict\n")],
+        &[("gate/check.py", "lax\n")],
+    );
+    let scratch = tempfile::tempdir().unwrap();
+    let card = card(scratch.path(), &["gate"]);
+    let (_, reply) = run(repo.path(), Some(&card));
+    assert_eq!(codes(&reply), vec!["keel.card.body_unread"], "{reply}");
+}
+
+/// A new source of the Keel check that nobody adds to this repository's own list is unprotected.
+#[test]
+fn every_keel_check_source_is_on_the_protected_list() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let guard = fs::read_to_string(root.join(GUARD)).unwrap();
+    let guard: Value = serde_json::from_str(&guard).unwrap();
+    let listed = guard["protectedPaths"].as_array().unwrap();
+    for folder in ["core/policy/src", "apps/cli/src/commands"] {
+        for entry in fs::read_dir(root.join(folder)).unwrap() {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            if name.starts_with("keel") && name.ends_with(".rs") {
+                let path = format!("{folder}/{name}");
+                assert!(listed.contains(&Value::from(path.clone())), "{path}");
+            }
+        }
+    }
+}

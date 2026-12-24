@@ -2,8 +2,96 @@
 //! the ladder folded from a history rather than asserted from a number.
 use graphhelm_policy::keel::{
     Classification, Debit, Enforcement, KeelPolicy, Ladder, Mode, NodeRecord, SurfaceBudget,
-    check_card, classify_write, effective_mode, ladder,
+    changed_paths, check_card, check_protected_named, classify_write, effective_mode, ladder,
+    protected_paths,
 };
+
+/// Contract (#3073): which changed paths decide a pass, in every shape `changed_paths` gives one.
+#[test]
+fn a_changed_deciding_file_is_found_in_every_shape_of_the_diff() {
+    let protected =
+        protected_paths(r#"{"protectedPaths": ["a/gate.rs", "tools/reached-tests/", 7, ""]}"#)
+            .unwrap();
+    let edit = |path: &str| format!("diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n");
+    let cases: [(String, &[&str]); 9] = [
+        (edit("a/gate.rs"), &["a/gate.rs"]),
+        (edit("tools/reached-tests/x.py"), &["tools/reached-tests/x.py"]),
+        (edit("Tools/Reached-Tests/x.py"), &["Tools/Reached-Tests/x.py"]),
+        (
+            "diff --git a/a/gate.rs b/a/gate.rs\ndeleted file mode 100644\n--- a/a/gate.rs\n+++ /dev/null\n".into(),
+            &["a/gate.rs"],
+        ),
+        (
+            "diff --git a/a/gate.rs b/b/free.rs\nrename from a/gate.rs\nrename to b/free.rs\n".into(),
+            &["a/gate.rs"],
+        ),
+        (
+            "diff --git \"a/tools/reached-tests/x\\ty\" \"b/tools/reached-tests/x\\ty\"\n--- \"a/tools/reached-tests/x\\ty\"\n+++ \"b/tools/reached-tests/x\\ty\"\n".into(),
+            &["tools/reached-tests/x\\ty"],
+        ),
+        // A link or a submodule where a listed folder was: the diff names no file below it.
+        (edit("tools/reached-tests"), &["tools/reached-tests"]),
+        (edit("tools/reached-tests-old/x.py"), &[]),
+        (edit("a/gate.rs.bak"), &[]),
+    ];
+    for (diff, expected) in cases {
+        let found: Vec<String> = check_protected_named(&changed_paths(&diff), &protected, "")
+            .into_iter()
+            .map(|finding| {
+                assert_eq!(finding.rule, "keel.scope.protected_path_unnamed");
+                assert!(finding.blocking);
+                finding.path.unwrap()
+            })
+            .collect();
+        assert_eq!(found, expected, "{diff}");
+    }
+    assert!(protected_paths("{}").unwrap().is_empty());
+    for broken in ["not json", "[]", r#"{"protectedPaths": "a/gate.rs"}"#] {
+        assert!(protected_paths(broken).is_err(), "{broken}");
+    }
+}
+
+/// Contract (#3073): only the whole path, in its own case, names a file.
+#[test]
+fn a_body_names_a_file_only_as_a_whole_path() {
+    let changed = changed_paths("diff --git a/a/gate.rs b/a/gate.rs\n");
+    let protected = ["a/gate.rs".to_owned()];
+    let named = [
+        "a/gate.rs",
+        "`a/gate.rs`",
+        "I change a/gate.rs.",
+        "(a/gate.rs), [a/gate.rs]",
+        "a/gate.rs:12",
+        "https://example.invalid/a/gate.rs and a/gate.rs",
+        "see a/gate.rs...",
+        "<!-- a note --> a/gate.rs",
+        "a/gate.rs <!-- never closed",
+        "a/<!-- not rendered -->gate.rs",
+    ];
+    let unnamed = [
+        "gate.rs",
+        "a/gate.rs.bak",
+        "x/a/gate.rs",
+        "./a/gate.rs",
+        "a/gate.rs/x",
+        "a/gate.rsx",
+        "a/gate.rs-old",
+        "A/Gate.rs",
+        "https://example.invalid/blob/main/a/gate.rs",
+        "<!-- a/gate.rs -->",
+        "<!--\na/gate.rs\n-->",
+        "<!-- one --><!-- a/gate.rs -->",
+        "<!-- never closed\n\na/gate.rs",
+    ];
+    for body in named {
+        let found = check_protected_named(&changed, &protected, body);
+        assert!(found.is_empty(), "{body}");
+    }
+    for body in unnamed {
+        let found = check_protected_named(&changed, &protected, body);
+        assert_eq!(found.len(), 1, "{body}");
+    }
+}
 
 fn package_root() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -1250,7 +1338,7 @@ const KEEL_TABLE: &str = include_str!("../../../KEEL.md");
 
 /// Every source that builds a `keel check` finding. `include_str!` also makes a change to any of
 /// them reach this test.
-const CHECK_SOURCES: [(&str, &str); 8] = [
+const CHECK_SOURCES: [(&str, &str); 9] = [
     ("keel.rs", include_str!("../src/keel.rs")),
     ("keel_lines.rs", include_str!("../src/keel_lines.rs")),
     ("keel_deps.rs", include_str!("../src/keel_deps.rs")),
@@ -1263,6 +1351,10 @@ const CHECK_SOURCES: [(&str, &str); 8] = [
     (
         "keel_deps.rs",
         include_str!("../../../apps/cli/src/commands/keel_deps.rs"),
+    ),
+    (
+        "keel_guard.rs",
+        include_str!("../../../apps/cli/src/commands/keel_guard.rs"),
     ),
     (
         "keel_skills.rs",
@@ -1319,6 +1411,9 @@ const REFUSES: &[(&str, bool)] = &[
     ("keel.rel.no_panic", true),
     ("keel.rel.no_swallow", true),
     ("keel.scope.path_outside_card", true),
+    ("keel.scope.protected_list_unread", true),
+    ("keel.scope.protected_list_unreadable", false),
+    ("keel.scope.protected_path_unnamed", true),
     ("keel.surface.new_dependency_over_budget", false),
     ("keel.surface.new_module_over_budget", false),
     ("keel.surface.new_public_fn_over_budget", false),

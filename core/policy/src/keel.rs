@@ -1177,6 +1177,132 @@ pub fn check_scope(changed: &[ChangedPath], scope_paths: &[String]) -> Vec<Findi
     findings
 }
 
+/// The entries of the guard file's `protectedPaths`, as the edit hook reads them: no key is an
+/// empty list, and an entry that is not a text is skipped.
+///
+/// # Errors
+///
+/// The text is not a JSON object, or `protectedPaths` is not an array.
+pub fn protected_paths(guard: &str) -> Result<Vec<String>, String> {
+    let guard: serde_json::Value = serde_json::from_str(guard.trim_start_matches('\u{feff}'))
+        .map_err(|error| error.to_string())?;
+    let object = guard.as_object().ok_or("it is not a JSON object")?;
+    let Some(listed) = object.get("protectedPaths") else {
+        return Ok(Vec::new());
+    };
+    let listed = listed.as_array().ok_or("protectedPaths is not an array")?;
+    Ok(listed
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .filter(|entry| !entry.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
+/// An entry ending in `/` covers what is below it, and the path without the slash: a link or a
+/// submodule at that place stands for the folder. ASCII case is ignored: on Windows two spellings
+/// are one file.
+fn is_protected(path: &str, protected: &[String]) -> bool {
+    let path = path.as_bytes();
+    protected.iter().any(|entry| {
+        let entry = entry.as_bytes();
+        match entry.strip_suffix(b"/") {
+            Some(folder) => {
+                path.eq_ignore_ascii_case(folder)
+                    || path
+                        .get(..entry.len())
+                        .is_some_and(|below| below.eq_ignore_ascii_case(entry))
+            }
+            None => path.eq_ignore_ascii_case(entry),
+        }
+    })
+}
+
+/// The paths one entry may stand for. A quoted header is kept as written by `changed_paths`, so its
+/// quoted parts are read here, escapes left as they are. A part is read as it stands and without an
+/// `a/` or `b/` side: a `rename` line has none, so there such a folder is a real one.
+fn spellings(path: &str) -> Vec<&str> {
+    if !path.starts_with('"') {
+        return vec![path];
+    }
+    let mut spellings = Vec::new();
+    let (mut opened, mut escaped) = (None, false);
+    for (at, character) in path.char_indices() {
+        match (character, opened) {
+            _ if escaped => escaped = false,
+            ('\\', _) => escaped = true,
+            ('"', None) => opened = Some(at + 1),
+            ('"', Some(start)) => {
+                let inner = &path[start..at];
+                spellings.push(inner);
+                spellings.extend(
+                    inner
+                        .strip_prefix("a/")
+                        .or_else(|| inner.strip_prefix("b/")),
+                );
+                opened = None;
+            }
+            _ => {}
+        }
+    }
+    spellings
+}
+
+/// `body` without its HTML comments, which the rendered page does not show. One that is never closed
+/// hides the rest.
+fn shown(body: &str) -> String {
+    let mut shown = String::new();
+    let mut rest = body;
+    while let Some((before, comment)) = rest.split_once("<!--") {
+        shown.push_str(before);
+        rest = comment.split_once("-->").map_or("", |(_, after)| after);
+    }
+    shown.push_str(rest);
+    shown
+}
+
+/// Whether `body` holds `path` as a whole path: no path character beside it, a sentence's full stop
+/// aside.
+fn names_path(body: &str, path: &str) -> bool {
+    let in_path = |character: char| character.is_alphanumeric() || "_-.@/\\".contains(character);
+    body.match_indices(path).any(|(at, _)| {
+        let before = body[..at].chars().next_back();
+        let after = body[at + path.len()..]
+            .trim_start_matches('.')
+            .chars()
+            .next();
+        !before.is_some_and(in_path) && !after.is_some_and(in_path)
+    })
+}
+
+/// `keel.scope.protected_path_unnamed`: each changed file on the protected list whose exact path
+/// the body does not hold outside an HTML comment. A rename counts both its paths.
+#[must_use]
+pub fn check_protected_named(
+    changed: &[ChangedPath],
+    protected: &[String],
+    body: &str,
+) -> Vec<Finding> {
+    let body = shown(body);
+    let unnamed: BTreeSet<&str> = changed
+        .iter()
+        .flat_map(|entry| spellings(&entry.path))
+        .filter(|path| is_protected(path, protected) && !names_path(&body, path))
+        .collect();
+    unnamed
+        .into_iter()
+        .map(|path| Finding {
+            rule: "keel.scope.protected_path_unnamed".into(),
+            path: Some(path.to_owned()),
+            detail: format!(
+                "it decides what passes: write `{path}` in the pull request body and say why it \
+                 changes"
+            ),
+            blocking: true,
+        })
+        .collect()
+}
+
 /// Runs the card bounds, the scope rule and the surface classifier over one diff. `card` carries
 /// the card and its size in bytes. Without a card only the classifier runs, so no scope finding
 /// exists and only an objective diff contract can block.

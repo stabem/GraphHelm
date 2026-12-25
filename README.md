@@ -12,7 +12,7 @@ Instead of trusting an agent that says "done", you replay the user flows the cha
 
 *A real run on a small demo shop. A commit changed "Your 3 books" to "Your 2 books". The page still loads, but step 3 no longer matches what the flow promises. The flow is an unapproved draft, so the Studio labels the run "Preview — not proof".*
 
-[Try it](#quick-start) · [Install in your project](INSTALL.md) · [How it works](docs/guides/how-graphhelm-works.md) · [All documentation](docs/INDEX.md)
+[Try it](#quick-start) · [Install in your project](INSTALL.md) · [How it works](docs/guides/how-graphhelm-works.md) · [Compared with PDD Kit](#graphhelm-and-pdd-kit) · [All documentation](docs/INDEX.md)
 
 ## Why
 
@@ -79,6 +79,56 @@ Good to know:
 - GraphHelm runs locally, but the agents and model providers you connect may receive your project's data.
 - The local event history is not encrypted on disk.
 - There is no hosted CI; checks run locally and are listed in each pull request.
+
+## GraphHelm and PDD Kit
+
+**PDD Kit proves that code follows a rule. GraphHelm replays what the user sees, and keeps the evidence, the review and the merge around it.**
+
+[PDD Kit](https://github.com/githubnext/pdd-kit) is a separate project for formal verification. GraphHelm covers more of the delivery process; PDD Kit goes deeper on code correctness.
+
+- **Use PDD Kit when** a rule must hold for every input, such as a shipping fee.
+- **Use GraphHelm when** you need to see that your user flows still work, or to follow several agents.
+- **Use both:** prove the rule, then replay the flow. This is our reading; we have not tested them together.
+
+From both projects' documentation (PDD Kit [0.0.18][p-release], read 2026-12-24); not tested side by side.
+
+| Topic | PDD Kit | GraphHelm | Goes further |
+| --- | --- | --- | --- |
+| What "proven" means | [A verifier passed for every input the spec covers][p-proven], under stated assumptions | [An approved journey was replayed and each step checked][g-flow]; with nothing able to observe it, `OBSERVER_MISSING` | Different goals |
+| Formal proof of code | [Lean, Rust, TypeScript, C, C#, Go][p-lang] | [None][g-solver] | PDD Kit |
+| Challenging the rule before use | [You approve the rules][p-approve]; [two reviewer agents check the spec][p-review] | You [approve the journey][g-flow]; [a deliberate break can test that it notices][g-jpd] | PDD Kit |
+| User journeys | [Browser tests][p-proven] and [tools][p-trusted]; no replay of approved journeys found in its README or skills | [Browser, API and CLI journeys][g-jpd], checked per step, with browser screenshots | GraphHelm |
+| Several agents at once | [The progress record is for one person on one machine][p-progress] | [Lanes you can wake, reassign or stop][g-studio] | GraphHelm |
+| History and resume | [Specs, proofs and reports in the repository][p-report]; [local progress file][p-progress] | [Append-only event history][g-events]; [an earlier run shown next to the new one][g-history] | GraphHelm |
+| Review and merge | [Adversary agents attack the proof][p-adversaries]; [a proof check in CI can block a change][p-ci] | [One independent review][g-review] per pull request; [merge pinned to the reviewed commit][g-merge]; [no hosted CI](#what-works-today) | GraphHelm on process, PDD Kit on CI |
+| Agent hosts | [Ten][p-hosts] | [Claude Code and Codex](#what-works-today) | PDD Kit |
+| Setup | [One-line installer][p-install] | [Command line tool, local server, plugin][g-install] | PDD Kit |
+| Maturity | [Research prototype][p-status] | [Experimental, unfinished](#what-works-today) | Neither: both are early |
+
+**What we measured.** [JPD](docs/jpd/README.md) is GraphHelm's journey method. In a pre-registered test of three small Rust tasks, one run each with one model, plain Claude Code, JPD and PDD Kit scored 44, 45 and 44 of 45 hidden checks: no difference shown. In this unattended setup with a 0.60 USD cap, the PDD Kit runs skipped the proof step, and the JPD runs wrote a journey contract in one of three tasks. [Full results and limits](https://github.com/stabem/GraphHelm/issues/3154#issuecomment-8053405800).
+
+[p-release]: https://github.com/githubnext/pdd-kit/releases/tag/0.0.18
+[p-proven]: https://github.com/githubnext/pdd-kit/blob/0.0.18/README.md?plain=1#L111-L116
+[p-lang]: https://github.com/githubnext/pdd-kit/blob/0.0.18/README.md?plain=1#L227-L240
+[p-approve]: https://github.com/githubnext/pdd-kit/blob/0.0.18/README.md?plain=1#L256
+[p-review]: https://github.com/githubnext/pdd-kit/blob/0.0.18/apps/claude-code-plugin/.plugin-root/skills/pdd-plan/SKILL.md?plain=1#L216-L236
+[p-trusted]: https://github.com/githubnext/pdd-kit/blob/0.0.18/apps/claude-code-plugin/.plugin-root/skills/verus/references/trusted-testing.md?plain=1#L76-L96
+[p-progress]: https://github.com/githubnext/pdd-kit/blob/0.0.18/docs/agent-guides/core.md?plain=1#L66-L72
+[p-report]: https://github.com/githubnext/pdd-kit/blob/0.0.18/README.md?plain=1#L100-L107
+[p-adversaries]: https://github.com/githubnext/pdd-kit/blob/0.0.18/apps/claude-code-plugin/.plugin-root/skills/pdd-prove/SKILL.md?plain=1#L95-L127
+[p-ci]: https://github.com/githubnext/pdd-kit/blob/0.0.18/apps/claude-code-plugin/.plugin-root/skills/pdd-ship/SKILL.md?plain=1#L64-L77
+[p-hosts]: https://github.com/githubnext/pdd-kit/blob/0.0.18/README.md?plain=1#L242-L250
+[p-install]: https://github.com/githubnext/pdd-kit/blob/0.0.18/README.md?plain=1#L143-L157
+[p-status]: https://github.com/githubnext/pdd-kit/blob/0.0.18/README.md?plain=1#L125-L127
+[g-flow]: docs/guides/how-graphhelm-works.md#how-a-change-flows
+[g-solver]: keel/KEEL_EXEC.md#prove
+[g-jpd]: docs/guides/how-graphhelm-works.md#journey-proven-development-jpd
+[g-studio]: docs/guides/how-graphhelm-works.md#the-studio-graph-lanes-proof
+[g-events]: AGENTS.md#constitutional-architecture-invariants
+[g-history]: docs/guides/how-graphhelm-works.md#beforeafter-and-history
+[g-review]: keel/KEEL_REVIEW.md
+[g-merge]: keel/KEEL_MERGE.md
+[g-install]: INSTALL.md
 
 ## How the code is organised
 

@@ -39,6 +39,8 @@ const MAX_PACE_MS: u64 = 10_000;
 const HANDSHAKE: &[u8] = b"{\"protocol\":\"graphhelm-live-host/1\",\"start\":true}\n";
 const SESSIONS: &str = ".graphhelm/journey-sessions";
 const FRAME: usize = 64 * 1024;
+/// How long the approval gate waits for git to print the committed launcher.
+const GATE_GIT_DEADLINE: Duration = Duration::from_secs(5);
 /// Accessible names an act on a live session may not target unless the approved flow contains
 /// that act on an edge leaving the current screen (journey-explore design §11).
 const DESTRUCTIVE: [&str; 6] = ["delete", "remove", "pay", "purchase", "transfer", "send"];
@@ -1091,11 +1093,25 @@ pub(super) fn launcher_isolated(project: &Path) -> bool {
 }
 
 /// [`launcher_isolated`] as the committed `HEAD` has it, which is what a sabotage runs. No
-/// repository, no commit or no committed launcher is not isolated.
+/// repository, no commit or no committed launcher is not isolated, and neither is a read that
+/// fails or passes its deadline. The child is hidden and fetches no missing object.
 pub(super) fn committed_launcher_isolated(project: &Path) -> bool {
     let blob = format!("HEAD:./{FIXTURE_FILE}");
-    super::journey::git(project, &["cat-file", "blob", &blob])
-        .is_some_and(|text| asks_isolation(text.as_bytes()))
+    let mut git = graphhelm_process::command("git");
+    git.arg("-C")
+        .arg(project)
+        .args(["cat-file", "blob", &blob])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // The bounded runner decodes lossily; a replaced byte means the file is not the JSON it shows.
+    matches!(
+        graphhelm_process_tree::run_bounded(git, GATE_GIT_DEADLINE),
+        Ok(Some((true, text, _)))
+            if !text.contains(char::REPLACEMENT_CHARACTER) && asks_isolation(text.as_bytes())
+    )
 }
 
 fn asks_isolation(launcher: &[u8]) -> bool {

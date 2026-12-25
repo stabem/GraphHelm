@@ -1845,6 +1845,56 @@ fn code_after_a_closing_comment_on_a_slash_line_is_judged() {
             "keel.rel.no_panic",
             "/* why\n// old */ throw \"bad\";",
         ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "*p = 1; /* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "p.x = 1; /* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "/* see http://x\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "let s = \"*/\"; /* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "/* a */ b(); /* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "/* \"/*\"\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "let s = \"a\nb\"; /* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "let s = r\"C:\\\"; /* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.ts",
+            "keel.rel.no_panic",
+            "*gen() { /* why\n// old */ throw \"bad\";",
+        ),
+        (
+            "src/a.ts",
+            "keel.rel.no_panic",
+            "const s = `a\nb`; /* why\n// old */ throw \"bad\";",
+        ),
     ];
     for (path, rule, body) in refused {
         assert_eq!(line_hits(path, false, body), [rule], "{body}");
@@ -1858,6 +1908,12 @@ fn code_after_a_closing_comment_on_a_slash_line_is_judged() {
         ),
         ("src/a.rs", "/* why */\n// b */ x.unwrap();"),
         ("src/a.ts", "// see /* here\n// b */ throw \"bad\";"),
+        ("src/a.rs", "*p = 1;\n// b */ x.unwrap();"),
+        ("src/a.rs", "/*\n * why */\n// b */ x.unwrap();"),
+        ("src/a.rs", "// a /* b\n// c */ x.unwrap();"),
+        ("src/a.rs", "let s = \"a\n/* b\";\n// c */ x.unwrap();"),
+        ("src/a.rs", "let s = r#\"a \" /* b\"#;\n// c */ x.unwrap();"),
+        ("src/a.ts", "const s = `\n/*\n`;\n// b */ throw \"bad\";"),
     ];
     for (path, body) in passed {
         assert_eq!(line_hits(path, false, body), Vec::<String>::new(), "{body}");

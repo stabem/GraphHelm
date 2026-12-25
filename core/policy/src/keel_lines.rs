@@ -157,7 +157,8 @@ pub fn check_lines_except_shipped(
                 && raw.trim_start().starts_with("//")
                 && raw.contains("*/")
             {
-                let rows = code_rows.get_or_init(|| code_over_lines(language, &lines));
+                let rows =
+                    code_rows.get_or_init(|| code_over_lines(language, &lines, Start::OfFile));
                 code = rows.get(index).cloned().unwrap_or_default();
                 live = &code;
             }
@@ -1088,16 +1089,34 @@ const CATCH_REACH_LINES: usize = 8;
 
 /// Rust or TypeScript lines joined by `\n` as the code on them: strings emptied, comments removed
 /// and every line break kept, so a row can still be counted. Only a block comment crosses a line.
-fn code_over_lines(language: Language, lines: &[&str]) -> Vec<String> {
+/// Where the lines given to `code_over_lines` begin.
+#[derive(Clone, Copy, PartialEq)]
+enum Start {
+    /// The first line of the file, so what is open on a row was opened in these lines.
+    OfFile,
+    /// A window cut from a file, which may begin inside a comment or a string.
+    MidFile,
+}
+
+fn code_over_lines(language: Language, lines: &[&str], start: Start) -> Vec<String> {
     let mut rows = Vec::with_capacity(lines.len());
     let mut in_block = false;
+    // The open quote and, for a Rust raw string, how many `#` close it.
+    let mut quote: Option<(char, Option<usize>)> = None;
     for mut line in lines.iter().copied() {
         let mut out = String::new();
-        // A `*` first, outside a comment, belongs to one that opened above these lines.
-        if !in_block && line.trim_start().starts_with('*') {
+        // In a cut window, a `*` first belongs to a comment that opened above it.
+        if start == Start::MidFile && !in_block && line.trim_start().starts_with('*') {
             line = line.split_once("*/").map_or("", |(_, tail)| tail);
         }
-        let mut quote = None;
+        // Only a Rust string and a template literal run on to the next line.
+        let runs_on = matches!(
+            (language, quote),
+            (Language::Rust, Some(('"', _))) | (Language::TypeScript, Some(('`', _)))
+        );
+        if start == Start::MidFile || !runs_on {
+            quote = None;
+        }
         let mut characters = line.chars().peekable();
         while let Some(character) = characters.next() {
             if in_block {
@@ -1105,10 +1124,13 @@ fn code_over_lines(language: Language, lines: &[&str]) -> Vec<String> {
                     in_block = false;
                     out.push(' ');
                 }
-            } else if let Some(open) = quote {
-                if character == '\\' {
+            } else if let Some((open, raw)) = quote {
+                if raw.is_none() && character == '\\' {
                     characters.next();
-                } else if character == open {
+                } else if character == open
+                    && characters.clone().take_while(|next| *next == '#').count()
+                        >= raw.unwrap_or(0)
+                {
                     quote = None;
                     out.push(character);
                 }
@@ -1131,7 +1153,11 @@ fn code_over_lines(language: Language, lines: &[&str]) -> Vec<String> {
                     _ => false,
                 };
                 if opens {
-                    quote = Some(character);
+                    let prefix = out.trim_end_matches('#');
+                    let raw =
+                        (language == Language::Rust && character == '"' && prefix.ends_with('r'))
+                            .then(|| out.len() - prefix.len());
+                    quote = Some((character, raw));
                 }
                 out.push(character);
             }
@@ -1154,7 +1180,7 @@ fn catch_only_returns_nothing(lines: &[&str], index: usize, raw: &str) -> bool {
     let start = index.saturating_sub(CATCH_REACH_LINES);
     let end = lines.len().min(index + CATCH_REACH_LINES);
     let window = lines.get(start..end).unwrap_or_default();
-    let text = code_over_lines(Language::TypeScript, window).join("\n");
+    let text = code_over_lines(Language::TypeScript, window, Start::MidFile).join("\n");
     let row = index.saturating_sub(start);
     text.match_indices("catch").any(|(at, word)| {
         // The statement follows the `}` of its `try`: `.catch(..)` on a promise, a method

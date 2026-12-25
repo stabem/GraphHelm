@@ -1,5 +1,6 @@
 //! The records a journey approval needs beside the preview (two challenges and one red sabotage
-//! run of the exact flow content), and the gate that only reads them: no model, process or network.
+//! run of the exact flow content), and the gate that reads them: no model or network. To word a
+//! missing sabotage it may run one `git cat-file` of the committed launcher (see `gate`).
 //!
 //! Limit: a challenger's name is whatever the caller says it is, and a process that can write the
 //! project's events store can write any record. This keeps honest agents honest; it is not an
@@ -226,6 +227,10 @@ pub(crate) fn no_isolated_launcher(flow: &str) -> String {
 /// per unmet requirement, each message ending in what to do next. Empty when the records are
 /// there, or when the owner already approved exactly this content. An unreadable store holds no
 /// records, so it refuses.
+///
+/// The one child process: when a flow that needs the app has no `caught` sabotage record,
+/// `git cat-file blob HEAD:./.graphhelm/journey-fixture.json`, hidden, 5 seconds at most. Its
+/// answer picks the message only, never whether the approval is refused.
 pub(crate) fn gate(
     project: &Path,
     flow: &str,

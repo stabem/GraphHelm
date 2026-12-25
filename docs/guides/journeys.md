@@ -319,7 +319,12 @@ refuses until the owner store holds, for the flow's exact content:
 
 Each message ends in what to do next. Any change to what the digest covers starts the
 three records over. A flow the owner already approved at its current content is not asked again,
-and replay is unchanged. The gate only reads records: no model, process or network runs in it.
+and replay is unchanged. The gate reads records: no model or network runs in it. It starts one
+process, only for a flow that needs the app and has no `caught` sabotage record:
+`git cat-file blob HEAD:./.graphhelm/journey-fixture.json`, to word that refusal. This happens in
+`approve`, in the `challenge` reply and when a list works out whether a flow can be approved. The
+process is hidden, runs no project code, is told not to fetch (`GIT_NO_LAZY_FETCH`) and is stopped
+after 5 seconds; a failed or stopped read counts as no isolated launcher.
 
 **Sabotage needs an isolated launcher.** A sabotage never breaks an app that is already
 running. A flow that needs the app (every screen flow, and a backend flow with an `http` act)

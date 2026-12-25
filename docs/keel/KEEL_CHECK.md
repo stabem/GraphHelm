@@ -97,9 +97,12 @@ settings for colour, path prefixes, quoting, relative paths, context, algorithm,
 rename limit in the diff.
 
 A Rust, TypeScript or JavaScript line that starts with `//` and holds `*/` may close a block comment
-opened above. When the head file shows one open there, the line rules read the code after `*/`. That
-is found by a lexical scan: a `/*` inside a multi-line string or a regular expression can look open,
-so such a later line is then judged as code, and Rust nested block comments are read as one level.
+opened above. The check scans the head file from its first line and, if a block comment is open on
+that line, the line rules read the code after `*/`. The scan ignores `/*` inside a string, including a
+Rust string or a template literal that runs over several lines. It does not parse regular expressions
+or `${..}` inside a template, and it reads Rust nested block comments as one level. Such text can
+open, close or hide a comment for the scan, so a line of comment may be judged as code, or code after
+`*/` may be skipped.
 
 A card may name journeys in an optional `journeys` array (in a markdown card, a `Journeys:` line).
 `keel check` then folds those contracts at the range head; pass `--events <dir> --execution <id>

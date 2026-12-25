@@ -193,9 +193,10 @@ class KeelStopHook(unittest.TestCase):
         self.assertIsNone(self.run_hook())
 
     def test_a_change_that_lines_do_not_show_still_owes_a_card(self):
-        """#3176: a pure rename, a rename into docs, a mode change and an empty file changed no counted line."""
+        """#3176: a pure rename, a rename into docs, a mode change and an empty file changed no counted line.
+        With one line edited beside the rename or the mode, only the move or the mode owes the card."""
         git(self.repo, "checkout", "-q", "main")
-        self.code(1)
+        self.code(10)
         git(self.repo, "add", ".")
         git(self.repo, "commit", "-qm", "code on main")
 
@@ -208,12 +209,37 @@ class KeelStopHook(unittest.TestCase):
             (self.repo / "README.md").write_text("y\n")
             git(self.repo, "add", "README.md")
 
+        def one_line(name):
+            text = (self.repo / name).read_text().replace("x0 = 0", "x0 = 9")
+            (self.repo / name).write_text(text)
+            git(self.repo, "add", name)
+
+        def executable(name):  # after any `git add`, which could read the mode back from the disk
+            git(self.repo, "update-index", "--chmod=+x", name)
+            os.chmod(self.repo / name, 0o755)
+
+        def rename_and_edit():
+            git(self.repo, "mv", "app.py", "other.py")
+            one_line("other.py")
+
+        def mode_and_edit():
+            one_line("app.py")
+            executable("app.py")
+
+        def binary():
+            (self.repo / "blob.bin").write_bytes(b"\0\1")
+            git(self.repo, "add", "blob.bin")
+
         for name, change in {
                 "a doc edit beside a pure rename": beside_a_doc,
+                "rename with one changed line": rename_and_edit,
+                "mode change with one changed line": mode_and_edit,
+                "mode change of a doc": lambda: executable("README.md"),
+                "binary file": binary,
                 "pure rename": lambda: git(self.repo, "mv", "app.py", "other.py"),
                 "rename into docs": lambda: git(self.repo, "mv", "app.py", "app.md"),
                 "rename out of docs": lambda: git(self.repo, "mv", "README.md", "readme.py"),
-                "mode change": lambda: git(self.repo, "update-index", "--chmod=+x", "app.py"),
+                "mode change": lambda: executable("app.py"),
                 "empty new file": empty}.items():
             with self.subTest(name):
                 git(self.repo, "checkout", "-qfB", "work", "main")

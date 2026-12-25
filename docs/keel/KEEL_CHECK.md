@@ -15,8 +15,10 @@ refuses or could not run; the refusal says how to repair it. The owner's mark ov
 it. It uses the `graphhelm` on `PATH` (so the rules are that program's), fetches the head into
 `--repo` (default: the current directory) without writing a ref, compares it with `origin`'s base
 branch as it is then, and passes the pull request body as `--body`. The card is that body; when it
-holds none, the one committed at `.graphhelm/cards/issue-<N>.json` on the head. Docs, or at most 5
-lines outside docs, need no card (the Stop hook's rule).
+holds none, the one committed at `.graphhelm/cards/issue-<N>.json` on the head. No card is owed for
+docs, or for at most 5 changed lines outside docs with no change that lines do not show: a move out of
+or between files outside docs, a mode change (of a doc too), a binary, or a file outside docs with no
+changed line (the [Stop gate](#the-stop-gate)'s rule).
 
 A JSON card is refused (exit 2) until `--body` supplies the pull request body; a markdown card is the body.
 

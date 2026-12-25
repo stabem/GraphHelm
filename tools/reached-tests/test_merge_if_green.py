@@ -114,27 +114,40 @@ def repository(root):
     git(origin, "init", "-q", "--bare", "-b", "main")
     git(root, "clone", "-q", str(origin), str(work))
     git(work, "checkout", "-q", "-b", "main")
-    commit(work, {"a.py": "x = 1\n", "n.md": "words\n"})
+    commit(work, {"a.py": "x = 1\n" * 10, "n.md": "words\n"})
     git(work, "push", "-q", "origin", "main")
     git(root, "clone", "-q", str(origin), str(CLONE))
     git(work, "checkout", "-q", "-b", "issue-5-x")
     DOCS = commit(work, {"README.md": "words\n" * 20})
     SHA = commit(work, {"a.py": "x = 2\n" * 20, ".graphhelm/cards/issue-5.json": CARD})
-    MOVES = {}  # heads whose change counts no line, each cut from the first commit of `main`
-    for name, args in {"a pure rename": ("mv", "a.py", "c.py"), "a rename into docs": ("mv", "a.py", "a.md"),
-                       "a mode change": ("update-index", "--chmod=+x", "a.py"), "an empty new file": None,
-                       "a doc renamed to a doc": ("mv", "n.md", "m.md"),
-                       "a doc edit beside a pure rename": None}.items():
-        git(work, "checkout", "-qf", "--detach", "main")
-        if name == "a doc edit beside a pure rename":
-            git(work, "mv", "a.py", "c.py")
-            MOVES[name] = commit(work, {"n.md": "other words\n"})
-        elif args:
+    MOVES = {}  # heads that owe a card with 5 changed lines or fewer, each cut from the first commit of `main`
+
+    def move(*args, edit=None, content="x = 1\n" * 9 + "x = 2\n", executable=None):
+        """One git command, then maybe other bytes in `edit`, then maybe the executable bit on `executable`."""
+        if args:
             git(work, *args)
-            git(work, "commit", "-q", "-m", name)
-            MOVES[name] = git(work, "rev-parse", "HEAD")
-        else:
-            MOVES[name] = commit(work, {"empty.py": ""})
+        if edit:
+            (work / edit).write_text(content, encoding="utf-8")  # as `commit` wrote the base
+            git(work, "add", edit)
+        if executable:  # after the last `git add`, which could read the mode back from the disk
+            git(work, "update-index", "--chmod=+x", executable)
+        git(work, "commit", "-q", "-m", "a move")
+        return git(work, "rev-parse", "HEAD")
+
+    for name, change in {
+            "a pure rename": {"args": ("mv", "a.py", "c.py")},
+            "a rename into docs": {"args": ("mv", "a.py", "a.md")},
+            "a rename with one changed line": {"args": ("mv", "a.py", "c.py"), "edit": "c.py"},
+            "a mode change": {"executable": "a.py"},
+            "a mode change with one changed line": {"edit": "a.py", "executable": "a.py"},
+            "a mode change of a doc": {"executable": "n.md"},
+            "an empty new file": {"edit": "empty.py", "content": ""},
+            "a binary file": {"edit": "blob.bin", "content": "\0\1"},
+            "a doc renamed to a doc": {"args": ("mv", "n.md", "m.md")},
+            "a doc edit beside a pure rename": {"args": ("mv", "a.py", "c.py"), "edit": "n.md",
+                                                "content": "other words\n"}}.items():
+        git(work, "checkout", "-qf", "--detach", "main")
+        MOVES[name] = move(*change.pop("args", ()), **change)
     git(work, "checkout", "-qf", "issue-5-x")
     git(work, "merge", "-q", "-s", "ours", "-m", "keep the other heads reachable", *MOVES.values())
     git(work, "push", "-q", "origin", "HEAD:refs/pull/7/head")

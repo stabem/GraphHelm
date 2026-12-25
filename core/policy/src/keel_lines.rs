@@ -1087,8 +1087,6 @@ fn empty_catch(code: &str) -> bool {
 /// Most lines read on each side of a `return` for the `catch` block around it.
 const CATCH_REACH_LINES: usize = 8;
 
-/// Rust or TypeScript lines joined by `\n` as the code on them: strings emptied, comments removed
-/// and every line break kept, so a row can still be counted. Only a block comment crosses a line.
 /// Where the lines given to `code_over_lines` begin.
 #[derive(Clone, Copy, PartialEq)]
 enum Start {
@@ -1098,6 +1096,8 @@ enum Start {
     MidFile,
 }
 
+/// The code on each Rust or TypeScript line, one row per line: strings emptied and comments
+/// removed. A block comment crosses lines; from the start of a file, so do the strings that can.
 fn code_over_lines(language: Language, lines: &[&str], start: Start) -> Vec<String> {
     let mut rows = Vec::with_capacity(lines.len());
     let mut in_block = false;

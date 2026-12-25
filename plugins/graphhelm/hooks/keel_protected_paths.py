@@ -11,6 +11,8 @@ MultiEdit and NotebookEdit; and a host that runs no hook from this plugin. The c
 branch whose card already names a file may edit it.
 
 Each answer is `(refusal, note)`: `(rule, message)` or None, and a text to tell the session or None.
+The same file names the project's merge command, `mergeCommand`; the merge lock asks `merge_command`.
+
 Both the graphhelm and the keel plugin ship this file, byte for byte.
 """
 import json
@@ -29,12 +31,12 @@ ABSENT = ("does not exist in", "exists on disk, but not in", "invalid object nam
 
 
 def _parse(text):
-    """The protected entries of one copy of the guard file; raises when unreadable."""
+    """(protected entries, mergeCommand as written or None) of one copy of the guard file; raises when unreadable."""
     data = json.loads(text)
     listed = data.get("protectedPaths", [])
     if not isinstance(listed, list):
         raise ValueError("protectedPaths is not an array")
-    return [entry for entry in listed if isinstance(entry, str) and entry]
+    return [entry for entry in listed if isinstance(entry, str) and entry], data.get("mergeCommand")
 
 
 def _find_git():
@@ -80,7 +82,7 @@ def _project(repo):
         except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
             failed = True
     copies = [copy for copy in copies if copy is not None]
-    listed = {entry for entries in copies for entry in entries}
+    listed = {entry for entries, _ in copies for entry in entries}
     note = None
     if failed and not copies:
         note = "keel protected paths skipped: %s of this project could not be read" % GUARD_FILE
@@ -91,6 +93,28 @@ def _checkouts(path):
     """Every work tree that holds `path`, nearest first, read from the parents as they are spelled. All of
     them judge: a `.git` planted or broken below a project does not hide the project's list."""
     return [folder for folder in path.parents if (folder / ".git").exists()]
+
+
+def merge_command(cwd):
+    """The `mergeCommand` of the nearest checkout at or above `cwd` that names one, else None. origin/main
+    is read first, so a working copy cannot drop or rename it. Raises when a guard file is there and
+    the answer cannot be read from it."""
+    for repo in _checkouts(Path(os.path.realpath(cwd)) / "_"):
+        failed = None
+        for read in (_published, _working):
+            try:
+                copy = read(repo)
+            except (OSError, ValueError, AttributeError, subprocess.SubprocessError) as error:
+                failed = error
+                continue
+            if copy is None or copy[1] is None:
+                continue
+            if not isinstance(copy[1], str) or not copy[1].strip():
+                raise ValueError("mergeCommand is not a command")
+            return copy[1].strip()
+        if failed and (repo / GUARD_FILE).exists():
+            raise OSError("%s could not be read" % GUARD_FILE) from failed
+    return None
 
 
 def _spellings(path, cwd):

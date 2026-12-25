@@ -128,7 +128,124 @@ CALLERS = {
 }
 
 
+# The lock as it was on main before the merge lock read parsed commands (#3165), against this one.
+# main at daaf8650. One letter per variant in VARIANTS: h heredoc, s sleep, t stash, m merge, . passes.
+# (command from main's tests, what main refused, what this lock refuses)
+COMPARED = (
+    ('$a = \'x\'; Write-Output "it\'s << fine"', '.......h', '.......h'),
+    ('./sleep.sh 5', '........', '........'),
+    ('/usr/bin/sleep 5', 'ssss....', 'sssssss.'),
+    ('Get-Content C:\\sleep\\a.txt', '........', '........'),
+    ('Start-Sleep -Seconds 5', 'ssss....', 'sssssss.'),
+    ('bash -c "gh pr merge 12"', 'mmmmmmmm', 'mmmmmmmm'),
+    ("cat << 'EOF'\nx\nEOF", 'hhhhhhh.', 'hhhhhhh.'),
+    ('cat <<"EOF"\nx\nEOF', 'hhhhhhh.', 'hhhhhhh.'),
+    ('cat <<-EOF\nx\nEOF', 'hhhhhhh.', 'hhhhhhh.'),
+    ('cat <<< word', '........', '........'),
+    ('cat <<EOF', 'hhhhhhh.', 'hhhhhhh.'),
+    ('cat <<EOF\nx\nEOF', 'hhhhhhh.', 'hhhhhhh.'),
+    ('cat <<\\EOF\nx\nEOF', 'hhhhhhh.', 'hhhhhhh.'),
+    ('cat tools/sleep.txt', '........', '........'),
+    ('cd x && gh pr merge 12', 'mmmmmmmm', 'mmmmmmmm'),
+    ('cd x && git stash', 'ttttttt.', 'ttttttt.'),
+    ('echo "sleep 5"', '........', '........'),
+    ('echo $((1<<2))', '........', '........'),
+    ("echo 'ção' && sleep 1", 'sssssss.', 'sssssss.'),
+    ('echo `cat <<EOF\nx\nEOF`', 'hhhhhhh.', 'hhhhhhh.'),
+    ('echo a # <<EOF', '........', '........'),
+    ('echo sleep 5', '........', '........'),
+    ('gh api -X PUT repos/o/r/pulls/12/merge -f merge_method=squash', 'mmmmmmmm', 'mmmmmmmm'),
+    ('gh api repos/o/r/pulls/12', '........', '........'),
+    ('gh api repos/o/r/pulls/12/merge -X PUT', 'mmmmmmmm', 'mmmmmmmm'),
+    ('gh pr merge 12 --squash --match-head-commit abc', 'm..mmmmm', 'm..mmmmm'),
+    ('gh pr view 12', '........', '........'),
+    ('git -C x stash list', '........', '........'),
+    ('git -C x stash pop', 't..t....', 't..tttt.'),
+    ('git -c core.pager=cat stash apply', 't..t....', 't..tttt.'),
+    ('git checkout stash-fix', '........', '........'),
+    ('git commit -F msg.txt', '........', '........'),
+    ('git commit -m "$(cat <<\'EOF\'\nmsg\nEOF\n)"', 'hhhhhhh.', 'hhhhhhh.'),
+    ('git commit -m "use << in the message"', '........', '........'),
+    ("git commit -m 'git stash and sleep 5 and cat <<EOF'", '.......h', '.......h'),
+    ('git log --grep stash', '........', '........'),
+    ('git stash', 't..t....', 't..tttt.'),
+    ('git stash drop', 't..t....', 't..tttt.'),
+    ('git stash list', '........', '........'),
+    ('git stash pop', 't..t....', 't..tttt.'),
+    ('git stash push -m x', 't..t....', 't..tttt.'),
+    ('git stash show -p', '........', '........'),
+    ('git status', '........', '........'),
+    ('grep sleep f', '........', '........'),
+    ('if x; then sleep 1; fi', 'sssssss.', 'sssssss.'),
+    ('make && timeout 5m git stash', 'ttttttt.', 'ttttttt.'),
+    ('make; sleep 2', 's..ssss.', 's..ssss.'),
+    ('python sleep.py 5', '........', '........'),
+    ("sh -c 'gh pr merge 12 --squash'", 'mmmmmmmm', 'mmmmmmmm'),
+    ('sleep', '.ss.....', '.ss.....'),
+    ('sleep 0.5 && echo done', 'ssss....', 'sssssss.'),
+    ('sleep 3', 'ssss....', 'sssssss.'),
+    ('sleep 5', 'ssss....', 'sssssss.'),
+    ('start-sleep 5', 'ssss....', 'sssssss.'),
+    ('time sleep 5', 's..s....', 's..ssss.'),
+    ('timeout --signal=KILL --kill-after 2 5 sleep 1', 's..s....', 's..ssss.'),
+    ('timeout -s KILL 30 python sleep.py', '........', '........'),
+    ('timeout -s KILL 5 sleep 1', 's..s....', 's..ssss.'),
+    ('timeout 5 sleep 1', 's..s....', 's..ssss.'),
+    ('x=$(sleep 5)', 'ssss....', 'sssssss.'),
+)
+VARIANTS = (lambda c: c,  # bare, a substitution or a quoted word as argument, assignments, wrappers
+            lambda c: " ".join([c.split(" ")[0], "$(pwd)", *c.split(" ")[1:]]),
+            lambda c: " ".join([c.split(" ")[0], '"q"', *c.split(" ")[1:]]),
+            lambda c: "A=1 " + c,
+            lambda c: "A=$(pwd) " + c,
+            lambda c: "timeout $(echo 5) " + c,
+            lambda c: f"echo $({c})",
+            lambda c: f"bash -c '{c}'")
+LETTERS = {"heredoc": "h", "sleep": "s", "stash": "t", "merge": "m"}
+# The reviewer's cases. Main refused the first table; the second is new: a substitution hides nothing.
+KEPT = {
+    "stash": ('git stash', 'git -C $(pwd) stash', 'git -C `pwd` stash', 'git stash push -m $(date)', 'git stash push -m "x"', 'A=1 git stash', 'timeout 60 git stash', 'env git stash', 'cd $(pwd) && git stash', '(git stash)',),
+    "sleep": ('sleep 5', 'sleep $(echo 5)', 'sleep `echo 5`', 'sleep "5"', 'A=1 sleep 5', 'timeout 60 sleep 5', 'nohup sleep $(echo 5)', 'true; sleep $((2 + 3))',),
+    "merge": ('gh pr merge 5', 'gh pr merge $(cat n)', 'gh pr merge "$N"', 'A=1 gh pr merge 5', 'bash -c "gh pr merge 5"', 'echo $(gh pr merge 5)', 'gh api repos/$(x)/pulls/5/merge',),
+}
+ADDED = {
+    "stash": ('echo $(git stash)', 'A=$(pwd) git stash',),
+    "sleep": ('echo $(sleep 5)', 'timeout $(echo 5) sleep 9', 'echo "$(sleep 5)"',),
+    "merge": ('gh -R $(x) pr merge 5',),
+}
+
+
 class KeelAgentLock(unittest.TestCase):
+    def test_no_refusal_is_lost_against_main(self):
+        for command, before, after in COMPARED:
+            found = [lock.refusal(variant(command), "Bash", may_merge=False) for variant in VARIANTS]
+            with self.subTest(command=command):
+                self.assertEqual("".join(LETTERS[f[0]] if f else "." for f in found), after)
+                self.assertEqual([a for b, a in zip(before, after) if b != "."], [b for b in before if b != "."])
+
+    def test_no_refusal_is_lost(self):
+        for table in (KEPT, ADDED):
+            for rule, commands in table.items():
+                for command in commands:
+                    with self.subTest(command=command):
+                        found = lock.refusal(command, "Bash", may_merge=False)
+                        self.assertEqual(found and found[0], rule)
+        for command in ("echo $((sleep + 1))", 'echo "$(( sleep * 2 ))"'):
+            with self.subTest(command=command):
+                self.assertIsNone(lock.refusal(command, "Bash", may_merge=False))
+
+    def test_a_nul_byte_and_a_huge_command_are_decided(self):
+        self.assertEqual(lock.refusal("git stash \x000\x00", "Bash")[0], "stash")
+        self.assertTrue(lock.typed_merge("echo \x001\x00; gh pr merge 5", "Bash"))
+        for tool, text in (("Bash", "x <<w\n" * 30000), ("PowerShell", "x @'\n" * 30000), ("Bash", "$(" * 50000),
+                           ("Bash", "$((" * 50000), ("Bash", "$(('('))" * 22000)):
+            with self.subTest(text=text[:10]):  # quadratic reading would not end within the runner's time limit
+                self.assertFalse(lock.typed_merge(text, tool))
+                lock.refusal(text, tool)
+        # Above the bound the merge rule reads the text: a mention is refused too.
+        self.assertTrue(lock.typed_merge("x " * lock.MAX_READ + "# gh pr merge", "Bash"))
+        self.assertFalse(lock.typed_merge("x " * lock.MAX_READ, "Bash"))
+
     def test_who_is_bound(self):
         for agent_type, bound in CALLERS.items():
             with self.subTest(agent_type=agent_type):
@@ -240,7 +357,8 @@ class KeelAgentLock(unittest.TestCase):
         for plugin in ("keel", "graphhelm"):
             hooks = json.loads((PLUGINS / plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))
             matchers = [entry["matcher"] for entry in hooks["hooks"]["PreToolUse"]
-                        if any("keel_agent_lock.py" in " ".join(h.get("args", [])) for h in entry["hooks"])]
+                        if any("keel_agent_lock.py" in " ".join(h.get("args", [])) and "onFailure" not in h
+                               for h in entry["hooks"])]
             with self.subTest(plugin=plugin):
                 self.assertEqual(len(matchers), 1)
                 self.assertTrue({"Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "mcp__.*merge.*"} <= set(matchers[0].split("|")))

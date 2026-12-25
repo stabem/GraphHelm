@@ -565,7 +565,7 @@ def main(argv=None):
     moved = False
     try:
         set_damaged_tree_aside(args.repo, work)
-        # Every pass, also one with nothing to mark: a tree made before this lock existed gets it here (#3158).
+        # Every pass, also one with nothing to mark: a tree made before this lock existed gets it here.
         if (work / "tree").exists() and not damaged(work / "tree"):
             nightly.keep_standing(args.repo, work / "tree")
         if args.follow_main and not os.environ.get("MAIN_WHOLE_RUN_REEXEC"):

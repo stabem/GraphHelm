@@ -10,6 +10,6 @@
     "tools/reached-tests/test_pr_mark.py"
   ],
   "proof": "cargo +1.97.1 test --locked -p graphhelm-cli --test cli -- --test-threads=2 workspace_merged ; python -B -m pytest -p no:cacheprovider -q tools/reached-tests/test_pr_mark.py tools/reached-tests/test_main_whole_run.py",
-  "exportedSymbols": [],
+  "exportedSymbols": ["keep_standing"],
   "journeys": []
 }

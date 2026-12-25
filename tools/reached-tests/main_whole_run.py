@@ -42,7 +42,7 @@ HERE = Path(__file__).resolve().parent
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 SIGNAL_TYPE = "main.whole_run"
 # The lock reason of a worktree that serves every pull request. `workspace sweep --merged-branch` leaves a
-# detached worktree with exactly this reason alone (workspace_merged.rs STANDING_LOCK, #3158).
+# detached worktree with exactly this reason alone (workspace_merged.rs STANDING_LOCK).
 STANDING_LOCK = "graphhelm standing worktree"
 
 

@@ -292,7 +292,7 @@ fn workspace_merged_cleanup_holds_a_locked_live_session_worktree() {
     );
 }
 
-/// #3158: the scheduled marker keeps one worktree for every pull request and leaves it detached at
+/// The scheduled marker keeps one worktree for every pull request and leaves it detached at
 /// the last head it marked, which right after a merge is the merged head. It says so with its lock
 /// reason (`tools/reached-tests/main_whole_run.py`), and the merge sweep leaves it alone and ends
 /// ok. A review checkout at the same head still goes, and the reason shields nothing on the branch.

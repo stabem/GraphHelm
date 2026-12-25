@@ -14,7 +14,7 @@ if ($Remove) {
     if ((Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) -and
         $PSCmdlet.ShouldProcess($taskName, 'Unregister')) {
         Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
-        foreach ($name in 'main', 'tree') {  # pr_mark.py locks its pass tree too (#3158)
+        foreach ($name in 'main', 'tree') {  # pr_mark.py locks its pass tree too
             $tree = Join-Path ([IO.Path]::GetFullPath($Root)) "pr-mark\$name"
             if (Test-Path -LiteralPath $tree) { & git -C $tree worktree unlock $tree }
         }

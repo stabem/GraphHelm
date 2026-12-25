@@ -26,7 +26,7 @@ const COMMAND: &str = "workspace.sweep";
 /// A link scan that keeps finding links past this many is refused rather than looped on.
 const MAX_LINKS: usize = 4096;
 /// The lock reason of a worktree that serves every pull request: a scheduled job's own pass tree,
-/// left detached at the last head it worked on (`tools/reached-tests/main_whole_run.py`, #3158).
+/// left detached at the last head it worked on (`tools/reached-tests/main_whole_run.py`).
 const STANDING_LOCK: &str = "graphhelm standing worktree";
 
 pub(crate) struct Worktree {
@@ -299,7 +299,7 @@ pub(crate) fn run(args: &WorkspaceSweepArgs) -> Outcome {
     let mut held = Vec::new();
     for worktree in all.iter().skip(1).filter(|w| selected(w)) {
         if let Some(reason) = &worktree.locked {
-            // #3158: detached at `--head` only because its job last worked there. It is not this
+            // Detached at `--head` only because its job last worked there. It is not this
             // PR's, so it stays and the cleanup is still complete. On the merged branch it is held.
             if worktree.branch.is_none() && reason == STANDING_LOCK {
                 kept.push(json!({"path": show(&worktree.path), "kept": "standing_worktree"}));

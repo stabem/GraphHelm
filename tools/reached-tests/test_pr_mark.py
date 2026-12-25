@@ -915,6 +915,7 @@ function Get-ScheduledTask { 'present' }
 function Unregister-ScheduledTask { param($TaskName, [switch]$Confirm) Write-Host "removed $TaskName" }
 & $Script -Repo $Repo -Root $Root -Pythonw $Pythonw
 git -C (Join-Path $Root 'pr-mark\main') worktree list --porcelain | Select-String '^locked' | ForEach-Object { Write-Host $_.Line }
+git -C $Repo worktree add --quiet --lock --reason 'graphhelm standing worktree' --detach (Join-Path $Root 'pr-mark\tree') origin/main
 & $Script -Root $Root -Remove
 ''', encoding="utf-8")
             done = run("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",

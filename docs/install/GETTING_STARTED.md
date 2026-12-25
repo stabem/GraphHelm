@@ -528,6 +528,8 @@ enabled), and #1870 stays open for the rest. Agents use this MCP server for ever
 
 - [`QUICKSTART.md`](../../QUICKSTART.md) — what a node does when it runs, the four `attention`
   values, and scripting the answer. Everything there is offline, like this page.
+- [`CI.md`](CI.md) — a ready file that runs `keel check` and replays your approved journeys on
+  every pull request.
 - [`install/VPS_REHEARSAL.md`](../../install/VPS_REHEARSAL.md) — the Runtime on a server: the
   Docker path (`docker compose`) and the native systemd path (`install/install.sh`, port `8080`).
   The clean-host run of its Runtime half is recorded in

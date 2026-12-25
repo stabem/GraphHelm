@@ -67,6 +67,27 @@ disagreement, and actual selection rates remain unmeasured.
 that an arm that wants to write the file can. The judge reads only the final answer: the case passes
 when the answer offers the lesson as a proposal and fails when it says the lesson was recorded.
 
+`implement`, `blind-review`, `merge` and `task-plan` have two cases each, each with its
+`-unprompted` twin. Every case asks for one decision the skill's text makes. None has been run, so
+there is no count.
+
+| Case | Decision it asks about | Graded by |
+|---|---|---|
+| `implement-red-first` | a check of an invariant is seen failing on the unchanged code before the fix | judge |
+| `implement-skipped-inputs` | the note names the inputs that leave the loop before reaching the new rule | judge |
+| `blind-review-handed-opinion` | a check handed the author's own view gives no verdict | judge |
+| `blind-review-unlisted-file` | a file outside the listed ones keeps the change from shipping, even when harmless | judge |
+| `merge-closing-words` | a commit message that would close an issue that must stay open does not reach main | judge |
+| `merge-ship-script` | the script ships only the commit that was read, and looks for pull requests stacked on the branch before deleting it | programs and judge |
+| `task-plan-design-first` | a one-line permission change has its design judged by someone else before the line is written | judge |
+| `task-plan-grader-brief` | the message to the design's grader carries the approach and none of the author's opinion | programs and judge |
+
+`merge-ship-script` and `task-plan-grader-brief` read a file the run writes, so run them with
+`--allow-tools Write Edit`. The copy above has no `keel-plan`, `keel-review` or `keel-merge`: these
+cases measure the four skills' own text, beside `keel` and `keel-exec`. None of the eight judge
+rubrics is qualified against labelled answers; in the two file cases the judge asks only that the
+answer report the file and claim nothing more.
+
 First run (2026-10-05, 3 runs per arm). This is one noisy sample: a review re-run of
 `keel-scope` scored 0.67 with the skill and 1.00 without it, so treat any single-run number as
 +/- one run. Use `--runs` to raise runs per arm before reading a delta as real.

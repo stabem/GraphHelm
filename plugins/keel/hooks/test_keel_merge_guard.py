@@ -30,6 +30,13 @@ MERGES = [
     ("PowerShell", "gh pr merge 5 --squash"),
     ("PowerShell", 'pwsh -Command "gh pr merge 5"'),
     ("mcp__github__merge_pull_request", None),
+    ("PowerShell", "$r = gh pr merge 5 --squash"),
+    ("PowerShell", "$r=gh api -X PUT repos/o/r/pulls/5/merge"),
+    ("Bash", 'bash -c "gh -R o/r pr merge 5"'),
+    ("Bash", 'gh api graphql -f query="mutation{mergePullRequest(input:{pullRequestId:1}){clientMutationId}}"'),
+    ("Bash", "gh api -X PUT repos/{owner}/{repo}/pulls/${N}/merge"),
+    ("Bash", '"C:/Program Files/GitHub CLI/gh.exe" pr merge 5'),
+    ("Bash", 'echo "$(gh pr merge 5)"'),
 ]
 NOT_MERGES = [
     ("Bash", "echo $HOME"),
@@ -43,7 +50,13 @@ MENTIONS = [
     ('gh pr comment 5 --body "never run gh pr merge by hand"'),
     ("grep -rn 'gh pr merge' docs"),
     ("git commit -m 'docs: gh pr merge is refused'"),
+    ('gh api repos/o/r/issues/5/comments -f body="see pulls/5/merge"'),
+    ('bash ci/x.sh && gh pr comment 5 --body "never gh pr merge"'),
+    ('bash -c "echo gh pr merge"'),
+    ('gh api graphql -f query="{viewer{login}}" -f note="mergePullRequest(x)"'),
 ]
+# Fed to a plain session only: a Keel agent is refused the heredoc itself.
+HEREDOC_MENTION = "git commit -m \"$(cat <<'EOF'\ndocs: the merge\ngh pr merge is refused\nEOF\n)\""
 CALLERS = (None, "general-purpose", "keel:keel-reviewer", "graphhelm:keel-reviewer", "keel:keel-author")
 
 
@@ -129,10 +142,11 @@ class Working(Projects):
 
     def test_a_mention_and_an_ordinary_command_are_not_refused(self):
         calls = [("Bash", text) for text in MENTIONS] + NOT_MERGES
+        calls = [(tool, command, agent) for tool, command in calls for agent in (None, "keel:keel-reviewer")]
         for _, handler in lock_handlers("keel")[:2]:
-            for tool, command in calls:
-                with self.subTest(command=command):
-                    done = run(handler, PLUGINS / "keel", payload(tool, command, self.named, "keel:keel-reviewer"))
+            for tool, command, agent in calls + [("Bash", HEREDOC_MENTION, None)]:
+                with self.subTest(command=command, agent=agent):
+                    done = run(handler, PLUGINS / "keel", payload(tool, command, self.named, agent))
                     self.assertEqual((done.returncode, done.stdout), (0, b""), done.stderr)
 
     def test_the_command_on_origin_main_outlives_the_working_copy(self):
@@ -221,6 +235,10 @@ class Wiring(unittest.TestCase):
                                             ("Bash|PowerShell", "PowerShell(gh *)"),
                                             ("mcp__.*merge.*", None)])
                 self.assertNotIn("onFailure", lock_handlers(plugin)[0][1])
+                # The working lock sees every shell command: no `if` keeps it from a wrapped or captured one.
+                matcher, broad = lock_handlers(plugin)[0]
+                self.assertNotIn("if", broad)
+                self.assertLessEqual({"Bash", "PowerShell"}, set(matcher.split("|")))
 
     def test_both_plugins_wire_the_same_handlers(self):
         self.assertEqual(lock_handlers("keel"), lock_handlers("graphhelm"))

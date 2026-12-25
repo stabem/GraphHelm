@@ -74,11 +74,16 @@ A project names its merge command in `.graphhelm/keel-guard.json`:
 { "mergeCommand": "python tools/reached-tests/merge_if_green.py" }
 ```
 
+**The lock exists to stop a merge typed by habit or mistake, not someone hiding one.**
+
 There, a typed merge is refused for every caller (main session, any agent, the reviewer), and the
-refusal names the command: `gh pr merge`, a `gh api` call on a pull request's `/merge`, the same text
-handed to a shell (`bash -c`, `pwsh -Command`) and an MCP tool whose name holds "merge". The value is
-read from `origin/main` first, then from the working tree. A comment that only mentions a merge is not
-refused for callers that are not Keel agents. A project that names no command sees no change.
+refusal names the command: `gh pr merge`; `gh api` on an endpoint ending in `/merge` (also the read
+that asks whether a pull request is merged); `gh api graphql` whose query merges, queues or
+auto-merges a pull request; the same typed as text for `bash -c`, `pwsh -Command`, `cmd /c` or `eval`,
+one level deep; and an MCP tool whose name holds "merge". The lock reads the parsed command, so for a
+caller that is not a Keel agent a mention in a comment, a message or any other value is not refused. A
+Keel agent that may not merge is also refused the raw words anywhere in the line. The value is read
+from `origin/main` first, then from the working tree. A project that names no command sees no change.
 
 A broken lock refuses the merge. Two entries carry `onFailure: "block"`: the shell one starts only for
 `gh` commands (`if`), the other only for MCP merge tools. A missing or crashing script, an unreadable
@@ -91,8 +96,11 @@ Limits:
   fails, as before.
 - If `python` cannot start, every `gh` command is refused on such a host, not only merges, and the
   message is the host's own. Other commands run.
-- While the lock is broken, a merge that does not start with `gh` (`bash -c`, a path to `gh`,
-  `gh.exe`) is not refused.
-- Never seen: a merge run by a script or another program, `gh` behind a variable or an alias, a session
-  standing outside the project's checkout, the GitHub page, and a `curl` call from a caller that is not
-  a Keel agent. It is a guard rail, not a wall.
+- While the lock is broken, only a command the host's `if` filter reads as starting with `gh` is
+  refused: not a merge inside `bash -c` or behind a path to `gh`. The blocking entry then reads text,
+  not the parsed command, so a `gh` comment that quotes a merge is refused too.
+- Not seen, by class: text built at run time (variables, aliases, a query or command read from a file
+  or a pipe); scripts and other programs; other launchers (for example `xargs` with flags, `env -u`,
+  `iex`); anything outside a shell or merge tool (the GitHub page); a session standing outside the
+  project's checkout. These are kinds, with examples: not a complete list. It is a guard rail, not a wall.
+- Cost: each plugin that has the lock starts one more `python` for every `gh` command.

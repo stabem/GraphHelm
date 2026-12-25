@@ -58,6 +58,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "^(keel|graphhelm):keel-author$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(command -v python3 || command -v python || echo python3)\" \"${CLAUDE_PLUGIN_ROOT}/hooks/keel_stop_hook.py\" --subagent || exit 0",
+            "timeout": 80
+          }
+        ]
       }
     ],
     "TaskCreated": [

@@ -2172,6 +2172,16 @@ fn a_catch_that_only_returns_nothing_is_refused_and_a_handled_one_is_not() {
         "try {\n  return read();\n} catch {\n  return null;\n}",
         "try {\n  return read();\n} catch (error) {\n  // Nothing to do.\n  return null;\n}",
         "try {\n  return read();\n}\ncatch (e)\n{\n  /* absent */\n  return null\n}",
+        // Block comments whose inner lines have no `*`, and their neighbours.
+        "try {\n  a();\n} catch {\n  /* The file may be absent,\n  and that is fine. */\n  return null;\n}",
+        "try {\n  a();\n} catch {\n  /* See\n  https://example.com/why */ return null;\n}",
+        "try {\n  a();\n} catch {\n  /* It\n  can't matter */ return null; /* done */\n}",
+        "try {\n  a();\n} catch {\n  /* one */ /* two\n  */\n  return /* three */ null;\n}",
+        "try {\n  a(\"/*\", '//');\n} catch {\n  return null;\n}",
+        "/* a comment that opened\n  above */ try { a(); } catch { return null; }",
+        "try {\n  a();\n} catch {\n  /*\n  * Absent is fine.\n  */\n  return null;\n}",
+        "try {\n  a();\n} catch {\n  /* absent\n  */ return null;\n}",
+        "try { a(); } /* x */ catch { return null; }",
     ];
     let passed = [
         "try { return read(); } catch (error) { log(error); return null; }",
@@ -2187,6 +2197,9 @@ fn a_catch_that_only_returns_nothing_is_refused_and_a_handled_one_is_not() {
         "read().catch((error) => { return report(error); });\nfunction f() {\n  return null;\n}",
         "// a catch { return null; } would hide the reason",
         "const text = \"catch { return null; }\";",
+        "/* The old form:\n  try { a(); } catch {\n  return null;\n  }\n*/\nrun();",
+        "/* never closed\n  try { a(); } catch { return null; }",
+        "class Pending { catch(onError) { return null; } }",
     ];
     let mut wrong = Vec::new();
     for (bodies, expected) in [(&refused[..], 1), (&passed[..], 0)] {

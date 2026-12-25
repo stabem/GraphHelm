@@ -972,7 +972,7 @@ fn rules(
                 ));
             }
             if empty_catch(code)
-                || (has_word(code, "return") && catch_only_returns_nothing(lines, index, raw))
+                || (has_word(raw, "return") && catch_only_returns_nothing(lines, index, raw))
             {
                 found.push((NO_SWALLOW, "handle the error or rethrow it with its reason"));
             }
@@ -1071,6 +1071,49 @@ fn empty_catch(code: &str) -> bool {
 /// Most lines read on each side of a `return` for the `catch` block around it.
 const CATCH_REACH_LINES: usize = 8;
 
+/// TypeScript lines joined by `\n` as the code on them: strings emptied, comments removed and
+/// every line break kept, so a row can still be counted. Only a block comment crosses a line.
+fn code_over_lines(lines: &[&str]) -> String {
+    let mut out = String::new();
+    let mut in_block = false;
+    for (number, mut line) in lines.iter().copied().enumerate() {
+        if number > 0 {
+            out.push('\n');
+        }
+        // A `*` first, outside a comment, belongs to one that opened above these lines.
+        if !in_block && line.trim_start().starts_with('*') {
+            line = line.split_once("*/").map_or("", |(_, tail)| tail);
+        }
+        let mut quote = None;
+        let mut characters = line.chars().peekable();
+        while let Some(character) = characters.next() {
+            if in_block {
+                if character == '*' && characters.next_if_eq(&'/').is_some() {
+                    in_block = false;
+                    out.push(' ');
+                }
+            } else if let Some(open) = quote {
+                if character == '\\' {
+                    characters.next();
+                } else if character == open {
+                    quote = None;
+                    out.push(character);
+                }
+            } else if character == '/' && characters.peek() == Some(&'/') {
+                break;
+            } else if character == '/' && characters.next_if_eq(&'*').is_some() {
+                in_block = true;
+            } else {
+                if matches!(character, '"' | '\'' | '`') {
+                    quote = Some(character);
+                }
+                out.push(character);
+            }
+        }
+    }
+    out
+}
+
 /// Whether the `return` on line `index` is all that a `catch` block does, and it returns nothing:
 /// bare, `null` or `undefined`. The block may span lines and hold comments; a block holding any
 /// other statement is not read. `raw` stands alone when the head text is unknown.
@@ -1083,25 +1126,13 @@ fn catch_only_returns_nothing(lines: &[&str], index: usize, raw: &str) -> bool {
     };
     let start = index.saturating_sub(CATCH_REACH_LINES);
     let end = lines.len().min(index + CATCH_REACH_LINES);
-    let code: Vec<String> = lines
-        .get(start..end)
-        .unwrap_or_default()
-        .iter()
-        .map(|line| {
-            let trimmed = line.trim_start();
-            // The inner and closing lines of a block comment.
-            if trimmed.starts_with('*') {
-                String::new()
-            } else {
-                without_block_comments(&strip(Language::TypeScript, line))
-            }
-        })
-        .collect();
-    let text = code.join("\n");
+    let text = code_over_lines(lines.get(start..end).unwrap_or_default());
     let row = index.saturating_sub(start);
     text.match_indices("catch").any(|(at, word)| {
-        // `.catch(..)` on a promise and a longer name are not the statement.
-        if text[..at].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.')) {
+        // The statement follows the `}` of its `try`: `.catch(..)` on a promise, a method
+        // named `catch` and a longer name do not. Nothing before it is a cut window.
+        let before = text[..at].trim_end();
+        if !before.is_empty() && !before.ends_with('}') {
             return false;
         }
         let mut rest = text[at + word.len()..].trim_start();

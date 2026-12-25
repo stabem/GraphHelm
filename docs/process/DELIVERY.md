@@ -238,10 +238,10 @@ The steps, cleanup included, are in [`keel/KEEL_MERGE.md`](../../keel/KEEL_MERGE
 
 Merge with
 `python tools/reached-tests/merge_if_green.py <N> <sha> --subject "<text>" --body "<text>"`, run
-from a checkout of current `main`, so that a branch cannot bring its own version of the rule and an
-old branch still has the command: it merges nothing unless the newest `graphhelm/reached-tests` mark
-on that commit is `success`. A [typed merge](../../plugins/keel/README.md#merge-lock) is
-refused, a web merge is not. Run:
+from a checkout of current `main`, never the branch's: it merges nothing unless the newest
+`graphhelm/reached-tests` mark on that commit is `success` and `graphhelm keel check` passes on it
+([how](../keel/KEEL_CHECK.md)). A [typed merge](../../plugins/keel/README.md#merge-lock) is
+refused, a web merge is not. Then:
 
 1. Closing check:
   `ci/closing-keywords.ps1 -Number <N> -Repository stabem/GraphHelm -Closes <issues>`. It reads the

@@ -217,7 +217,7 @@ a secret from a file, never the value.
 | Every approved flow replays green at the reviewed revision | blind-review (the review reads this proof) | prover, then assigned reviewer |
 | Draft flow you wrote or edited, not yet checked by two QAs | keel-journey-qa (two blind subagents per flow id, one after the other, brief in (b2)) | author first records the hand-off (`task_record.py --lane <you> journey_qa --issue <N> --flow <id> --qa-verdict requested`) and starts it, journey QA runs it |
 | QA answered REJECT (the QA recorded `reject`; `next` names the flow) | implement on the same branch, then record `requested` again and run a new blind keel-journey-qa | author |
-| First QA answered QA-PASS | record `requested` again and run a second blind keel-journey-qa | author |
+| First QA answered QA-PASS | keel-journey-qa (a second blind run, after `requested` is recorded again) | author |
 | Second QA answered QA-PASS, flow still a draft | wait for the owner's approval (Studio Proof or `journey approve`) | owner |
 | Flow not yet approved by the owner or approver | wait for approval; do not replay as proof | owner or approver |
 | A step fails on replay | implement on the same branch, then journey-prove again | author |

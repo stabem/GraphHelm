@@ -240,7 +240,8 @@ class KeelAgentLock(unittest.TestCase):
         for plugin in ("keel", "graphhelm"):
             hooks = json.loads((PLUGINS / plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))
             matchers = [entry["matcher"] for entry in hooks["hooks"]["PreToolUse"]
-                        if any("keel_agent_lock.py" in " ".join(h.get("args", [])) for h in entry["hooks"])]
+                        if any("keel_agent_lock.py" in " ".join(h.get("args", [])) and "onFailure" not in h
+                               for h in entry["hooks"])]
             with self.subTest(plugin=plugin):
                 self.assertEqual(len(matchers), 1)
                 self.assertTrue({"Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "mcp__.*merge.*"} <= set(matchers[0].split("|")))

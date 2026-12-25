@@ -1,5 +1,5 @@
 {
-  "description": "Keel route card at session start (static text, silent on failure). Review model warning: loading a review skill on a middle or cheap model adds a warning, never a block. Keel agent lock: a Keel agent is refused a heredoc, a sleep and a git stash in a shell command, a merge unless it is the reviewer, and an edit of an approved journey under .graphhelm/journeys/, and a brief that starts a Keel agent needs a Session line whose name is not a role. In a project whose .graphhelm/keel-guard.json lists protectedPaths, any caller is refused an Edit, Write, MultiEdit or NotebookEdit of a listed file unless the task card names that exact path. Otherwise any other caller, and any failure of the hook, lets the call through.",
+  "description": "Keel route card at session start (static text, silent on failure). Review model warning: loading a review skill on a middle or cheap model adds a warning, never a block. Keel agent lock: a Keel agent is refused a heredoc, a sleep and a git stash in a shell command, a merge unless it is the reviewer, and an edit of an approved journey under .graphhelm/journeys/, and a brief that starts a Keel agent needs a Session line whose name is not a role. In a project whose .graphhelm/keel-guard.json lists protectedPaths, any caller is refused an Edit, Write, MultiEdit or NotebookEdit of a listed file unless the task card names that exact path. In a project whose guard file names a mergeCommand, any caller is refused a typed merge. On Claude Code 2.1.295 or later a merge call is also refused when the lock is missing, crashes or does not answer. Otherwise any other caller, and any failure of the hook, lets the call through.",
   "hooks": {
     "SessionStart": [
       {
@@ -31,6 +31,51 @@
               "${CLAUDE_PLUGIN_ROOT}/hooks/keel_agent_lock.py"
             ],
             "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(gh *)",
+            "command": "python",
+            "args": [
+              "-c",
+              "import json, os, re, runpy, sys, threading\ndef refuse(reason):\n    sys.stderr.write('Keel merge lock broke (' + reason + '), so this merge is refused. Way out: update or reinstall the Keel plugin with /plugin, or run the merge in your own terminal.\\n')\n    sys.stderr.flush()\n    os._exit(1)\ntimer = threading.Timer(15, refuse, ['no answer in 15 s'])\ntimer.daemon = True\ntimer.start()\ntry:\n    raw = sys.stdin.buffer.read()\n    event = json.loads(raw.decode('utf-8', 'replace'))\n    tool = event['tool_name']\n    text = tool if tool.startswith('mcp__') else event['tool_input']['command']\n    repo = r'(?:(?:-R|--repo)(?:\\s+|=)?\\S+\\s+)*'\n    shell = r'\\bgh(?:\\.exe)?[\\x22\\x27]?\\s+' + repo + r'(?:pr\\s+' + repo + r'merge\\b|api\\b[^\\n;|]*/merge\\b)'\n    if re.search('merge' if tool.startswith('mcp__') else shell, text, re.I):\n        reply = runpy.run_path(sys.argv[1])['decide'](raw, strict=True)\n        if reply:\n            print(reply)\nexcept BaseException as error:\n    refuse(type(error).__name__)\n",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/keel_agent_lock.py"
+            ],
+            "timeout": 30,
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "if": "PowerShell(gh *)",
+            "command": "python",
+            "args": [
+              "-c",
+              "import json, os, re, runpy, sys, threading\ndef refuse(reason):\n    sys.stderr.write('Keel merge lock broke (' + reason + '), so this merge is refused. Way out: update or reinstall the Keel plugin with /plugin, or run the merge in your own terminal.\\n')\n    sys.stderr.flush()\n    os._exit(1)\ntimer = threading.Timer(15, refuse, ['no answer in 15 s'])\ntimer.daemon = True\ntimer.start()\ntry:\n    raw = sys.stdin.buffer.read()\n    event = json.loads(raw.decode('utf-8', 'replace'))\n    tool = event['tool_name']\n    text = tool if tool.startswith('mcp__') else event['tool_input']['command']\n    repo = r'(?:(?:-R|--repo)(?:\\s+|=)?\\S+\\s+)*'\n    shell = r'\\bgh(?:\\.exe)?[\\x22\\x27]?\\s+' + repo + r'(?:pr\\s+' + repo + r'merge\\b|api\\b[^\\n;|]*/merge\\b)'\n    if re.search('merge' if tool.startswith('mcp__') else shell, text, re.I):\n        reply = runpy.run_path(sys.argv[1])['decide'](raw, strict=True)\n        if reply:\n            print(reply)\nexcept BaseException as error:\n    refuse(type(error).__name__)\n",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/keel_agent_lock.py"
+            ],
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*merge.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python",
+            "args": [
+              "-c",
+              "import json, os, re, runpy, sys, threading\ndef refuse(reason):\n    sys.stderr.write('Keel merge lock broke (' + reason + '), so this merge is refused. Way out: update or reinstall the Keel plugin with /plugin, or run the merge in your own terminal.\\n')\n    sys.stderr.flush()\n    os._exit(1)\ntimer = threading.Timer(15, refuse, ['no answer in 15 s'])\ntimer.daemon = True\ntimer.start()\ntry:\n    raw = sys.stdin.buffer.read()\n    event = json.loads(raw.decode('utf-8', 'replace'))\n    tool = event['tool_name']\n    text = tool if tool.startswith('mcp__') else event['tool_input']['command']\n    repo = r'(?:(?:-R|--repo)(?:\\s+|=)?\\S+\\s+)*'\n    shell = r'\\bgh(?:\\.exe)?[\\x22\\x27]?\\s+' + repo + r'(?:pr\\s+' + repo + r'merge\\b|api\\b[^\\n;|]*/merge\\b)'\n    if re.search('merge' if tool.startswith('mcp__') else shell, text, re.I):\n        reply = runpy.run_path(sys.argv[1])['decide'](raw, strict=True)\n        if reply:\n            print(reply)\nexcept BaseException as error:\n    refuse(type(error).__name__)\n",
+              "${CLAUDE_PLUGIN_ROOT}/hooks/keel_agent_lock.py"
+            ],
+            "timeout": 30,
+            "onFailure": "block"
           }
         ]
       },

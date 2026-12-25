@@ -236,12 +236,12 @@ reads are what block, and a blocking finding is a `BLOCK`.
 
 The steps, cleanup included, are in [`keel/KEEL_MERGE.md`](../../keel/KEEL_MERGE.md).
 
-Merge here with
+Merge with
 `python tools/reached-tests/merge_if_green.py <N> <sha> --subject "<text>" --body "<text>"`, run
 from a checkout of current `main`, so that a branch cannot bring its own version of the rule and an
 old branch still has the command: it merges nothing unless the newest `graphhelm/reached-tests` mark
-on that commit is `success`. A `gh pr merge` typed by hand or the GitHub page is not stopped. Two
-checks run from here:
+on that commit is `success`. A [typed merge](../../plugins/keel/README.md#merge-lock) is
+refused, a web merge is not. Run:
 
 1. Closing check:
   `ci/closing-keywords.ps1 -Number <N> -Repository stabem/GraphHelm -Closes <issues>`. It reads the

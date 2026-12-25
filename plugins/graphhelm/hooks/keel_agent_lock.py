@@ -6,6 +6,17 @@ reviewer, and an Edit, Write, MultiEdit or NotebookEdit of an approved journey u
 whose name holds "merge" is refused like the shell merge. A shell command that writes a journey is not seen: the
 lock reads command text, and the reviewer still checks the journey diff.
 
+A project that names its merge command (#3165): `mergeCommand` in its guard file. There, a merge typed
+by any caller, the reviewer and the main session included, is refused and the refusal names the command.
+For callers that are not Keel agents only a typed merge counts (a command word, or the text handed to a
+shell such as `bash -c`), so a comment that mentions one is not refused. Not seen: a merge run by a script
+or another program, `gh` behind a variable or an alias, a command typed while the session stands outside
+the project, a web page, or a `curl` call from a caller that is not a Keel agent.
+
+Two entries of hooks.json run this file. The broad one, on every tool it lists, fails open. The merge one
+(`if` on `gh`, `onFailure: "block"`) calls `decide(raw, strict=True)`, where any failure raises
+and the call is refused.
+
 Protected paths (#3073), for every caller: in a project whose guard file lists `protectedPaths`, an edit
 of a listed file needs the task's card to name it. `keel_protected_paths.py` beside this file holds the
 rule; a failure of it lets the call through. Not seen: an edit made through the shell, and a host that
@@ -23,10 +34,10 @@ refused from any caller unless some `Session:` line in the brief has a non-empty
 with a Keel role name, and refused when a `Session:` line outside a code span still carries a `<...>`
 placeholder in the name position (the template quoted inside a code span is not refused). Any other agent type is never refused.
 
-A refusal is exit 0 with a `permissionDecision: deny` reply, never exit 2. Any failure of the hook
-itself lets the command through and says so in a `systemMessage`. Only the protected paths start a process,
-hidden: `git`, a local read for an edit inside a checkout, plus the card lookup for a
-listed file. Codex runs no hook from this file; that is unobserved.
+A refusal is exit 0 with a `permissionDecision: deny` reply, never exit 2. In the broad entry any failure
+of the hook lets the command through and says so in a `systemMessage`. A process starts, hidden, only for
+the protected paths (`git`, a local read for an edit inside a checkout, plus the card lookup for a listed
+file) and for a merge call (`git`, the guard file on origin/main). Codex runs no hook from this file; that is unobserved.
 
 The plugin ships this file and the graphhelm plugin ships a byte-identical copy (a plugin cannot read
 a sibling plugin's files); the test beside it keeps the two equal.
@@ -59,6 +70,9 @@ MESSAGES = {
                 "(keel-author subagent)`. The session name comes first and is never a Keel role name; the role "
                 "goes in parentheses after it. Read the session name from the host, fill it in (no `<...>` "
                 "placeholder left in a Session line), then brief again."),
+    "named": ("Keel rule: this project merges only through `%s` (mergeCommand in .graphhelm/keel-guard.json). "
+              "Use that command; never gh pr merge, the merge API or a merge tool. A Keel agent that is not the "
+              "approving reviewer does not merge at all."),
     "merge": ("Keel rule: only the approving reviewer merges. Push the branch, open the PR and send its number "
               "and head to the reviewer; never run gh pr merge or the merge API yourself."),
     "proof": ("Keel rule: an approved journey (status: approved) under .graphhelm/journeys/ proves the work, so the agent being proven "
@@ -212,7 +226,35 @@ GH_MERGE_API = re.compile(r"pulls/[^\s'\"/]+/merge\b|/merge['\"]?(?:\s|$)")
 # endpoint is refused too. A commit message that quotes these words is refused as well: write it
 # with -F <file>.
 RAW_MERGE = re.compile(r"\bgh(?:\.exe)?\s+pr\s+merge\b|pulls/[^\s'\"/]+/merge\b", re.IGNORECASE)
+# A command that runs text as a command: a quoted merge handed to one of these is typed, not mentioned.
+SHELLS = frozenset({"bash", "bash.exe", "sh", "sh.exe", "zsh", "pwsh", "pwsh.exe", "powershell",
+                    "powershell.exe", "cmd", "cmd.exe", "eval"})
 APPROVED = re.compile(r"^status:\s*['\"]?approved\b", re.MULTILINE)
+
+
+def _gh_merge(words, command):
+    """True when these `gh` arguments merge: `pr merge`, or `api` on a merge endpoint."""
+    args, rest = [], iter(words)
+    for word in rest:  # -R/--repo may stand before or between the words
+        if word in ("-R", "--repo"):
+            next(rest, None)
+        elif not word.startswith(("-R", "--repo=")):
+            args.append(word)
+    return args[:2] == ["pr", "merge"] or (args[:1] == ["api"] and bool(GH_MERGE_API.search(command)))
+
+
+def typed_merge(command, tool):
+    """True when the command types a merge; a mere mention inside a quoted text is not one."""
+    wrapped = False
+    for segment in SEPARATORS.split(code_text(command, tool)):
+        words = _first_words(segment)
+        if not words:
+            continue
+        name = _base(words[0])
+        wrapped = wrapped or name in SHELLS
+        if name in ("gh", "gh.exe") and _gh_merge(words[1:], command):
+            return True
+    return wrapped and bool(RAW_MERGE.search(command))
 
 
 def refusal(command, tool="Bash", may_merge=True):
@@ -233,11 +275,8 @@ def refusal(command, tool="Bash", may_merge=True):
             sub, rest = _git_subcommand(words[1:])
             if sub == "stash" and not (rest and rest[0] in ("list", "show")):
                 return "stash", MESSAGES["stash"]
-        if not may_merge and name in ("gh", "gh.exe") and len(words) > 1:
-            if words[1:3] == ["pr", "merge"]:
-                return "merge", MESSAGES["merge"]
-            if words[1] == "api" and GH_MERGE_API.search(command):
-                return "merge", MESSAGES["merge"]
+        if not may_merge and name in ("gh", "gh.exe") and _gh_merge(words[1:], command):
+            return "merge", MESSAGES["merge"]
     return None
 
 
@@ -296,22 +335,44 @@ def _agent_refusal(tool_input):
     return None if good else ("session", MESSAGES["session"])
 
 
+def _sibling():
+    """`keel_protected_paths`, from beside this file: it reads the project's guard file."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if sys.path[:1] != [here]:  # the host starts this file with runpy, which does not add its folder
+        sys.path.insert(0, here)
+    import keel_protected_paths
+    return keel_protected_paths
+
+
+def _named_refusal(event, found):
+    """The refusal of a merge call in a project that names its merge command, else `found` unchanged."""
+    tool, tool_input, cwd = event.get("tool_name"), event.get("tool_input"), event.get("cwd")
+    if found is not None and found[0] != "merge":
+        return found
+    if found is None:
+        if tool in SHELL_TOOLS:
+            command = tool_input.get("command") if isinstance(tool_input, dict) else None
+            if not (isinstance(command, str) and typed_merge(command, tool)):
+                return None
+        elif not (isinstance(tool, str) and tool.startswith("mcp__") and "merge" in tool.lower()):
+            return None
+    named = _sibling().merge_command(cwd) if isinstance(cwd, str) and cwd else None
+    return ("merge", MESSAGES["named"] % named) if named else found
+
+
 def _protected(event):
     """(refusal, note) from the protected paths. Contained: its failure never stops the other rules."""
     if event.get("tool_name") not in EDIT_TOOLS:
         return None, None
     try:
-        here = os.path.dirname(os.path.abspath(__file__))
-        if sys.path[:1] != [here]:  # the host starts this file with runpy, which does not add its folder
-            sys.path.insert(0, here)
-        import keel_protected_paths
-        return keel_protected_paths.edit_refusal(event.get("tool_input"), event.get("cwd"))
+        return _sibling().edit_refusal(event.get("tool_input"), event.get("cwd"))
     except Exception as error:  # fail open, and say so
         return None, "keel protected paths skipped: " + type(error).__name__
 
 
-def decide(raw):
-    """The JSON line to print for this stdin (bytes), or None to say nothing. Never raises."""
+def decide(raw, strict=False):
+    """The JSON line to print for this stdin (bytes), or None to say nothing. Raises only when `strict`,
+    the merge entry of hooks.json, which refuses the call on any failure."""
     try:
         event = json.loads(raw.decode("utf-8", errors="replace"))
         if not isinstance(event, dict):
@@ -332,8 +393,15 @@ def decide(raw):
         else:
             found = None
         note = None
-        if found is None:
-            found, note = _protected(event)
+        try:
+            found = _named_refusal(event, found)
+        except Exception as error:  # a refusal already decided stands
+            if strict:
+                raise
+            note = "keel merge command not checked: " + type(error).__name__
+        if found is None and not strict:
+            found, skipped = _protected(event)
+            note = skipped or note
         if found is None:
             return json.dumps({"systemMessage": note}) if note else None
         return json.dumps({"hookSpecificOutput": {
@@ -342,6 +410,8 @@ def decide(raw):
             "permissionDecisionReason": found[1],
         }})
     except Exception as error:  # fail open, and say so
+        if strict:
+            raise
         return json.dumps({"systemMessage": "keel agent lock skipped: " + type(error).__name__})
 
 

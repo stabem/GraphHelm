@@ -9,6 +9,9 @@ joins them with the scope rule). The rules and their version are in
 graphhelm --json keel check --diff origin/main..HEAD --card card.json --body pr-body.md [--repo <dir>]
 ```
 
+The merge command, `tools/reached-tests/merge_if_green.py`, runs this check on the head it is asked
+to merge ([DELIVERY.md](../process/DELIVERY.md) §5).
+
 A JSON card is refused (exit 2) until `--body` supplies the pull request body; a markdown card is the body.
 
 - `--diff` is a git range, `<base>..<head>` or `<base>...<head>`; both mean the same thing. The

@@ -1,6 +1,6 @@
-"""Drive merge_if_green.py by its command line against a stand-in `gh` that answers from fixed data.
+"""Drive merge_if_green.py by its command line against a stand-in `gh` and `graphhelm` with fixed answers.
 
-The stand-in is alone on the PATH the tool gets, starts no program by name and never reaches GitHub.
+The stand-ins, and git, are on the PATH the tool gets; `origin` is a folder of this test. Nothing reaches GitHub.
 """
 import json
 import os
@@ -17,18 +17,15 @@ NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 HERE = Path(__file__).resolve().parent
 TOOL = HERE / "merge_if_green.py"
 CONTEXT = "graphhelm/reached-tests"
-SHA = "0123456789abcdef0123456789abcdef01234567"
 REPOSITORY = "example/fixture"
 SUBJECT = 'feat: "quoted" & %PATH% é (#7)'
 BODY = "first line\n\nsecond: não perde nada \"aqui\"\n- and this\n\nCloses #7\n"
-API = ["api", f"repos/{REPOSITORY}/commits/{SHA}/statuses?per_page=100"]
+CARD = '{"promise": "p", "scopePaths": ["a.py"], "proof": "t"}'
 PULL = ["api", f"repos/{REPOSITORY}/pulls/7"]
-MERGE = ["pr", "merge", "7", "-R", REPOSITORY, "--squash", "--match-head-commit", SHA,
-         "--subject", SUBJECT, "--body", BODY]
 # `main` with shorter limits, so a silent `gh` does not cost the real ones.
 SHORTER = ("import sys; sys.path.insert(0, sys.argv[1]); import merge_if_green as tool; "
            "tool.READ_SECONDS, tool.MERGE_SECONDS = float(sys.argv[2]), float(sys.argv[3]); "
-           "sys.exit(tool.main(sys.argv[4:]))")
+           "tool.KEEL_SECONDS = float(sys.argv[4]); sys.exit(tool.main(sys.argv[5:]))")
 
 STAND_IN = r'''
 import json, os, subprocess, sys, time
@@ -46,6 +43,29 @@ if act.get("hang"):
     time.sleep(90)
 sys.stdout.buffer.write(act.get("out", "").encode("utf-8"))
 sys.stderr.write(act.get("err", ""))
+sys.exit(act.get("exit", 0))
+'''
+
+KEEL_STAND_IN = r'''
+import json, os, subprocess, sys, time
+from pathlib import Path
+here = Path(__file__).resolve().parent
+args = sys.argv[1:]
+plan = json.loads((here / "plan.json").read_text(encoding="utf-8"))["keel"]
+files = {flag: Path(args[args.index(flag) + 1]).read_text(encoding="utf-8")
+         for flag in ("--card", "--body") if flag in args}
+log = here / "keel.jsonl"
+turn = len(log.read_text(encoding="utf-8").splitlines()) if log.exists() else 0
+with log.open("a", encoding="utf-8") as out:
+    out.write(json.dumps({"args": args, **files}) + "\n")
+act = plan[min(turn, len(plan) - 1)]
+if act.get("hang"):
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(90)"],
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    (here / "pids.json").write_text(json.dumps([os.getpid(), child.pid]), encoding="utf-8")
+    time.sleep(90)
+head = args[args.index("--diff") + 1].split("..")[1]
+sys.stdout.write(act["out"].replace("HEAD_SHA", head))
 sys.exit(act.get("exit", 0))
 '''
 
@@ -67,23 +87,78 @@ class Gh {
 '''
 
 
-def setUpModule():
-    global BIN
-    folder = tempfile.TemporaryDirectory(prefix="merge if green gh ")
-    unittest.addModuleCleanup(folder.cleanup)
-    BIN = Path(folder.name).resolve()
-    script = BIN / "stand_in.py"
-    script.write_text(STAND_IN, encoding="utf-8")
+def git(folder, *args):
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    return subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                           "-c", "core.autocrlf=false", *args], env=env, check=True, capture_output=True,
+                          text=True, timeout=60, creationflags=NO_WINDOW).stdout.strip()
+
+
+def commit(folder, files):
+    for name, text in files.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(text, encoding="utf-8")
+    git(folder, "add", "-A")
+    git(folder, "commit", "-q", "-m", "c")
+    return git(folder, "rev-parse", "HEAD")
+
+
+def repository(root):
+    """An origin whose `main` moved on after the branch, and a clone that does not hold the pull request."""
+    global CLONE, TIP, DOCS, SHA, API, MERGE, OPEN, GIT_FOLDER
+    GIT_FOLDER = Path(shutil.which("git")).parent
+    if os.name == "nt":  # Git's `cmd` launcher sets up its own PATH; the programs beside it need more than one folder
+        GIT_FOLDER = Path(git(root, "--exec-path")).parents[2] / "cmd"
+    origin, work, CLONE = root / "origin", root / "work", root / "clone"
+    origin.mkdir()
+    git(origin, "init", "-q", "--bare", "-b", "main")
+    git(root, "clone", "-q", str(origin), str(work))
+    git(work, "checkout", "-q", "-b", "main")
+    commit(work, {"a.py": "x = 1\n"})
+    git(work, "push", "-q", "origin", "main")
+    git(root, "clone", "-q", str(origin), str(CLONE))
+    git(work, "checkout", "-q", "-b", "issue-5-x")
+    DOCS = commit(work, {"README.md": "words\n" * 20})
+    SHA = commit(work, {"a.py": "x = 2\n" * 20, ".graphhelm/cards/issue-5.json": CARD})
+    git(work, "push", "-q", "origin", "HEAD:refs/pull/7/head")
+    git(work, "checkout", "-q", "main")
+    TIP = commit(work, {"b.py": "y = 1\n"})
+    git(work, "push", "-q", "origin", "main")
+    API = ["api", f"repos/{REPOSITORY}/commits/{SHA}/statuses?per_page=100"]
+    MERGE = ["pr", "merge", "7", "-R", REPOSITORY, "--squash", "--match-head-commit", SHA,
+             "--subject", SUBJECT, "--body", BODY]
+    # An open pull request carries a commit id too (GitHub's test merge); only `merged` says it landed.
+    OPEN = pull(False, merged_at=None, merged_by=None, merge_commit_sha="d" * 40,
+                head={"sha": SHA, "ref": "issue-5-x"}, base={"ref": "main"}, body="the pull request body é\n")
+
+
+def stand_in(name, text):
+    script = BIN / f"stand_in_{name}.py"
+    script.write_text(text, encoding="utf-8")
     if os.name == "nt":
-        source = BIN / "gh.cs"
+        source = BIN / f"{name}.cs"
         source.write_text(FORWARDER.replace("PYTHON", Path(sys.executable).as_posix())
                           .replace("SCRIPT", script.as_posix()), encoding="utf-8")
         compiler = Path(os.environ["WINDIR"], "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
-        subprocess.run([str(compiler), "/nologo", f"/out:{BIN / 'gh.exe'}", str(source)], check=True,
+        subprocess.run([str(compiler), "/nologo", f"/out:{BIN / name}.exe", str(source)], check=True,
                        capture_output=True, timeout=120, creationflags=NO_WINDOW)
     else:
-        (BIN / "gh").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
-        (BIN / "gh").chmod(0o755)
+        (BIN / name).write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+        (BIN / name).chmod(0o755)
+
+
+def setUpModule():
+    global BIN
+    folder = tempfile.TemporaryDirectory(prefix="merge if green gh ", ignore_cleanup_errors=True)
+    unittest.addModuleCleanup(folder.cleanup)
+    root = Path(folder.name).resolve()
+    BIN = root / "bin"
+    BIN.mkdir()
+    stand_in("gh", STAND_IN)
+    stand_in("graphhelm", KEEL_STAND_IN)
+    if os.name != "nt":
+        (BIN / "git").symlink_to(shutil.which("git"))
+    repository(root)
 
 
 def marks(*rows):
@@ -96,8 +171,15 @@ def pull(merged, **fields):
     return {"out": json.dumps({"merged": merged, **fields})}
 
 
-# An open pull request carries a commit id too (GitHub's test merge); only `merged` says it landed.
-OPEN = pull(False, merged_at=None, merged_by=None, merge_commit_sha="d" * 40, head={"sha": SHA})
+def answer(code=0, findings=(), **data):
+    """What `graphhelm keel check` says; HEAD_SHA becomes the head it was asked about."""
+    return {"exit": code, "out": json.dumps({"ok": code == 0, "diagnostics": [], "data": {
+        "findings": list(findings), "refused": code == 2, "recommendation": {"head": "HEAD_SHA"}, **data}})}
+
+
+PASS = answer()
+NO_CARD_IN_BODY = {"exit": 3, "out": json.dumps({"ok": False, "diagnostics": [
+    {"path": "/card", "message": "markdown card lacks scopePaths"}]})}
 
 
 def alive(pid):
@@ -122,16 +204,17 @@ def alive(pid):
 
 
 class Merge(unittest.TestCase):
-    def merge(self, api, merge=None, arguments=None, limits=None, installed=True, pull_request=OPEN,
-              killed=False):
+    def merge(self, api, merge=None, arguments=None, limits=None, installed=True, pull_request=None,
+              killed=False, keel=(PASS,), head=None):
         """Run the tool once; return (the finished process, the stand-in's calls).
 
         `killed`: end the tool itself while the stand-in holds the merge call.
         """
-        for name in ("calls.jsonl", "pids.json"):
+        pull_request, head = pull_request or OPEN, head or SHA
+        for name in ("calls.jsonl", "keel.jsonl", "pids.json"):
             (BIN / name).unlink(missing_ok=True)
-        (BIN / "plan.json").write_text(json.dumps({"api": api, "pull": pull_request, "merge": merge or {}}),
-                                     encoding="utf-8")
+        (BIN / "plan.json").write_text(
+            json.dumps({"api": api, "pull": pull_request, "merge": merge or {}, "keel": keel}), encoding="utf-8")
         with tempfile.TemporaryDirectory(prefix="merge if green run ") as temp:
             empty, scratch = Path(temp) / "empty", Path(temp) / "scratch"
             empty.mkdir()
@@ -139,18 +222,24 @@ class Merge(unittest.TestCase):
             path = str(BIN if installed else empty)
             if os.name == "nt":  # `taskkill`, which stops a silent gh, is found on PATH
                 path += os.pathsep + str(Path(os.environ["SystemRoot"], "System32"))
+                if installed:  # git's own folder holds no gh and no graphhelm
+                    path += os.pathsep + str(GIT_FOLDER)
             found = shutil.which("gh", path=path)
             self.assertEqual(Path(found).parent if found else None, BIN if installed else None,
                              "only the stand-in may answer")
-            env = dict(os.environ, PATH=path, TMP=str(scratch), TEMP=str(scratch), TMPDIR=str(scratch))
+            env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+            env = dict(env, PATH=path, TMP=str(scratch), TEMP=str(scratch), TMPDIR=str(scratch))
             env.pop("PYTHONIOENCODING", None)
             command = ([sys.executable, str(TOOL)] if limits is None
-                       else [sys.executable, "-c", SHORTER, str(HERE), *map(str, limits)])
-            arguments = arguments or ["7", SHA, "--subject", SUBJECT, "--body", BODY, "--github", REPOSITORY]
+                       else [sys.executable, "-c", SHORTER, str(HERE), *map(str, [*limits, 60][:3])])
+            arguments = arguments or ["7", head, "--subject", SUBJECT, "--body", BODY, "--github", REPOSITORY]
             run = self.killed_while_merging if killed else subprocess.run
-            done = run([*command, *arguments], cwd=empty, env=env, capture_output=True, text=True,
+            done = run([*command, *arguments], cwd=CLONE, env=env, capture_output=True, text=True,
                        errors="replace", stdin=subprocess.DEVNULL, timeout=80, creationflags=NO_WINDOW)
             self.assertEqual(list(scratch.iterdir()), [], "nothing is left behind")
+        keel_log = BIN / "keel.jsonl"
+        self.checked = ([json.loads(line) for line in keel_log.read_text(encoding="utf-8").splitlines()]
+                        if keel_log.exists() else [])
         log = BIN / "calls.jsonl"
         calls = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
         return done, [json.loads(line) for line in calls]
@@ -201,6 +290,73 @@ class Merge(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                 self.assertEqual(calls, [API, PULL, MERGE])
                 self.assertIn("Squashed and merged", done.stdout)
+                [checked] = self.checked
+                self.assertEqual(checked["args"][:6],
+                                 ["--json", "keel", "check", "--diff", f"{TIP}..{SHA}", "--card"])
+                self.assertEqual(checked["--card"], "the pull request body é\n")
+                self.assertEqual(checked["--body"], "the pull request body é\n")
+        for command in (("status", "--porcelain"), ("for-each-ref", "refs/pull")):
+            self.assertEqual(git(CLONE, *command), "", "the checkout and its refs are as they were")
+
+    def test_a_blocking_finding_refuses_and_names_the_rule_and_the_path(self):
+        refused = answer(2, findings=[
+            {"rule": "keel.scope.path_outside_card", "path": "a.py", "detail": "outside", "blocking": True},
+            {"rule": "keel.surface.signal", "path": "z", "detail": "d", "blocking": False}])
+        done, calls = self.merge(marks(("success", CONTEXT)), keel=[refused])
+        self.assertEqual((done.returncode, calls), (1, [API, PULL]), done.stdout + done.stderr)
+        self.assertIn("keel.scope.path_outside_card a.py: outside", done.stderr)
+        self.assertNotIn("keel.surface.signal", done.stderr)
+
+    def test_a_check_that_gave_no_pass_refuses(self):
+        rows = {"not JSON": {"out": "panic", "exit": 101},
+                "input error": {"exit": 3, "out": json.dumps({"diagnostics": [{"path": "/diff", "message": "no"}]})},
+                "exit 2 and no finding": answer(2),
+                "exit 0 but refused": answer(refused=True),
+                "exit 0 and nothing else": {"out": "{}"},
+                "another head": answer(recommendation={"head": "f" * 40})}
+        for name, said in rows.items():
+            with self.subTest(name):
+                done, calls = self.merge(marks(("success", CONTEXT)), keel=[said])
+                self.assertEqual((done.returncode, calls), (1, [API, PULL]), done.stdout + done.stderr)
+                self.assertIn("Repair that", done.stderr)
+        with self.subTest("a head origin does not hold"):
+            done, calls = self.merge(marks(("success", CONTEXT)), head="0" * 40)
+            self.assertEqual((done.returncode, self.checked), (1, []), done.stdout + done.stderr)
+            self.assertNotIn("pr", [call[0] for call in calls])
+            self.assertIn("could not run", done.stderr)
+        with self.subTest("graphhelm is missing"):
+            program = BIN / ("graphhelm.exe" if os.name == "nt" else "graphhelm")
+            aside = program.rename(BIN / "aside")
+            try:
+                done, calls = self.merge(marks(("success", CONTEXT)))
+            finally:
+                aside.rename(program)
+            self.assertEqual((done.returncode, calls), (1, [API, PULL]), done.stdout + done.stderr)
+            self.assertIn("graphhelm was not found", done.stderr)
+        with self.subTest("the check never answers"):
+            done, calls = self.merge(marks(("success", CONTEXT)), keel=[{"hang": True}], limits=(30, 30, 10))
+            self.assertEqual((done.returncode, calls), (1, [API, PULL]), done.stdout + done.stderr)
+            self.assertIn("no answer within 10 seconds", done.stderr)
+            self.assert_stopped()
+
+    def test_where_the_card_comes_from(self):
+        green = marks(("success", CONTEXT))
+        with self.subTest("a docs change needs no card"):
+            done, _ = self.merge(green, head=DOCS)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            [checked] = self.checked
+            self.assertNotIn("--card", checked["args"])
+            self.assertIn("--body", checked["args"])
+        with self.subTest("the committed card when the body holds none"):
+            done, calls = self.merge(green, keel=[NO_CARD_IN_BODY, PASS])
+            self.assertEqual((done.returncode, calls), (0, [API, PULL, MERGE]), done.stdout + done.stderr)
+            self.assertEqual(self.checked[1]["--card"], CARD)
+        with self.subTest("no card anywhere"):
+            other = json.loads(OPEN["out"])
+            other["head"]["ref"] = "issue-9-none"
+            done, calls = self.merge(green, keel=[NO_CARD_IN_BODY], pull_request={"out": json.dumps(other)})
+            self.assertEqual((done.returncode, calls), (1, [API, PULL]), done.stdout + done.stderr)
+            self.assertIn("no card", done.stderr)
 
     def test_any_other_mark_makes_no_merge_call_and_names_the_state(self):
         rows = {"failure": (marks(("failure", CONTEXT)), "failure"),

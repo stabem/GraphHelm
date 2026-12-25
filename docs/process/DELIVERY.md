@@ -231,8 +231,8 @@ unobserved.
 ## 5. Merge, by the reviewer
 
 The reviewer who approved merges (a blind subagent included). There is no separate gate run and no
-separate presser: the Keel checks the reviewer runs (`KEEL.md`) and the mark the merge command below
-reads are what block, and a blocking finding is a `BLOCK`.
+separate presser: the Keel checks the reviewer runs (`KEEL.md`), and the mark and Keel check the merge
+command below reads, are what block, and a blocking finding is a `BLOCK`.
 
 The steps, cleanup included, are in [`keel/KEEL_MERGE.md`](../../keel/KEEL_MERGE.md).
 
@@ -240,7 +240,15 @@ Merge here with
 `python tools/reached-tests/merge_if_green.py <N> <sha> --subject "<text>" --body "<text>"`, run
 from a checkout of current `main`, so that a branch cannot bring its own version of the rule and an
 old branch still has the command: it merges nothing unless the newest `graphhelm/reached-tests` mark
-on that commit is `success`. A `gh pr merge` typed by hand or the GitHub page is not stopped. Two
+on that commit is `success` and `graphhelm keel check` passes on it (#3164). A check that could not
+run refuses too, and the refusal says why. The owner's mark override does not skip the check.
+
+The command runs the check itself, with the `graphhelm` on `PATH` (so its rules are that
+program's): it fetches the head into `--repo` (default: the current directory) without writing a
+ref, compares it with `origin`'s base branch as it is then, and passes the pull request body as
+`--body`. The card is that body; when it holds no card, the one committed at
+`.graphhelm/cards/issue-<N>.json` on the head. Docs, or at most 5 lines outside docs, need no card
+(the Stop hook's rule). A `gh pr merge` typed by hand or the GitHub page is not stopped. Two
 checks run from here:
 
 1. Closing check:

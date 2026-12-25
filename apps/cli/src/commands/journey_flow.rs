@@ -1,5 +1,6 @@
 //! Bounded flow source files; frozen JSON contracts remain the reader boundary.
 use super::atomic::atomic_write;
+use super::journey_owner::OwnerRecords;
 use super::journey_validate::Finding;
 use crate::output::{CommandOutput, Outcome};
 use graphhelm_protocols::Diagnostic;
@@ -1014,7 +1015,7 @@ fn mark_signature(flow: &Value, edge: &Value, index: usize, project: &Path) -> V
 /// #534: a YAML approval counts only with the owner's record for its exact digest in the
 /// project's owner store. Without the record the flow is unsigned (an agent could have written
 /// the YAML); without a readable store the approval cannot be verified at all.
-fn owner_signature(value: &Value, project: &Path, studio: bool) -> Vec<Finding> {
+fn owner_signature(value: &Value, records: &OwnerRecords<'_>, studio: bool) -> Vec<Finding> {
     if !flow_is_approved(value) {
         return vec![];
     }
@@ -1024,14 +1025,14 @@ fn owner_signature(value: &Value, project: &Path, studio: bool) -> Vec<Finding> 
     };
     // #2537: a checkout with no owner records (fresh clone, worktree) cannot tell a forgery from an
     // approval signed on another machine; it says so as a warning, never as a flow to fix.
-    if !super::journey_owner::owner_store_on_this_computer(project, studio) {
+    if !records.on_this_computer(studio) {
         return vec![Finding::new(
             "flow.approval_unverifiable",
             "/approved",
             "approval not on this computer: this checkout has no owner records, so the approval cannot be checked here",
         )];
     }
-    match super::journey_owner::approved(project, id, digest) {
+    match records.approved(id, digest) {
         Ok(true) => vec![],
         Ok(false) => vec![Finding::new(
             "flow.approval_unsigned",
@@ -1218,7 +1219,7 @@ fn check_snapshot(
     studio: bool,
 ) -> Vec<Finding> {
     let mut findings = semantic(file, value, project);
-    findings.extend(owner_signature(value, project, studio));
+    findings.extend(owner_signature(value, &OwnerRecords::new(project), studio));
     if text != canonical(value, false) {
         findings.push(Finding::new(
             "flow.not_canonical",
@@ -1377,6 +1378,8 @@ pub(crate) fn projected_flows(project: &Path) -> ProjectedFlows {
     let Some(files) = files(project, &[]) else {
         return projected;
     };
+    let records = OwnerRecords::new(project);
+    let studio = false;
     for file in files {
         let name = file
             .file_name()
@@ -1401,7 +1404,7 @@ pub(crate) fn projected_flows(project: &Path) -> ProjectedFlows {
         // #534: an approval with no owner record for its digest is a draft to keel plan too.
         // #1287 follow-up: a weak approved flow is not proof to keel either; it plans as a draft.
         if !flow_is_approved(&flow)
-            || owner_signature(&flow, project, false)
+            || owner_signature(&flow, &records, studio)
                 .iter()
                 .any(|f| !f.is_warning())
             || !weak_journey(&flow, true).is_empty()
@@ -3830,7 +3833,7 @@ mod draft_test;
 #[cfg(test)]
 mod preview_owner_store_tests {
     use super::*;
-    use crate::commands::journey_owner::{PreviewEvidence, record_previewed, store};
+    use crate::commands::journey_owner::{PreviewEvidence, record, record_previewed, store};
 
     /// #2589: a preview record written by a Studio run is not an owner-key signature. In the
     /// Studio view, a project whose only owner-history event is that preview record has no owner
@@ -3861,10 +3864,66 @@ mod preview_owner_store_tests {
             "status": "approved",
             "approved": {"digest": digest},
         });
-        let findings = owner_signature(&flow, project.path(), true);
+        let findings = owner_signature(&flow, &OwnerRecords::new(project.path()), true);
         let codes: Vec<&str> = findings.iter().map(|f| f.code).collect();
         assert!(codes.contains(&"flow.approval_unverifiable"), "{codes:?}");
         assert!(!codes.contains(&"flow.approval_unsigned"), "{codes:?}");
+    }
+
+    /// #3184: keel's projection of the flows opens the project's event store once, however many
+    /// flows are approved, and still tells a signed approval from an unsigned one. Defect named:
+    /// three opens per approved flow, each a full read of the store, so `keel check` outlived the
+    /// merge command's deadline in the checkout that holds a long-lived store. Cost: one tempdir.
+    #[test]
+    fn the_projection_opens_the_owner_store_once_for_all_approved_flows() {
+        let project = tempfile::tempdir().unwrap();
+        let store_dir = store(project.path());
+        std::fs::create_dir_all(&store_dir).unwrap();
+        let journeys = project.path().join(".graphhelm/journeys");
+        std::fs::create_dir_all(&journeys).unwrap();
+        for scope in [
+            "app/cart/page.tsx",
+            "app/checkout/page.tsx",
+            "app/api/pay/route.ts",
+        ] {
+            let scope = project.path().join(scope);
+            std::fs::create_dir_all(scope.parent().unwrap()).unwrap();
+            std::fs::write(scope, "").unwrap();
+        }
+        let revision = "a".repeat(40);
+        for (id, signed) in [("first", true), ("second", false), ("third", true)] {
+            let mut flow: Value = serde_yaml_ng::from_str(include_str!(
+                "../../tests/fixtures/journey_flow/checkout.journey.yaml"
+            ))
+            .unwrap();
+            flow["id"] = json!(id);
+            flow["status"] = json!("approved");
+            let digest = approval_digest(&flow);
+            flow["approved"] = json!({"revision": revision, "digest": digest});
+            let file = journeys.join(format!("{id}.journey.yaml"));
+            std::fs::write(file, canonical(&flow, false)).unwrap();
+            if signed {
+                record(project.path(), id, &digest, &revision).unwrap();
+            }
+        }
+        crate::commands::STORE_OPENS
+            .lock()
+            .unwrap()
+            .remove(&store_dir);
+
+        let projected = projected_flows(project.path());
+
+        let opens = crate::commands::STORE_OPENS
+            .lock()
+            .unwrap()
+            .get(&store_dir)
+            .copied();
+        let approved: Vec<&str> = projected.approved.iter().map(|(id, _)| &**id).collect();
+        let drafts: Vec<&str> = projected.drafts.iter().map(|(id, _)| &**id).collect();
+        assert_eq!(projected.invalid, []);
+        assert_eq!(approved, ["first", "third"]);
+        assert_eq!(drafts, ["second"]);
+        assert_eq!(opens, Some(1), "store opens for three approved flows");
     }
 }
 

@@ -12,9 +12,10 @@
 //! Limit, said out loud: on one machine, as one OS user, a process that can read the owner's
 //! token or write the events store directly can still record as the owner. This stops an agent
 //! that holds only the agent session token and the YAML.
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
-use graphhelm_protocols::{EventKind, OpaqueId, PersistedActorType};
+use graphhelm_protocols::{EventEnvelope, EventKind, OpaqueId, PersistedActorType};
 
 use super::execution;
 
@@ -314,9 +315,7 @@ pub(crate) fn record_cli_confirmed(
     )
 }
 
-pub(super) fn owner_history(
-    project: &Path,
-) -> Result<Vec<graphhelm_protocols::EventEnvelope>, String> {
+pub(super) fn owner_history(project: &Path) -> Result<Vec<EventEnvelope>, String> {
     let events = store(project);
     if !events.exists() {
         return Err("the project's owner record store (.graphhelm/events) is missing".into());
@@ -372,36 +371,60 @@ impl Approver {
     }
 }
 
-/// Whether the project's owner store holds the owner's approval of `flow` at exactly `digest`.
-/// #1309 ruling A: final approval is the owner's alone; a reviewer agent's record is a review
-/// (`reviewed`) and never signs an approval. `Err` when the store is absent or unreadable: the
-/// approval cannot be verified.
-pub(crate) fn approved(project: &Path, flow: &str, digest: &str) -> Result<bool, String> {
-    has(project, &signal_id(flow, digest), APPROVED_KIND)
+/// The owner records of one project, read from its event store at most once and only when asked
+/// (#3184): opening the store reads all of it, so a caller that checks many flows shares one value.
+pub(crate) struct OwnerRecords<'a> {
+    project: &'a Path,
+    history: OnceCell<Result<Vec<EventEnvelope>, String>>,
 }
 
-/// #2537/#2556: whether this computer holds the owner's side of the project. The owner's own
-/// commands (`approve`, `sign-legacy`, plain `validate`) count the owner's token as well as owner
-/// records, so a legacy approval on the owner's machine reads as unsigned. The Studio view
-/// (`studio = true`) counts owner records only: every Studio's Runtime writes the token, so
-/// counting it made every approval read as "to fix" there. A checkout with neither cannot check an
-/// approval. The flag is an argument, not a thread-local: `journey flows` checks flows on worker
-/// threads (#1972), which would not see a thread-local set on the caller's thread.
-pub(crate) fn owner_store_on_this_computer(project: &Path, studio: bool) -> bool {
-    // #2589: in the Studio view only an owner-key approval counts. A preview record
-    // (`journey-previewed-*`) written by a Studio run is not a signature and must not make this
-    // machine the owner store.
-    let records = owner_history(project).is_ok_and(|history| {
-        history.iter().any(|event| {
-            matches!(&event.kind, EventKind::SignalRecorded(signal)
-                if signal.signal_id.as_str().starts_with("journey-approved-"))
-        })
-    });
-    if studio {
-        return records;
+impl<'a> OwnerRecords<'a> {
+    pub(crate) fn new(project: &'a Path) -> Self {
+        Self {
+            project,
+            history: OnceCell::new(),
+        }
     }
-    owner_history(project).is_ok_and(|history| !history.is_empty())
-        || project.join(".graphhelm/events.token").exists()
+
+    fn history(&self) -> Result<&[EventEnvelope], String> {
+        self.history
+            .get_or_init(|| owner_history(self.project))
+            .as_deref()
+            .map_err(Clone::clone)
+    }
+
+    /// Whether the store holds the owner's approval of `flow` at exactly `digest`.
+    /// #1309 ruling A: final approval is the owner's alone; a reviewer agent's record is a review
+    /// (`reviewed`) and never signs an approval. `Err` when the store is absent or unreadable: the
+    /// approval cannot be verified.
+    pub(crate) fn approved(&self, flow: &str, digest: &str) -> Result<bool, String> {
+        Ok(holds(
+            self.history()?,
+            &signal_id(flow, digest),
+            APPROVED_KIND,
+        ))
+    }
+
+    /// #2537/#2556: whether this computer holds the owner's side of the project. The owner's own
+    /// commands (`approve`, `sign-legacy`, plain `validate`) count the owner's token as well as
+    /// owner records, so a legacy approval on the owner's machine reads as unsigned. The Studio
+    /// view (`studio = true`) counts owner records only: every Studio's Runtime writes the token,
+    /// so counting it made every approval read as "to fix" there. A checkout with neither cannot
+    /// check an approval. The flag is an argument, not a thread-local: `journey flows` checks flows
+    /// on worker threads (#1972), which would not see a thread-local set on the caller's thread.
+    pub(crate) fn on_this_computer(&self, studio: bool) -> bool {
+        let history = self.history().unwrap_or_default();
+        if studio {
+            // #2589: in the Studio view only an owner-key approval counts. A preview record
+            // (`journey-previewed-*`) written by a Studio run is not a signature and must not make
+            // this machine the owner store.
+            return history.iter().any(|event| {
+                matches!(&event.kind, EventKind::SignalRecorded(signal)
+                    if signal.signal_id.as_str().starts_with("journey-approved-"))
+            });
+        }
+        !history.is_empty() || self.project.join(".graphhelm/events.token").exists()
+    }
 }
 
 /// Whether a reviewer agent recorded its blind review of `flow` at exactly `digest` (#1130).
@@ -521,28 +544,24 @@ pub(crate) fn record_previewed(
     )
 }
 
-/// Whether the owner marked `edge` of `flow` safe at exactly `digest`. `Err` as for `approved`.
+/// Whether the owner marked `edge` of `flow` safe at exactly `digest`. `Err` as for
+/// `OwnerRecords::approved`.
 pub(crate) fn marked(project: &Path, flow: &str, edge: &str, digest: &str) -> Result<bool, String> {
     has(project, &mark_signal_id(flow, edge, digest), MARK_KIND)
 }
 
+/// `holds` for a caller that checks one record of `project`.
 fn has(project: &Path, wanted: &str, kind: &str) -> Result<bool, String> {
-    let events = store(project);
-    if !events.exists() {
-        return Err("the project's owner record store (.graphhelm/events) is missing".into());
-    }
-    let repository = super::event_store(&events)
-        .map_err(|_| "the owner record store could not be opened".to_string())?;
-    let history = match execution::resolve_stream(&repository, Some(OWNER_EXECUTION)) {
-        Ok((_, _, history)) => history,
-        // No reserved execution yet: nothing was ever recorded through an owner door.
-        Err(_) => return Ok(false),
-    };
-    Ok(history.iter().any(|event| {
+    Ok(holds(&owner_history(project)?, wanted, kind))
+}
+
+/// Whether `history` has the owner's own record `wanted` of that `kind`.
+fn holds(history: &[EventEnvelope], wanted: &str, kind: &str) -> bool {
+    history.iter().any(|event| {
         event.actor.actor_type() == PersistedActorType::Owner
             && matches!(&event.kind, EventKind::SignalRecorded(signal)
                 if signal.signal_id.as_str() == wanted && signal.kind.as_str() == kind)
-    }))
+    })
 }
 
 /// Appends the owner's approval of `flow` at `digest` (approved at git `revision`) to the
@@ -594,7 +613,7 @@ pub(crate) fn record_as(
             reviewer,
         );
     }
-    if store(project).exists() && approved(project, flow, digest)? {
+    if store(project).exists() && OwnerRecords::new(project).approved(flow, digest)? {
         return Ok(());
     }
     let description = serde_json::json!({

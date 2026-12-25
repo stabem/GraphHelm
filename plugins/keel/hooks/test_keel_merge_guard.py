@@ -37,6 +37,11 @@ MERGES = [
     ("Bash", "gh api -X PUT repos/{owner}/{repo}/pulls/${N}/merge"),
     ("Bash", '"C:/Program Files/GitHub CLI/gh.exe" pr merge 5'),
     ("Bash", 'echo "$(gh pr merge 5)"'),
+    ("Bash", "gh -R $(x) pr merge 5"),
+    ("Bash", 'gh -R "$(x)" pr merge 5'),
+    ("Bash", "gh -R `x` pr merge 5"),
+    ("Bash", "gh api -X PUT repos/$(x)/pulls/5/merge"),
+    ("PowerShell", "gh -R (x) pr merge 5"),
 ]
 NOT_MERGES = [
     ("Bash", "echo $HOME"),

@@ -80,10 +80,14 @@ There, a typed merge is refused for every caller (main session, any agent, the r
 refusal names the command: `gh pr merge`; `gh api` on an endpoint ending in `/merge` (also the read
 that asks whether a pull request is merged); `gh api graphql` whose query merges, queues or
 auto-merges a pull request; the same typed as text for `bash -c`, `pwsh -Command`, `cmd /c` or `eval`,
-one level deep; and an MCP tool whose name holds "merge". The lock reads the parsed command, so for a
+one level deep; the same inside `$(...)`, backticks or PowerShell `(...)`, read 20 levels deep; and an MCP tool whose name holds "merge". The lock reads the parsed command, so for a
 caller that is not a Keel agent a mention in a comment, a message or any other value is not refused. A
 Keel agent that may not merge is also refused the raw words anywhere in the line. The value is read
 from `origin/main` first, then from the working tree. A project that names no command sees no change.
+
+A command over 200,000 characters is not parsed. The merge rule then searches its text, mentions
+included, for `gh pr merge`, a `pulls/<n>/merge` path or a merge mutation; other forms of a merge in a
+command that long are not seen. The rules for Keel agents (heredoc, `sleep`, `git stash`) still read it.
 
 A broken lock refuses the merge. Two entries carry `onFailure: "block"`: the shell one starts only for
 `gh` commands (`if`), the other only for MCP merge tools. A missing or crashing script, an unreadable

@@ -86,7 +86,7 @@ ROLE_PATTERN = "(?:(?:keel|graphhelm):)?(?:" + "|".join(ROLE_NAMES) + ")"
 SESSION_LINE = re.compile(r"Session:[ \t]*([^\n`]*)")
 PLACEHOLDER = re.compile(r"<[^>\n]*>")  # `<your session name>` where the name goes
 TIMEOUT_OPTIONS_WITH_VALUE = frozenset({"-s", "--signal", "-k", "--kill-after"})
-HEREDOC = re.compile(r"(?<!<)<<(?![<=])-?\s*[\w\\\x00]")  # \x00: a quoted delimiter
+HEREDOC = re.compile(r"(?<!<)<<(?![<=])-?\s*[\w\\]")
 SEPARATORS = re.compile(r"[;|&\n(){}`]+")
 SKIPPED_WORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "time", "command",
                            "exec", "nohup", "sudo", "env", "nice", "xargs"})
@@ -98,16 +98,14 @@ def is_keel_agent(agent_type):
     return isinstance(agent_type, str) and agent_type in KEEL_AGENTS
 
 
-def code_text(command, tool, spans):
-    """The command with every quoted span taken out into `spans` (a `QUOTED` mark stands for it);
-    command substitutions stay code.
+def code_text(command, tool):
+    """The command with every quoted span replaced by one `Q`; command substitutions stay code.
 
     A quoted span cannot hide a rule, but `$(...)` inside a double quote is code again (that is where
     `git commit -m "$(cat <<'EOF' ...)"` lives), and a comment is no command.
     """
     escape = "`" if tool == "PowerShell" else "\\"
     out = []
-    quotes = []  # indexes in `spans` of the quoted spans still open
     stack = ["code"]  # "code", "dq", "sq", "sub", "bt", "arith"
     depth = [0]
     i, n = 0, len(command)
@@ -117,16 +115,10 @@ def code_text(command, tool, spans):
         if top == "sq":
             if ch == "'":
                 stack.pop()
-                quotes.pop()
-            else:
-                spans[quotes[-1]] += ch
             i += 1
             continue
         if ch == escape and top in ("code", "dq", "sub", "bt") and i + 1 < n:
-            if top == "dq":
-                spans[quotes[-1]] += command[i + 1]
-            else:
-                out.append(" ")
+            out.append(" " if top != "dq" else "")
             i += 2
             continue
         if top == "arith":
@@ -145,18 +137,15 @@ def code_text(command, tool, spans):
         if top == "dq":
             if ch == '"':
                 stack.pop()
-                quotes.pop()
             elif ch == "$" and command[i + 1:i + 2] == "(" and command[i + 2:i + 3] != "(":
                 stack.append("sub")
                 depth.append(0)
-                out.append(";")  # a substitution is its own command
+                out.append(" ")
                 i += 2
                 continue
             elif ch == "`" and tool != "PowerShell":
                 stack.append("bt")
-                out.append(";")
-            else:
-                spans[quotes[-1]] += ch
+                out.append(" ")
             i += 1
             continue
         # code-like: "code", "sub", "bt"
@@ -164,11 +153,12 @@ def code_text(command, tool, spans):
             while i < n and command[i] != "\n":
                 i += 1
             continue
-        if ch in "'\"":
-            stack.append("sq" if ch == "'" else "dq")
-            out.append("\x00%d\x00" % len(spans))
-            quotes.append(len(spans))
-            spans.append("")
+        if ch == "'":
+            stack.append("sq")
+            out.append("Q")
+        elif ch == '"':
+            stack.append("dq")
+            out.append("Q")
         elif ch == "$" and command[i + 1:i + 3] == "((":
             stack.append("arith")
             depth.append(0)
@@ -177,7 +167,7 @@ def code_text(command, tool, spans):
         elif ch == "$" and command[i + 1:i + 2] == "(":
             stack.append("sub")
             depth.append(0)
-            out.append(";")
+            out.append(" ")
             i += 2
             continue
         elif ch == "`" and tool != "PowerShell":
@@ -185,7 +175,7 @@ def code_text(command, tool, spans):
                 stack.pop()
             else:
                 stack.append("bt")
-            out.append(";")
+            out.append(" ")
         elif top == "sub" and ch == "(":
             depth[-1] += 1
             out.append(ch)
@@ -193,7 +183,7 @@ def code_text(command, tool, spans):
             if depth[-1] == 0:
                 stack.pop()
                 depth.pop()
-                out.append(";")
+                out.append(" ")
             else:
                 depth[-1] -= 1
                 out.append(ch)
@@ -203,10 +193,11 @@ def code_text(command, tool, spans):
     return "".join(out)
 
 
-def _first_words(segment):
-    words = segment.split()
+def _without_prefix(words):
+    """The words from the command word on: keywords, assignments and `timeout` are dropped."""
+    words = list(words)
     while words:
-        if words[0] in SKIPPED_WORDS or re.fullmatch(r"[A-Za-z_]\w*=\S*", words[0]):
+        if words[0] in SKIPPED_WORDS or re.fullmatch(r"[A-Za-z_]\w*=.*", words[0], re.DOTALL):
             words.pop(0)
         elif _base(words[0]) in ("timeout", "timeout.exe"):
             words.pop(0)
@@ -217,6 +208,10 @@ def _first_words(segment):
         else:
             break
     return words
+
+
+def _first_words(segment):
+    return _without_prefix(segment.split())
 
 
 def _base(word):
@@ -232,22 +227,23 @@ def _git_subcommand(args):
     return args[i], args[i + 1:]
 
 
-# Read on the raw text, quotes included: a Keel agent that may not merge is refused these words
-# anywhere, a commit message that quotes them too (write it with -F <file>).
+GH_MERGE_API = re.compile(r"pulls/[^\s'\"/]+/merge\b|/merge['\"]?(?:\s|$)")
+# Read on the raw text, quotes included, so `bash -c "gh pr merge 1"` or a curl PUT to the merge
+# endpoint is refused too. A commit message that quotes these words is refused as well: write it
+# with -F <file>.
 RAW_MERGE = re.compile(r"\bgh(?:\.exe)?\s+pr\s+merge\b|pulls/[^\s'\"/]+/merge\b", re.IGNORECASE)
-# What `typed_merge` reads of a `gh` command line.
+# What the parsed-command reader (`_commands`) and `typed_merge` use.
 GH_LONG_WITH_VALUE = frozenset({"--repo", "--method", "--header", "--raw-field", "--field", "--jq",
                                 "--template", "--input", "--hostname", "--preview", "--cache"})
 GH_SHORT_WITH_VALUE = frozenset("RXHfFqtp")
 GH_FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field"})
 GRAPHQL_MERGE = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest)\s*\(")
-QUOTED = re.compile("\x00(\\d+)\x00")  # where `code_text` took a quoted span out
-API_PLACEHOLDER = re.compile(r"\$\{[\w:]+\}|\{(?:owner|repo|branch)\}")  # braces that split no command
-PS_ASSIGNMENT = re.compile(r"^\s*(?:(?:\[[^\]]*\]\s*)?\$[\w:.]+\s*[-+*/]?=\s*)+")
-HERE_STRING = re.compile(r"@(['\"])[ \t]*\r?\n.*?\r?\n\1@", re.DOTALL)
-HEREDOC_BODY = re.compile(r"(?<!<)<<(?!<)-?[ \t]*\\?(['\"]?)(\w+)\1([^\n]*\n)(?:.*?\n)??[ \t]*\2[ \t]*(?=\r?\n|$)",
-                          re.DOTALL)
+HEREDOC_OPEN = re.compile(r"<<-?[ \t]*\\?(['\"]?)([A-Za-z_]\w*)\1")
+PS_TARGET = re.compile(r"(?:\[[^\]]*\])?\$[\w:.]+[-+*/]?")  # what stands before the `=` of `$r = gh ...`
 SHELL_DEPTH = 1  # how many `bash -c` texts are read inside one another
+MAX_NESTING = 20  # substitutions read inside one another; deeper, a parenthesis only separates commands
+MAX_ARITHMETIC = 200  # characters a `$((...))` is looked through
+MAX_READ = 200_000  # characters; above it the merge rule searches the text for a merge instead
 APPROVED = re.compile(r"^status:\s*['\"]?approved\b", re.MULTILINE)
 
 
@@ -283,19 +279,132 @@ def _gh_merge(words):
                for flag, value in parsed)
 
 
-def _commands(command, tool):
-    """The simple commands of a line, each as its words with the quotes taken off."""
-    if tool == "PowerShell":
-        text = HERE_STRING.sub("''", command)
-    else:
-        text = HEREDOC_BODY.sub(r"\3", command)  # a heredoc is data, a commit message most often
-    spans = []
-    for segment in SEPARATORS.split(API_PLACEHOLDER.sub("_", code_text(text, tool, spans))):
-        if tool == "PowerShell":
-            segment = PS_ASSIGNMENT.sub("", segment)  # `$r = gh ...`
-        words = _first_words(segment)
+def _arithmetic_end(text, i):
+    """The index after the `))` that closes the `$((` at `i`, or 0 when it is not arithmetic."""
+    depth = 0
+    for at in range(i + 1, min(len(text), i + MAX_ARITHMETIC)):
+        depth += {"(": 1, ")": -1}.get(text[at], 0)
+        if not depth:
+            return at + 1 if text[at - 1] == ")" else 0
+    return 0
+
+
+def _scan(text, i, closer, level, powershell, found, mark):
+    """Append to `found` the commands of `text` from `i` up to `closer`, each a list of words with the
+    quotes taken off; return where reading goes on. A substitution stays in its command as the word `_`
+    and its own commands are appended too. Heredoc and here-string bodies are data. With a `mark`, a quoted
+    span is that mark instead of its text. Linear in the text."""
+    escape = "`" if powershell else "\\"
+    words, word, heredocs = [], [], []
+    quote, quoted, braces = "", False, 0
+    n = len(text)
+
+    def end_word():
+        nonlocal quoted, braces
+        if word or quoted:
+            words.append("".join(word))
+        word.clear()
+        quoted, braces = False, 0
+
+    def end_command():
+        end_word()
         if words:
-            yield [QUOTED.sub(lambda found: spans[int(found[1])], word) for word in words]
+            found.append(list(words))
+            words.clear()
+
+    while i < n:
+        ch, after = text[i], text[i + 1:i + 2]
+        deeper = level < MAX_NESTING
+        if quote == "'":
+            if ch == "'":
+                quote = ""
+            elif not mark:
+                word.append(ch)
+            i += 1
+        elif ch == escape and after:
+            if mark:
+                if not quote:
+                    end_word()  # as `code_text` reads an escaped character
+            elif after in "\r\n":
+                end_word()
+            elif quote and not powershell and after not in '$"\\`':
+                word.append(ch + after)  # a backslash stays inside double quotes: a Windows path
+            else:
+                word.append(after)
+            i += 2
+        elif ch == closer and not quote:
+            break
+        elif ch == "$" and after == "(" and deeper and text[i + 2:i + 3] == "(" and _arithmetic_end(text, i):
+            word.append("_")
+            i = _arithmetic_end(text, i)
+        elif ch == "$" and after == "(" and deeper:
+            word.append("_")
+            i = _scan(text, i + 2, ")", level + 1, powershell, found, mark)
+        elif ch == "`" and not powershell and deeper:
+            word.append("_")
+            i = _scan(text, i + 1, "`", level + 1, powershell, found, mark)
+        elif quote:
+            if ch == quote:
+                quote = ""
+            elif not mark:
+                word.append(ch)
+            i += 1
+        elif powershell and ch == "@" and after in ("'", '"') and text[i + 2:i + 3] in ("\r", "\n"):
+            end = text.find("\n" + after + "@", i + 2)
+            word.append(mark or (text[i + 2:end] if end >= 0 else ""))
+            quoted = True
+            i = end + 3 if end >= 0 else n
+        elif ch in "'\"":
+            quote, quoted = ch, True
+            word.append(mark)
+            i += 1
+        elif ch == "(" and deeper:
+            if words or word:
+                word.append("_")  # an argument; at the start of a command it only groups
+            i = _scan(text, i + 1, ")", level + 1, powershell, found, mark)
+        elif ch in " \t\r":
+            end_word()
+            i += 1
+        elif ch == "#" and not word and not quoted:
+            end = text.find("\n", i)
+            i = end if end >= 0 else n
+        elif ch == "<" and after == "<" and not powershell and text[i - 1:i] != "<" and HEREDOC_OPEN.match(text, i):
+            opened = HEREDOC_OPEN.match(text, i)
+            end_word()
+            heredocs.append(opened[2])
+            i = opened.end()
+        elif ch == "\n":
+            end_command()
+            i += 1
+            for delimiter in heredocs:
+                line = None
+                while line != delimiter and i < n:
+                    end = text.find("\n", i)
+                    end = end if end >= 0 else n
+                    line, i = text[i:end].strip(), end + 1
+            heredocs.clear()
+        elif ch in ";|&()" or (ch == "{" and not word) or (ch == "}" and not braces):
+            end_command()
+            i += 1
+        elif (ch == "=" and powershell and len(words) <= 1 and len(word) < 200
+              and PS_TARGET.fullmatch("".join(words) + "".join(word))):
+            words.clear()
+            word.clear()
+            i += 1
+        else:
+            braces += {"{": 1, "}": -1}.get(ch, 0)
+            word.append(ch)
+            i += 1
+    end_command()
+    return i + 1
+
+
+def _commands(command, tool, mark=""):
+    """The simple commands of a line as word lists, without what stands before the command word."""
+    found = []
+    if len(command) <= MAX_READ:
+        _scan(command, 0, "", 0, tool == "PowerShell", found, mark)
+    return [words for words in map(_without_prefix, found) if words]
 
 
 def _inner(words):
@@ -315,7 +424,10 @@ def _inner(words):
 
 
 def typed_merge(command, tool, depth=0):
-    """True when the command types a merge; a mention inside a quoted value is not one."""
+    """True when the command types a merge; a mention inside a quoted value is not one. Above
+    `MAX_READ` characters the command is not parsed and any merge in its text counts."""
+    if len(command) > MAX_READ:
+        return bool(RAW_MERGE.search(command) or GRAPHQL_MERGE.search(command))
     for words in _commands(command, tool):
         if _base(words[0]) in ("gh", "gh.exe"):
             if _gh_merge(words[1:]):
@@ -329,13 +441,14 @@ def typed_merge(command, tool, depth=0):
 
 def refusal(command, tool="Bash", may_merge=True):
     """(rule, message) for a refused command, else None. Pure; the table test drives it."""
-    code = code_text(command, tool, [])
+    code = code_text(command, tool)
     if not may_merge and (RAW_MERGE.search(command) or typed_merge(command, tool)):
         return "merge", MESSAGES["merge"]
     if tool == "Bash" and HEREDOC.search(code):
         return "heredoc", MESSAGES["heredoc"]
-    for segment in SEPARATORS.split(code):
-        words = _first_words(segment)
+    # Two readings, so neither can lose a refusal: the segments of the line, then the parsed commands, which
+    # also see into substitutions. Both take a quoted span as `Q`.
+    for words in [_first_words(segment) for segment in SEPARATORS.split(code)] + _commands(command, tool, mark="Q"):
         if not words:
             continue
         name = _base(words[0])
@@ -345,6 +458,11 @@ def refusal(command, tool="Bash", may_merge=True):
             sub, rest = _git_subcommand(words[1:])
             if sub == "stash" and not (rest and rest[0] in ("list", "show")):
                 return "stash", MESSAGES["stash"]
+        if not may_merge and name in ("gh", "gh.exe") and len(words) > 1:
+            if words[1:3] == ["pr", "merge"]:
+                return "merge", MESSAGES["merge"]
+            if words[1] == "api" and GH_MERGE_API.search(command):
+                return "merge", MESSAGES["merge"]
     return None
 
 

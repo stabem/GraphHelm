@@ -48,7 +48,8 @@ every pull request.
 
 The file builds GraphHelm from the commit in `GRAPHHELM_REV`: no published binary has
 `journey replay` yet. To upgrade, change that line. The build is cached, but a cache saved by one
-pull request is not visible to another, so expect the first run of each pull request to build.
+pull request is not visible to another, so expect the first run of each pull request to build. The
+cache is also saved only when the job passes: after a red run, the next push builds again.
 
 ## Limits
 

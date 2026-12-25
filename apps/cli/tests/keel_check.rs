@@ -2827,18 +2827,22 @@ fn line_rules(reply: &Value) -> Vec<String> {
         .iter()
         .filter(|finding| finding["blocking"] == true)
         .map(|finding| finding["rule"].as_str().unwrap().to_owned())
-        .filter(|rule| rule.starts_with("keel.rel.") || rule.starts_with("keel.names"))
+        .filter(|rule| {
+            rule.starts_with("keel.rel.")
+                || rule.starts_with("keel.names")
+                || rule == "keel.comments"
+        })
         .collect()
 }
 
 /// Contract (#1404): each line rule blocks an added production line in each language, through the
 /// real binary and git, and the fixed line passes. Regression: a rule that never fires, or fires on
 /// the fix, or reads the wrong side of the diff. No other cell runs these rules end to end.
-/// Cost: 30 short `graphhelm keel check` runs on scratch repositories; offline.
+/// Cost: 34 short `graphhelm keel check` runs on scratch repositories; offline.
 #[test]
 fn each_line_rule_blocks_its_break_and_passes_its_fix_in_each_language() {
     // (rule, path, violating line, fixed line)
-    let cases: [(&str, &str, &str, &str); 15] = [
+    let cases: [(&str, &str, &str, &str); 17] = [
         (
             "keel.rel.no_panic",
             "src/lib.rs",
@@ -2868,6 +2872,18 @@ fn each_line_rule_blocks_its_break_and_passes_its_fix_in_each_language() {
             "src/app.ts",
             "try { save(); } catch {}",
             "try { save(); } catch (error) { report(error); }",
+        ),
+        (
+            "keel.rel.no_swallow",
+            "src/app.ts",
+            "try { save(); } catch { return null; }",
+            "try { save(); } catch (error) { report(error); return null; }",
+        ),
+        (
+            "keel.comments",
+            "src/app.ts",
+            "// const total = sum(items)",
+            "// return early when there are no items",
         ),
         (
             "keel.rel.no_swallow",

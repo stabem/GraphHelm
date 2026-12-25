@@ -472,9 +472,57 @@ fn braced_code(language: Language, body: &str) -> bool {
         return braced_header(body);
     }
     let Some(statement) = body.strip_suffix(';') else {
-        return false;
+        return braced_unterminated(language, body);
     };
     !reads_as_prose(language, body) && braced_statement(language, statement)
+}
+
+/// Whether a Rust or TypeScript line with no `;` is a statement all the same. A sentence has no
+/// terminator either, so fewer shapes are read than with one: a `return`, `await` or `throw` of
+/// something plainly code, a binding or assignment with a closed value, and a call with arguments
+/// on a dotted or pathed name, a macro or a `?`.
+fn braced_unterminated(language: Language, body: &str) -> bool {
+    let code = strip(language, body);
+    let code = code.trim();
+    if let Some(value) = ["return ", "await ", "throw "]
+        .iter()
+        .find_map(|word| code.strip_prefix(word))
+    {
+        return whole_call(value.strip_prefix("new ").unwrap_or(value))
+            || (code.starts_with("return ")
+                && (matches!(value, "true" | "false" | "null" | "undefined")
+                    || (single(value)
+                        && value.contains(['(', '.', '['])
+                        && !value.ends_with('.'))));
+    }
+    let exported = ["export ", "pub "]
+        .iter()
+        .find_map(|word| code.strip_prefix(word))
+        .unwrap_or(code);
+    if let Some(binding) = ["let ", "const ", "var "]
+        .iter()
+        .find_map(|word| exported.strip_prefix(word))
+    {
+        return binding.split_once(" = ").is_some_and(|(name, value)| {
+            !reads_as_prose(language, name)
+                && (python_value(name, value.trim_end_matches('?'))
+                    || (single(value) && !value.ends_with(['.', ',', ':'])))
+        });
+    }
+    let (name, rest) = leading_name(code);
+    if !name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+        return false;
+    }
+    if let Some(value) = [" = ", " += ", " -= "]
+        .iter()
+        .find_map(|sign| rest.strip_prefix(sign))
+    {
+        return python_value(name, value);
+    }
+    // `foo(bar)`, `O(n)` and `store.close()` alone are how a comment names a thing.
+    whole_call(code)
+        && !code.ends_with("()")
+        && (name.contains(['.', ':']) || rest.starts_with('!') || code.ends_with('?'))
 }
 
 /// Whether the text before a `;` is one statement. A leading `if (..)`, `await`, `throw` or `new`
@@ -923,7 +971,9 @@ fn rules(
                     "throw an Error with a message, or return a result the caller must read",
                 ));
             }
-            if empty_catch(code) {
+            if empty_catch(code)
+                || (has_word(raw, "return") && catch_only_returns_nothing(lines, index, raw))
+            {
                 found.push((NO_SWALLOW, "handle the error or rethrow it with its reason"));
             }
             if has_word(code, "fetch(") && !call_text(lines, index, "fetch(").contains("signal") {
@@ -1015,6 +1065,97 @@ fn empty_catch(code: &str) -> bool {
         compact[at..]
             .find(')')
             .is_some_and(|close| compact[at + close + 1..].starts_with("{}"))
+    })
+}
+
+/// Most lines read on each side of a `return` for the `catch` block around it.
+const CATCH_REACH_LINES: usize = 8;
+
+/// TypeScript lines joined by `\n` as the code on them: strings emptied, comments removed and
+/// every line break kept, so a row can still be counted. Only a block comment crosses a line.
+fn code_over_lines(lines: &[&str]) -> String {
+    let mut out = String::new();
+    let mut in_block = false;
+    for (number, mut line) in lines.iter().copied().enumerate() {
+        if number > 0 {
+            out.push('\n');
+        }
+        // A `*` first, outside a comment, belongs to one that opened above these lines.
+        if !in_block && line.trim_start().starts_with('*') {
+            line = line.split_once("*/").map_or("", |(_, tail)| tail);
+        }
+        let mut quote = None;
+        let mut characters = line.chars().peekable();
+        while let Some(character) = characters.next() {
+            if in_block {
+                if character == '*' && characters.next_if_eq(&'/').is_some() {
+                    in_block = false;
+                    out.push(' ');
+                }
+            } else if let Some(open) = quote {
+                if character == '\\' {
+                    characters.next();
+                } else if character == open {
+                    quote = None;
+                    out.push(character);
+                }
+            } else if character == '/' && characters.peek() == Some(&'/') {
+                break;
+            } else if character == '/' && characters.next_if_eq(&'*').is_some() {
+                in_block = true;
+            } else {
+                if matches!(character, '"' | '\'' | '`') {
+                    quote = Some(character);
+                }
+                out.push(character);
+            }
+        }
+    }
+    out
+}
+
+/// Whether the `return` on line `index` is all that a `catch` block does, and it returns nothing:
+/// bare, `null` or `undefined`. The block may span lines and hold comments; a block holding any
+/// other statement is not read. `raw` stands alone when the head text is unknown.
+fn catch_only_returns_nothing(lines: &[&str], index: usize, raw: &str) -> bool {
+    let alone = [raw];
+    let (lines, index) = if lines.is_empty() {
+        (&alone[..], 0)
+    } else {
+        (lines, index)
+    };
+    let start = index.saturating_sub(CATCH_REACH_LINES);
+    let end = lines.len().min(index + CATCH_REACH_LINES);
+    let text = code_over_lines(lines.get(start..end).unwrap_or_default());
+    let row = index.saturating_sub(start);
+    text.match_indices("catch").any(|(at, word)| {
+        // The statement follows the `}` of its `try`: `.catch(..)` on a promise, a method
+        // named `catch` and a longer name do not. Nothing before it is a cut window.
+        let before = text[..at].trim_end();
+        if !before.is_empty() && !before.ends_with('}') {
+            return false;
+        }
+        let mut rest = text[at + word.len()..].trim_start();
+        if rest.starts_with('(') {
+            rest = after_group(rest).unwrap_or("").trim_start();
+        }
+        let Some((body, _)) = rest.strip_prefix('{').and_then(|body| body.split_once('}')) else {
+            return false;
+        };
+        let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+        let nothing = [
+            "return",
+            "return;",
+            "returnnull",
+            "returnnull;",
+            "returnundefined",
+            "returnundefined;",
+        ];
+        nothing.contains(&compact.as_str())
+            && body.find("return").is_some_and(|offset| {
+                let returns_at = text.len() - rest.len() + 1 + offset;
+                text[..returns_at].matches('\n').count() == row
+            })
     })
 }
 

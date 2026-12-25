@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: '^\s*(?://(?!\s*@ts-|\s*eslint)|/\*(?!\s*eslint))'
-target: { source: file, path: journeySearch.ts }
+pattern: '^(?:(?:#!|#[^\n]*coding[:=])[^\n]*\n)*\s*(?:#(?!!|[^\n]*coding[:=])|[rR]?["''])'
+target: { source: file, path: journey_search.py }
 ---

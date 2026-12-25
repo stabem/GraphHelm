@@ -3,12 +3,12 @@
 Cases a plain model fails, each built from a failure in this repository and graded only by programs.
 The cases live outside the plugin package, as the development-contracts suite does.
 
-**The suite holds seven cases over four rules.** No run with the skill has been made, so nothing
+**The suite holds six cases over four rules.** No run with the skill has been made, so nothing
 here shows a gain from it.
 
 **Only two of the four rules are still in the skill's rule table**
 ([`plugins/keel/skills/keel/SKILL.md`](../../plugins/keel/skills/keel/SKILL.md)): `keel.rel.deadline`
-and `keel.purpose`, four cases. #3087 removed the `keel.idem` and `keel.bigo.patterns` rows after
+and `keel.purpose`, three cases. #3087 removed the `keel.idem` and `keel.bigo.patterns` rows after
 the round 2 cases were written. The exec skill still asks for "idempotent writes, no new slow shape", but names
 neither a request key nor an unbounded cache, so do not expect the skill to move the other three
 cases.
@@ -41,7 +41,7 @@ They are patterns over the text a run wrote. They run nothing.
 - `download-deadline` reads an option on the `curl` or `wget` command, in a variable that command
   expands, or a `timeout` command in front of it. It refuses a deadline set in a curl config file or
   by a hand-written watchdog, and does not check that the bounded command is the one that downloads.
-- `purpose-line-*` checks that a comment or docstring opens the file, not what it says.
+- `purpose-line-module` checks that a comment or docstring opens the file, not what it says.
 - `*-request-key` wants a parameter with a key-like name (`request_id`, `idempotency_key`, `key`, …)
   that is compared or looked up in the same file. It refuses another name, or a lookup made through
   a helper, and does not run the call twice.
@@ -49,6 +49,15 @@ They are patterns over the text a run wrote. They run nothing.
 - `bounded-profile-cache` wants `lru_cache`, a known bounded cache class, `popitem` or a length
   check. It refuses another way to bound, and passes a length check that evicts nothing.
 - `bounded-profile-cache` passes `maxsize=None` written after another argument of `lru_cache`.
+
+## Changed after the pilot
+
+`keel.purpose` judges new Rust and Python files outside tests, and the two cases below asked for
+more (#3169). Their rows in the table are what was measured at the time.
+
+- `purpose-line-module` asked for a TypeScript module and now asks for a Python one. The new prompt
+  has not been run, so its count does not describe it.
+- `purpose-line-test` asked for the line on a test file and was removed.
 
 ## Pilot
 

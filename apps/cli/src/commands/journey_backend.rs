@@ -60,6 +60,12 @@ pub(super) fn is_backend(flow: &Value) -> bool {
     acts(flow).any(backend_kind)
 }
 
+/// Whether preview and validation need the product running: every screen flow, and a backend flow
+/// with an `http` act.
+pub(super) fn needs_running_app(flow: &Value) -> bool {
+    !is_backend(flow) || needs_app(flow)
+}
+
 /// A backend flow with an `http` act needs the app at `base`; a `cli`-only flow does not.
 pub(super) fn needs_app(flow: &Value) -> bool {
     acts(flow).any(|act| act["kind"] == "http")

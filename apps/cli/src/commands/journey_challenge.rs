@@ -214,11 +214,23 @@ fn standing(project: &Path, flow: &str, digest: &str) -> Result<Standing, String
     Ok(standing)
 }
 
-/// What still stands between `flow` at `digest` and its approval: one `(code, message)` per
-/// unmet requirement, each message ending in the command to run next. Empty when the records are
+/// Why no sabotage of `flow` can run in this project, and the two real ways out. Approve and
+/// `keel test sabotage` both say it.
+pub(crate) fn no_isolated_launcher(flow: &str) -> String {
+    format!(
+        "the project has no committed isolated launcher, and a sabotage never breaks an app that is already running. Either declare one in .graphhelm/journey-fixture.json with \"isolated\": true and commit it (docs/guides/journeys.md, \"Sabotage needs an isolated launcher\"), or the owner approves without this run: graphhelm journey approve {flow} --token-file <token> --override-reason \"<why>\""
+    )
+}
+
+/// What still stands between `flow` at `digest` and its approval: one `(code, pointer, message)`
+/// per unmet requirement, each message ending in what to do next. Empty when the records are
 /// there, or when the owner already approved exactly this content. An unreadable store holds no
 /// records, so it refuses.
-pub(crate) fn gate(project: &Path, flow: &str, digest: &str) -> Vec<(&'static str, String)> {
+pub(crate) fn gate(
+    project: &Path,
+    flow: &str,
+    digest: &str,
+) -> Vec<(&'static str, &'static str, String)> {
     let standing = standing(project, flow, digest).unwrap_or_default();
     if standing.approved {
         return Vec::new();
@@ -230,6 +242,7 @@ pub(crate) fn gate(project: &Path, flow: &str, digest: &str) -> Vec<(&'static st
     if standing.broken {
         missing.push((
             "flow.challenge_broken",
+            "",
             format!(
                 "a challenge broke this exact flow content; fix the flow, then run: {challenge}"
             ),
@@ -237,6 +250,7 @@ pub(crate) fn gate(project: &Path, flow: &str, digest: &str) -> Vec<(&'static st
     } else if standing.held_by.len() < CHALLENGERS_NEEDED {
         missing.push((
             "flow.challenge_missing",
+            "",
             format!(
                 "approval needs held challenges of this exact flow content from {CHALLENGERS_NEEDED} different sessions and it has {}; in another session run: {challenge}",
                 standing.held_by.len()
@@ -244,12 +258,20 @@ pub(crate) fn gate(project: &Path, flow: &str, digest: &str) -> Vec<(&'static st
         ));
     }
     if !standing.sabotaged {
-        missing.push((
-            "flow.sabotage_missing",
-            format!(
-                "approval needs a sabotage run that turned this exact flow content red; commit the flow, then run: graphhelm keel test sabotage --repo . --journey {flow} --patch <a patch that breaks the product>"
-            ),
-        ));
+        let needs = "approval needs a sabotage run that turned this exact flow content red";
+        // A command that cannot succeed here is never named.
+        let (pointer, next) = if super::journey_flow::sabotage_blocked(project, flow) {
+            (
+                "/launcher/isolated",
+                format!("{needs}, and none can run: {}", no_isolated_launcher(flow)),
+            )
+        } else {
+            (
+                "",
+                format!("{needs}; commit the flow, then run: graphhelm keel test sabotage --repo . --journey {flow} --patch <a patch that breaks the product>"),
+            )
+        };
+        missing.push(("flow.sabotage_missing", pointer, next));
     }
     missing
 }
@@ -275,7 +297,7 @@ pub(crate) fn run(args: &JourneyChallengeArgs) -> Outcome {
     }
     let missing: Vec<Value> = gate(&project, &args.id, &digest)
         .into_iter()
-        .map(|(code, message)| json!({"code": code, "message": message}))
+        .map(|(code, _, message)| json!({"code": code, "message": message}))
         .collect();
     Outcome::success(
         COMMAND,

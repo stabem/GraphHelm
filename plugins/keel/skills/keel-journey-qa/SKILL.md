@@ -176,7 +176,8 @@ graphhelm --json keel test sabotage --repo <root> --journey <id> --patch <break.
 
 It breaks a temporary worktree of the committed `HEAD`, never the working tree, and writes the
 record into `<root>`'s store. `verdict: caught` with `recorded: ["<id>"]` is the record; `missed`
-is a `REJECT` at this point. `baseline_not_green` on a draft whose command or mutating request
+is a `REJECT` at this point, and so is `baselineCause: launcher_not_isolated` (the project has no
+isolated launcher, so no run can be recorded and approval refuses: the fix is the launcher). `baseline_not_green` on a draft whose command or mutating request
 waits for the owner's confirm is not yours to clear: the point stays judged by your fixture run,
 and you write that the recorded run is still owed, with this command.
 
@@ -188,7 +189,7 @@ and you write that the recorded run is still owed, with this command.
 graphhelm --json journey challenge <id> --project <root> --by <your session id> --attacked "<what you tried to break>" --outcome held
 ```
 
-`held` when points 1 to 6 passed. `broken` only when clearing the failure needs a change to the
+Use the challenge name your brief gives, if it gives one. `held` when points 1 to 6 passed. `broken` only when clearing the failure needs a change to the
 flow itself (points 1 to 3, or a sabotage run that stayed green): it refuses approval until the
 flow's content changes. Record nothing when the environment or the product stopped you. Approval
 needs `held` records from two different sessions. The name is what you say it is: never record

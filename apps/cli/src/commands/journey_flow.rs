@@ -2089,6 +2089,15 @@ pub(super) fn content_digest(project: &Path, id: &str) -> Option<String> {
     (flow["screens"].is_array() && flow["edges"].is_array()).then(|| approval_digest_of(&flow))
 }
 
+/// Whether no sabotage can run for the flow `id`: it needs the product running and the project
+/// declares no isolated launcher, which a validation preview refuses.
+pub(super) fn sabotage_blocked(project: &Path, id: &str) -> bool {
+    files(project, &[id.to_owned()])
+        .and_then(|files| read(&files[0]).ok())
+        .is_some_and(|(_, flow)| super::journey_backend::needs_running_app(&flow))
+        && !super::journey_live::launcher_isolated(project)
+}
+
 /// The digest `flow` will carry once approved: what an approval and a `drafted` record bind.
 fn approval_digest_of(flow: &Value) -> String {
     let mut flow = flow.clone();
@@ -2289,7 +2298,7 @@ fn approve_as(id: &str, project: std::path::PathBuf, gate: ChallengeGate<'_>) ->
         findings.extend(
             unmet
                 .iter()
-                .map(|(code, message)| Finding::new(code, "", message.clone())),
+                .map(|(code, pointer, message)| Finding::new(code, *pointer, message.clone())),
         );
     }
     if !findings.iter().all(Finding::is_warning) {
@@ -2376,7 +2385,7 @@ fn approve_as(id: &str, project: std::path::PathBuf, gate: ChallengeGate<'_>) ->
     if let ChallengeGate::Waived { reason } = gate
         && !unmet.is_empty()
     {
-        let waived: Vec<&str> = unmet.iter().map(|(code, _)| *code).collect();
+        let waived: Vec<&str> = unmet.iter().map(|(code, _, _)| *code).collect();
         if let Err(message) =
             super::journey_challenge::record_waiver(&project, id, &digest, reason, &waived)
         {

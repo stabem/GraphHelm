@@ -419,7 +419,7 @@ pub(crate) enum FlowSelection<'a> {
     Only(&'a str),
 }
 
-fn selected(
+pub(super) fn selected(
     repo: &Path,
     selection: FlowSelection<'_>,
 ) -> Result<Vec<(String, Value, PathBuf)>, String> {
@@ -554,6 +554,10 @@ pub(crate) fn run(repo: &Path, selection: FlowSelection<'_>) -> Outcome {
                 let mut failure = json!({"flow":id,"reason":"execution_failed","reasons":reasons,"status":flow["status"],"result":result["result"],"detail":result["reason"]});
                 if let Some(state) = journey_state {
                     failure["state"] = state.into();
+                }
+                // The closed reason list (#519) reads this refusal as `internal`; keep its code.
+                if result["detail"]["code"] == "preview.launcher_not_isolated" {
+                    failure["detail"] = result["detail"]["code"].clone();
                 }
                 if !result["launchLog"].is_null() {
                     failure["launchLog"] = result["launchLog"].clone();

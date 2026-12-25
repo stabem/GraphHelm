@@ -313,6 +313,9 @@ fn link_node_modules(
 /// Names the likely cause of a red baseline when the launcher's output says a module is
 /// missing: the worktree lacks dependencies the launcher must install or link.
 fn baseline_cause(baseline: &Value) -> Value {
+    if launcher_refused(baseline).is_some() {
+        return "launcher_not_isolated".into();
+    }
     let missing = baseline["failures"]
         .as_array()
         .into_iter()
@@ -324,6 +327,15 @@ fn baseline_cause(baseline: &Value) -> Value {
     } else {
         Value::Null
     }
+}
+
+/// The first flow whose validation run was refused for want of an isolated launcher.
+fn launcher_refused(baseline: &Value) -> Option<&str> {
+    baseline["failures"]
+        .as_array()?
+        .iter()
+        .find(|failure| failure["detail"] == "preview.launcher_not_isolated")?["flow"]
+        .as_str()
 }
 
 impl Drop for Worktree {
@@ -431,6 +443,18 @@ pub(crate) fn run(repo: &Path, patch: &Path, selection: FlowSelection<'_>) -> Ou
             Ok(worktree) => worktree,
             Err(detail) => return error(format!("cannot create worktree: {detail}"), "/repo"),
         };
+        // The baseline's own refusal of an unknown id would be lost in its empty report.
+        if let FlowSelection::Only(id) = selection
+            && super::keel_validation::selected(&worktree.path, selection).is_err()
+        {
+            let uncommitted = super::keel_validation::selected(&repo, selection).is_ok();
+            let why = if uncommitted {
+                "is not committed: a sabotage runs the committed HEAD"
+            } else {
+                "does not exist under .graphhelm/journeys"
+            };
+            return error(format!("journey flow `{id}` {why}"), "/journey");
+        }
         linked = match worktree.carry_toolchain(&repo) {
             Ok(linked) => linked,
             Err(detail) => return error(format!("cannot prepare worktree: {detail}"), "/repo"),
@@ -458,6 +482,20 @@ pub(crate) fn run(repo: &Path, patch: &Path, selection: FlowSelection<'_>) -> Ou
     } else {
         (Vec::new(), Vec::new())
     };
+    let diagnostics = launcher_refused(&baseline)
+        .map(|flow| {
+            graphhelm_protocols::Diagnostic::error(
+                crate::error_codes::GHCLI039_KEEL_VALIDATION_BLOCKED,
+                format!(
+                    "no sabotage can run: {}",
+                    super::journey_challenge::no_isolated_launcher(flow)
+                ),
+                "/launcher/isolated",
+                "keel",
+            )
+        })
+        .into_iter()
+        .collect();
     Outcome {
         output: CommandOutput {
             ok,
@@ -478,7 +516,7 @@ pub(crate) fn run(repo: &Path, patch: &Path, selection: FlowSelection<'_>) -> Ou
                 "baselineFailures": baseline["failures"],
                 "baselineCause": baseline_cause(&baseline),
             })),
-            diagnostics: Vec::new(),
+            diagnostics,
         },
         exit_code: if ok { 0 } else { 2 },
     }

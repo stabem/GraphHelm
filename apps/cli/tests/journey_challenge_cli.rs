@@ -16,6 +16,9 @@ use support::{owner_token, passing_preview, seed_sabotage};
 
 const FLOW: &str = ".graphhelm/journeys/checkout.journey.yaml";
 const MISSING_BOTH: [&str; 2] = ["flow.challenge_missing", "flow.sabotage_missing"];
+const LAUNCHER: &str = ".graphhelm/journey-fixture.json";
+const ISOLATED: &str =
+    r#"{"schema":"graphhelm-journey-fixture/1","script":"launch.sh","isolated":true}"#;
 
 /// The checkout flow with its scope files, committed, and the project's owner token.
 fn project() -> (tempfile::TempDir, String) {
@@ -24,6 +27,7 @@ fn project() -> (tempfile::TempDir, String) {
         ("app/cart/page.tsx", "export {}"),
         ("app/checkout/page.tsx", "export {}"),
         ("app/api/pay/route.ts", "export {}"),
+        (LAUNCHER, ISOLATED),
         (
             FLOW,
             include_str!("fixtures/journey_flow/checkout.journey.yaml"),
@@ -161,6 +165,15 @@ fn approval_needs_two_sessions_and_a_red_sabotage_run_of_this_content() {
         next.contains("graphhelm keel test sabotage --repo . --journey checkout --patch"),
         "{next}"
     );
+    // A screen flow with no isolated launcher cannot be sabotaged: the command is not named.
+    std::fs::remove_file(root.join(LAUNCHER)).unwrap();
+    let (_, reply) = approve(root, &token, &[]);
+    let next = message(&reply, "flow.sabotage_missing");
+    assert!(
+        next.contains("isolated launcher") && !next.contains("keel test sabotage"),
+        "{next}"
+    );
+    std::fs::write(root.join(LAUNCHER), ISOLATED).unwrap();
     assert_eq!(std::fs::read(root.join(FLOW)).unwrap(), flow_before);
 
     let (ok, first) = challenge(root, "qa-one", "held");

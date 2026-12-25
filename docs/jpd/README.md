@@ -34,10 +34,11 @@ part any project can adopt with the `graphhelm` CLI; the full design is
    digest, time). The plain `journey approve` command is still owner-only. To revoke, set `"revoked": true`
    on the grant entry; there is no separate revoke command yet.
 
-   **The author's hand-off.** An author who wrote or edited a draft flow hands it to one blind
-   `keel-journey-qa` subagent per flow id (`journey-prove`, step b2) and never judges it themself. The QA ends in
-   `APPROVE` (owner delegation or scoped grant), `QA-PASS` (every point passed, no authority: nothing is approved
-   and the owner approves in the Studio or with `journey approve`) or `REJECT`.
+   **The author's hand-off.** An author who wrote or edited a draft flow hands it to two blind
+   `keel-journey-qa` subagents in turn, per flow id (`journey-prove`, step b2), and never judges it themself.
+   Each records one challenge. A QA ends in `APPROVE` (owner delegation or scoped grant, and only the second can),
+   `QA-PASS` (every point passed, nothing approved: after the second one the owner approves in the Studio or
+   with `journey approve`) or `REJECT`.
 5. **Failures are kept.** A later green run does not erase an earlier failure.
 
 ## The journey file
@@ -118,6 +119,8 @@ and cross-site `Sec-Fetch-Site` refusals, played from loopback).
 launcher in `.graphhelm/journey-fixture.json`:
 `{"schema":"graphhelm-journey-fixture/1","script":"launch.sh","isolated":true}`. The script is
 called as `up <dir> <runtime port> <app port>` and `down <dir>`. A `cli`-only flow needs none.
+Approval needs the isolated launcher too (#3167): a sabotage run never breaks an app that is
+already running ([journeys](../guides/journeys.md)).
 An optional `ports` object pins the pair instead of taking two free ports:
 `{"schema":"graphhelm-journey-fixture/1","script":"launch.sh","ports":{"runtime":8800,"app":5190}}`.
 Each port must be 1024 to 65535, not 8793 (the GraphHelm default), and the two must differ; anything
@@ -197,13 +200,16 @@ a missing module, the report says `baselineCause: dependencies_missing`; `baseli
    `.gitignore`. Do not add a bare `.graphhelm/` line: git cannot re-include a file whose parent
    directory is ignored.
 2. **Write one promise as a journey.** Pick the one behavior a user would notice first, write
-   `.graphhelm/journeys/<id>.journey.yaml`, add a launcher if it sends requests, and run
+   `.graphhelm/journeys/<id>.journey.yaml`, add an isolated launcher if it sends requests, and run
    `journey compile <id> --fmt --include-draft`. Commit.
-3. **Approve it as the owner.** Run `journey preview <id>` and read it with `--read` until it passes;
+3. **Preview it.** Run `journey preview <id>` and read it with `--read` until it passes;
    approval is refused (`flow.preview_not_passed`) without a passing preview. A draft with a `cli`
    act is first `held`: read the argv it shows, then rerun with `--confirm --confirm-digest <digest>
-   --token-file .graphhelm/events.token`. Then run `journey approve` and commit.
-4. **Prove it holds.** `keel test validation --repo .` must exit 0.
-5. **Prove it catches a break.** Write a small patch that breaks the promise in product code and
-   run `keel test sabotage --patch`; it must say `caught`. A `missed` means the journey does not
-   observe what you think it does: fix the journey, not the patch.
+   --token-file .graphhelm/events.token`.
+4. **Prove it catches a break.** Write a small patch that breaks the promise in product code and
+   run `keel test sabotage --repo . --journey <id> --patch <break.diff>`; it must say `caught`. A
+   `missed` means the journey does not observe what you think it does: fix the journey, not the
+   patch.
+5. **Challenge it, then approve it as the owner.** Two different sessions each run
+   `journey challenge <id> --by <session> --attacked "<what>" --outcome held`. Then run
+   `journey approve`, commit, and check that `keel test validation --repo .` exits 0.

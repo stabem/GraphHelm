@@ -317,9 +317,25 @@ refuses until the owner store holds, for the flow's exact content:
 | `flow.challenge_broken` | a session recorded `broken` on this content |
 | `flow.sabotage_missing` | no `caught` sabotage run is recorded for this content |
 
-Each message ends in the command to run next. Any change to what the digest covers starts the
+Each message ends in what to do next. Any change to what the digest covers starts the
 three records over. A flow the owner already approved at its current content is not asked again,
 and replay is unchanged. The gate only reads records: no model, process or network runs in it.
+
+**Sabotage needs an isolated launcher.** A sabotage never breaks an app that is already
+running. A flow that needs the app (every screen flow, and a backend flow with an `http` act)
+can be sabotaged, and so approved, only when the project declares an isolated launcher in
+`.graphhelm/journey-fixture.json` and commits it:
+
+```json
+{"schema":"graphhelm-journey-fixture/1","script":"launch.sh","isolated":true}
+```
+
+The script is called as `up <dir> <runtime port> <app port>` and `down <dir>` and starts its
+own app on those ports ([the launcher](../jpd/README.md)). Without it the preview can still
+pass against the running app, but approve answers `flow.sabotage_missing` at
+`/launcher/isolated`, and `keel test sabotage` answers `baseline_not_green` with
+`baselineCause: launcher_not_isolated`. The two ways out are the launcher, or the owner
+approving with `--override-reason`. A `cli`-only flow needs no app and no launcher.
 
 The owner, and only the owner, can approve without these records:
 `journey approve <id> --token-file <token> --override-reason "<why>"`. The reason and the waived
@@ -376,10 +392,12 @@ agent approving its own flow. An agent never approves a flow, except the journey
 following the keel plugin's `keel-journey-qa` skill on the owner's explicit delegation: it approves
 a flow it did not write, with `journey approve` and the owner's token, only when all seven of that
 skill's points pass, and rejects it otherwise. An author who leaves a flow as a draft does not judge it
-themself and does not ask the owner to approve it unchecked: `journey-prove` has them hand each draft flow to one
-blind QA subagent. With the owner's delegation or a scoped grant (`journey approve-grant`) it ends in `APPROVE`;
-with neither it ends in `QA-PASS` (every point passed, nothing approved) and the owner approves in the Studio or
-with `journey approve`. To change an approved flow: set `status: draft` and `approved: null`
+themself and does not ask the owner to approve it unchecked: `journey-prove` has them hand each draft flow to two
+blind QA subagents, one after the other, each under its own challenge name. Each records its `journey challenge`,
+and the sabotage run of the skill's point 6 records the red run. The first ends in `QA-PASS`, because approval
+still needs the second session. The second ends in `APPROVE` with the owner's delegation or a scoped grant
+(`journey approve-grant`); with neither it ends in `QA-PASS` (every point passed, nothing approved) and the owner
+approves in the Studio or with `journey approve`. To change an approved flow: set `status: draft` and `approved: null`
 (keep `drift`), edit, `journey validate`, `journey compile --include-draft`, then ask the owner to
 re-approve. While `status: approved`, an edited flow reports `flow.approval_stale`, and
 `compile --include-draft` does not regenerate it.

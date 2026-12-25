@@ -315,7 +315,7 @@ pub fn classify_write(
     let mut findings = Vec::new();
     let mut totals: BTreeMap<Debit, u32> = Debit::ALL.iter().map(|d| (*d, 0)).collect();
     let files = parse(diff);
-    if files.is_empty() && !diff.trim().is_empty() {
+    if files.is_empty() && !diff.trim().is_empty() && !only_renames_and_mode_changes(diff) {
         findings.push(Finding {
             rule: "keel.diff.unparseable".into(),
             path: None,
@@ -1117,6 +1117,53 @@ fn push_unique(block: &mut Vec<String>, path: String) {
     if !block.contains(&path) {
         block.push(path);
     }
+}
+
+/// Whether every line of `diff` belongs to a whole git block that renames a file unchanged, changes
+/// its mode, or both: such a diff has no `+++` line, and `changed_paths` reads all it touches. A
+/// half block, any other line, or a path that cannot be compared with a card answers false.
+fn only_renames_and_mode_changes(diff: &str) -> bool {
+    let comparable = |path: &str| {
+        !path.starts_with('"')
+            && !path.contains('\\')
+            && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+    };
+    let is_mode = |line: &str, side: &str| {
+        line.strip_prefix(side)
+            .is_some_and(|mode| mode.len() == 6 && mode.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let lines: Vec<&str> = diff.lines().collect();
+    let mut rest = lines.as_slice();
+    while let Some((header, mut block)) = rest.split_first() {
+        let Some(sides) = header.strip_prefix("diff --git ") else {
+            return false;
+        };
+        let mut mode_changed = false;
+        if let [old, new, after @ ..] = block
+            && is_mode(old, "old mode ")
+            && is_mode(new, "new mode ")
+        {
+            (mode_changed, block) = (true, after);
+        }
+        if let ["similarity index 100%", from, to, after @ ..] = block {
+            let (Some(from), Some(to)) = (
+                from.strip_prefix("rename from "),
+                to.strip_prefix("rename to "),
+            ) else {
+                return false;
+            };
+            if !comparable(from) || !comparable(to) || sides != format!("a/{from} b/{to}") {
+                return false;
+            }
+            block = after;
+        } else if !mode_changed
+            || !symmetric_header_path(sides).is_some_and(|path| comparable(&path))
+        {
+            return false;
+        }
+        rest = block;
+    }
+    true
 }
 
 /// `a/P b/P` -> `P`. Any other shape (a rename, a quoted path) returns `None`: the `---`/`+++` or

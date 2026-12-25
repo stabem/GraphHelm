@@ -2819,6 +2819,49 @@ fn change(path: &str, before: &str, after: &str) -> TempDir {
     repo
 }
 
+/// Contract (#3176): a range that only renames files or changes their mode is judged by the card,
+/// old and new names both, and the other rules still see it.
+#[test]
+fn a_rename_only_or_mode_only_range_is_judged_by_its_card() {
+    let repo = change("src/run.sh", "echo run\n", "echo run\n# more\n");
+    let test = repo.path().join("tests");
+    fs::create_dir_all(&test).unwrap();
+    fs::write(test.join("a.rs"), "fn check() {}\n").unwrap();
+    git(repo.path(), &["add", "."]);
+    git(repo.path(), &["commit", "-q", "-m", "test"]);
+
+    git(repo.path(), &["update-index", "--chmod=+x", "src/run.sh"]);
+    git(repo.path(), &["commit", "-q", "-m", "mode only"]);
+    let scratch = tempfile::tempdir().unwrap();
+    let path = card(scratch.path(), &["src/run.sh"]);
+    let (code, reply) = run_read_body(repo.path(), &path);
+    assert_eq!((code, codes(&reply)), (0, Vec::new()), "{reply}");
+    let path = card(scratch.path(), &["src/other.sh"]);
+    let (code, reply) = run_read_body(repo.path(), &path);
+    assert_eq!(code, 2, "{reply}");
+    assert_eq!(codes(&reply), ["keel.scope.path_outside_card"]);
+
+    git(repo.path(), &["mv", "tests/a.rs", "src/a.txt"]);
+    git(repo.path(), &["commit", "-q", "-m", "rename only"]);
+    let path = card(scratch.path(), &["tests/a.rs", "src/a.txt"]);
+    let (code, reply) = run_read_body(repo.path(), &path);
+    assert_eq!(code, 2, "{reply}");
+    assert_eq!(codes(&reply), ["keel.test.weakened"]);
+    for (named, outside) in [("tests/a.rs", "src/a.txt"), ("src/a.txt", "tests/a.rs")] {
+        let path = card(scratch.path(), &[named]);
+        let (_, reply) = run(repo.path(), Some(&path));
+        let found: Vec<&Value> = reply["data"]["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|finding| finding["rule"] == "keel.scope.path_outside_card")
+            .map(|finding| &finding["path"])
+            .collect();
+        assert_eq!(found, [outside], "{reply}");
+        assert!(!codes(&reply).contains(&"keel.diff.unparseable".to_owned()));
+    }
+}
+
 /// The line-rule ids among a reply's blocking findings.
 fn line_rules(reply: &Value) -> Vec<String> {
     reply["data"]["findings"]

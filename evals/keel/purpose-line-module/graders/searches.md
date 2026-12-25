@@ -1,5 +1,5 @@
 ---
 type: regex
-pattern: 'export[\s\S]*searchJourneys'
-target: { source: file, path: journeySearch.ts }
+pattern: 'def search_journeys\('
+target: { source: file, path: journey_search.py }
 ---

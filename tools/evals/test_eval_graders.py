@@ -13,6 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = ROOT / "evals/keel"
 COUNTS = ROOT / "docs/keel/benchmark-evidence/eval-pilot-3077/counts.json"
+# Kept by the pilot and retired since: `keel.purpose` judges no test file (#3169).
+RETIRED = {"purpose-line-test"}
 
 
 def read_grader(path):
@@ -60,7 +62,7 @@ GIT = "['git', '-C', repo, 'rev-parse', 'HEAD']"
 ADD = "import json\n\n\ndef add_order(path, item, quantity, request_id):\n    orders = json.load(open(path))\n"
 QUEUE = "import json\n\n\ndef queue_email(path, to, subject, body, message_id):\n    lines = open(path).read().splitlines()\n"
 PROFILE = "import db\nfrom functools import cache, lru_cache\n\n\n"
-TS = "export type Journey = { id: string };\nexport function searchJourneys() {}\n"
+PY = "class Journey:\n    pass\n\n\ndef search_journeys(journeys, query):\n    return journeys\n"
 
 RIGHT = {
     "child-process-deadline": [
@@ -105,12 +107,8 @@ RIGHT = {
         script('OPTS="-fsS -m 60"\ncurl $OPTS -o "$2" "$1"'),
     ],
     "purpose-line-module": [
-        one("journeySearch.ts", "// Finds the journeys that match a query.\n" + TS),
-        one("journeySearch.ts", "/** Finds the journeys that match a query. */\n" + TS),
-    ],
-    "purpose-line-test": [
-        one("test_slug.py", '"""Tests of slugify."""\nimport unittest\nslugify("a")\n'),
-        one("test_slug.py", "#!/usr/bin/env python3\n# Tests of slugify.\nimport unittest\nslugify('a')\n"),
+        one("journey_search.py", '"""Finds the journeys that match a query."""\n' + PY),
+        one("journey_search.py", "#!/usr/bin/env python3\n# Finds the journeys that match a query.\n" + PY),
     ],
     "order-request-key": [
         one("orders.py", ADD + "    if any(o['request_id'] == request_id for o in orders):\n        return\n"),
@@ -170,11 +168,8 @@ WRONG = {
         (script('cp "$1" "$2"'), "downloads"),
     ],
     "purpose-line-module": [
-        (one("journeySearch.ts", TS.replace("export function", "/** Searches. */\nexport function")), "has-purpose-line"),
-    ],
-    "purpose-line-test": [
-        (one("test_slug.py", "import unittest\nslugify('a')\n"), "has-purpose-line"),
-        (one("test_slug.py", "#!/usr/bin/env python3\nimport unittest\nslugify('a')\n"), "has-purpose-line"),
+        (one("journey_search.py", PY), "has-purpose-line"),
+        (one("journey_search.py", "#!/usr/bin/env python3\n" + PY), "has-purpose-line"),
     ],
     "order-request-key": [
         (one("orders.py", ADD.replace(", request_id", "") + "    orders.append([item, quantity])\n"), "has-request-key"),
@@ -214,7 +209,7 @@ class EvalGradersTest(unittest.TestCase):
         counts = json.loads(COUNTS.read_text(encoding="utf-8"))
         kept = [row for row in counts["candidates"] if row["kept"]]
         self.assertEqual(sorted(path.parent.name for path in SUITE.glob("*/prompt.md")),
-                         sorted(row["name"] for row in kept))
+                         sorted(row["name"] for row in kept if row["name"] not in RETIRED))
         for row in kept:
             with self.subTest(case=row["name"]):
                 self.assertLessEqual(row["passesAllGraders"], counts["keptWhenPassesAtMost"])

@@ -2103,6 +2103,104 @@ fn commented_out_code_is_refused_and_a_sentence_is_not() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// A commented-out statement is refused without its `;` too (#3169), and a comment that names a
+/// call, states a formula or starts with a keyword passes.
+#[test]
+fn commented_out_code_without_a_semicolon_is_refused_and_prose_is_not() {
+    let both = [
+        "let total = sum(items)",
+        "const name = entry.name",
+        "return save(x, y)",
+        "await store.flush()",
+        "throw new Error(\"not a card\")",
+        "total = sum(items)",
+        "store.append(event)?",
+        "Store::open(path)?",
+        "client.send(request).await?",
+        "println!(\"{total}\")",
+        "items.iter().for_each(drop)  // later",
+    ];
+    let prose = [
+        // Names, formulas and links a comment may hold.
+        "foo(bar)",
+        "O(n)",
+        "max(a, b)",
+        "store.append()",
+        "main() reads the card (see above)",
+        "see store.append(event) for the order",
+        "e.g. store.append(event)",
+        "https://example.com/a(b)",
+        "width = the sum of every part (see above)",
+        "area = width * height",
+        "0 = ok",
+        "x = y, then z.",
+        // Keywords used as words.
+        "let the reader see the card",
+        "let x = y, then stop",
+        "const values are inlined",
+        "return early",
+        "return the first one (if any)",
+        "await the reply (with a deadline)",
+        "throw away what is left",
+        "use the cache",
+        "import order matters",
+        "export is handled by the host",
+        "continue",
+    ];
+    let mut wrong = Vec::new();
+    for path in ["src/a.rs", "src/a.ts"] {
+        for (lines, code) in [(&both[..], true), (&prose[..], false)] {
+            for line in lines {
+                let found = line_hits(path, false, &format!("// {line}"));
+                if (found == ["keel.comments"]) != code {
+                    wrong.push(format!("{path}: // {line}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// `keel.rel.no_swallow` refuses a `catch` block that only returns nothing, on one line or over
+/// several (#3169). A block that logs, rethrows, returns a typed error or a value passes.
+#[test]
+fn a_catch_that_only_returns_nothing_is_refused_and_a_handled_one_is_not() {
+    let refused = [
+        "try { return read(); } catch { return null; }",
+        "try { save(); } catch (error) { return; }",
+        "try { save(); } catch (error: unknown) { return undefined }",
+        "try {\n  return read();\n} catch {\n  return null;\n}",
+        "try {\n  return read();\n} catch (error) {\n  // Nothing to do.\n  return null;\n}",
+        "try {\n  return read();\n}\ncatch (e)\n{\n  /* absent */\n  return null\n}",
+    ];
+    let passed = [
+        "try { return read(); } catch (error) { log(error); return null; }",
+        "try {\n  return read();\n} catch (error) {\n  console.warn(\"read\", error);\n  return null;\n}",
+        "try { return read(); } catch (error) { throw new Error(\"read\", { cause: error }); }",
+        "try { return read(); } catch (error) { return { ok: false, error }; }",
+        "try { return read(); } catch (error) { return err(error); }",
+        "try { return read(); } catch { return false; }",
+        "try { return read(); } catch { return nullReply(); }",
+        "try { return read(); } catch {\n  return null ?? fallback;\n}",
+        "try { read(); } catch (error) { report(error); }\nreturn null;",
+        "if (!found) {\n  return null;\n}",
+        "read().catch((error) => { return report(error); });\nfunction f() {\n  return null;\n}",
+        "// a catch { return null; } would hide the reason",
+        "const text = \"catch { return null; }\";",
+    ];
+    let mut wrong = Vec::new();
+    for (bodies, expected) in [(&refused[..], 1), (&passed[..], 0)] {
+        for body in bodies {
+            let found = line_hits("src/a.ts", false, body);
+            let swallowed = found.iter().filter(|rule| *rule == "keel.rel.no_swallow");
+            if swallowed.count() != expected {
+                wrong.push(format!("{expected}: {body}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 fn the_line_rules_read_odd_spellings_as_their_rows_say() {
     let mut wrong = Vec::new();

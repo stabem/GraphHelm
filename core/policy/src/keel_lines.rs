@@ -472,9 +472,57 @@ fn braced_code(language: Language, body: &str) -> bool {
         return braced_header(body);
     }
     let Some(statement) = body.strip_suffix(';') else {
-        return false;
+        return braced_unterminated(language, body);
     };
     !reads_as_prose(language, body) && braced_statement(language, statement)
+}
+
+/// Whether a Rust or TypeScript line with no `;` is a statement all the same. A sentence has no
+/// terminator either, so fewer shapes are read than with one: a `return`, `await` or `throw` of
+/// something plainly code, a binding or assignment with a closed value, and a call with arguments
+/// on a dotted or pathed name, a macro or a `?`.
+fn braced_unterminated(language: Language, body: &str) -> bool {
+    let code = strip(language, body);
+    let code = code.trim();
+    if let Some(value) = ["return ", "await ", "throw "]
+        .iter()
+        .find_map(|word| code.strip_prefix(word))
+    {
+        return whole_call(value.strip_prefix("new ").unwrap_or(value))
+            || (code.starts_with("return ")
+                && (matches!(value, "true" | "false" | "null" | "undefined")
+                    || (single(value)
+                        && value.contains(['(', '.', '['])
+                        && !value.ends_with('.'))));
+    }
+    let exported = ["export ", "pub "]
+        .iter()
+        .find_map(|word| code.strip_prefix(word))
+        .unwrap_or(code);
+    if let Some(binding) = ["let ", "const ", "var "]
+        .iter()
+        .find_map(|word| exported.strip_prefix(word))
+    {
+        return binding.split_once(" = ").is_some_and(|(name, value)| {
+            !reads_as_prose(language, name)
+                && (python_value(name, value.trim_end_matches('?'))
+                    || (single(value) && !value.ends_with(['.', ',', ':'])))
+        });
+    }
+    let (name, rest) = leading_name(code);
+    if !name.starts_with(|c: char| c.is_alphabetic() || c == '_') {
+        return false;
+    }
+    if let Some(value) = [" = ", " += ", " -= "]
+        .iter()
+        .find_map(|sign| rest.strip_prefix(sign))
+    {
+        return python_value(name, value);
+    }
+    // `foo(bar)`, `O(n)` and `store.close()` alone are how a comment names a thing.
+    whole_call(code)
+        && !code.ends_with("()")
+        && (name.contains(['.', ':']) || rest.starts_with('!') || code.ends_with('?'))
 }
 
 /// Whether the text before a `;` is one statement. A leading `if (..)`, `await`, `throw` or `new`
@@ -923,7 +971,9 @@ fn rules(
                     "throw an Error with a message, or return a result the caller must read",
                 ));
             }
-            if empty_catch(code) {
+            if empty_catch(code)
+                || (has_word(code, "return") && catch_only_returns_nothing(lines, index, raw))
+            {
                 found.push((NO_SWALLOW, "handle the error or rethrow it with its reason"));
             }
             if has_word(code, "fetch(") && !call_text(lines, index, "fetch(").contains("signal") {
@@ -1015,6 +1065,66 @@ fn empty_catch(code: &str) -> bool {
         compact[at..]
             .find(')')
             .is_some_and(|close| compact[at + close + 1..].starts_with("{}"))
+    })
+}
+
+/// Most lines read on each side of a `return` for the `catch` block around it.
+const CATCH_REACH_LINES: usize = 8;
+
+/// Whether the `return` on line `index` is all that a `catch` block does, and it returns nothing:
+/// bare, `null` or `undefined`. The block may span lines and hold comments; a block holding any
+/// other statement is not read. `raw` stands alone when the head text is unknown.
+fn catch_only_returns_nothing(lines: &[&str], index: usize, raw: &str) -> bool {
+    let alone = [raw];
+    let (lines, index) = if lines.is_empty() {
+        (&alone[..], 0)
+    } else {
+        (lines, index)
+    };
+    let start = index.saturating_sub(CATCH_REACH_LINES);
+    let end = lines.len().min(index + CATCH_REACH_LINES);
+    let code: Vec<String> = lines
+        .get(start..end)
+        .unwrap_or_default()
+        .iter()
+        .map(|line| {
+            let trimmed = line.trim_start();
+            // The inner and closing lines of a block comment.
+            if trimmed.starts_with('*') {
+                String::new()
+            } else {
+                without_block_comments(&strip(Language::TypeScript, line))
+            }
+        })
+        .collect();
+    let text = code.join("\n");
+    let row = index.saturating_sub(start);
+    text.match_indices("catch").any(|(at, word)| {
+        // `.catch(..)` on a promise and a longer name are not the statement.
+        if text[..at].ends_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.')) {
+            return false;
+        }
+        let mut rest = text[at + word.len()..].trim_start();
+        if rest.starts_with('(') {
+            rest = after_group(rest).unwrap_or("").trim_start();
+        }
+        let Some((body, _)) = rest.strip_prefix('{').and_then(|body| body.split_once('}')) else {
+            return false;
+        };
+        let compact: String = body.chars().filter(|c| !c.is_whitespace()).collect();
+        let nothing = [
+            "return",
+            "return;",
+            "returnnull",
+            "returnnull;",
+            "returnundefined",
+            "returnundefined;",
+        ];
+        nothing.contains(&compact.as_str())
+            && body.find("return").is_some_and(|offset| {
+                let returns_at = text.len() - rest.len() + 1 + offset;
+                text[..returns_at].matches('\n').count() == row
+            })
     })
 }
 

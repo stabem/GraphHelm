@@ -3,7 +3,7 @@
   "kind": "Extension",
   "metadata": {
     "id": "graphhelm-jpd",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "publisher": "GraphHelm",
     "source": {
       "repository": "https://github.com/stabem/GraphHelm"
@@ -209,7 +209,7 @@
           "id": "host/claude",
           "kind": "host-adapter",
           "path": ".claude-plugin/plugin.json",
-          "sha256": "sha256:06d91c51db7f510c9fa40f3b32859d9c466dc8a38c99940c000dbf690e3c4ce9",
+          "sha256": "sha256:26ac17ba800e507a425ddece91b5c9a8dbfc35033fe216d976c590ab87cedef6",
           "effects": [
             "host.discover"
           ],
@@ -225,7 +225,7 @@
           "id": "host/codex",
           "kind": "host-adapter",
           "path": ".codex-plugin/plugin.json",
-          "sha256": "sha256:12d55abaabbca78ad0b3c5208175809634fe6efaef0d147c5016f1162eb9ed8e",
+          "sha256": "sha256:0d56619936023e47bbc88a5138d3170b75ad684df00e1d5a2d118ebc1098592f",
           "effects": [
             "host.discover"
           ],

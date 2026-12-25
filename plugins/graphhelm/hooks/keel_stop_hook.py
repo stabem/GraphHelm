@@ -2,7 +2,7 @@
 
 Runs on the host's Stop event. It looks at the branch's change against its merge base with the
 default branch. A change in the "summary only" row of the Keel table (docs, or a few changed
-lines) passes. Anything larger needs a card at `.graphhelm/cards/issue-<N>.json` on an issue-<N> branch,
+lines and nothing `code_lines_changed` sizes above that without them: a move, a mode change) passes. Anything larger needs a card at `.graphhelm/cards/issue-<N>.json` on an issue-<N> branch,
 else `.graphhelm/keel-card.json`
 (`schemas/keel-card.schema.json`), and when the `graphhelm` CLI is on PATH the card must pass
 `graphhelm keel check`. The hook blocks once; when the host reports `stop_hook_active` it lets
@@ -50,22 +50,24 @@ def _is_doc(path: str) -> bool:
 
 def code_lines_changed(repo: Path, base: str, others: list[str] | None = None) -> int:
     """Lines added plus removed outside docs since `base`: committed, uncommitted and untracked.
+    A move out of or between files outside docs, any mode change, a binary and a tracked file outside docs
+    that changes no line add more than `TRIVIAL_LINES` each: lines do not show them.
     `others` is `untracked(repo)` when the caller already has it."""
     total = 0
-    fields = iter(_git(repo, "diff", "--numstat", "-z", base).split("\0"))
+    fields = iter(_git(repo, "diff", "--raw", "--numstat", "-z", "--find-renames", base).split("\0"))
     for record in fields:
-        if not record:
-            continue
-        added, removed, path = record.split("\t", 2)
-        if not path:  # a rename: the old name and then the new one follow
-            next(fields)
-            path = next(fields)
-        if _is_doc(path):
-            continue
-        if added == "-":  # binary
-            total += TRIVIAL_LINES + 1
-            continue
-        total += int(added) + int(removed)
+        if record.startswith(":"):  # --raw: ":old new sha sha status", then one path, or two for a rename
+            old, new, _, _, status = record[1:].split(" ")
+            paths = [next(fields) for _ in range(2 if status[0] == "R" else 1)]
+            moved = len(paths) == 2 and not all(map(_is_doc, paths))
+            if moved or (old != new and "000000" not in (old, new)):
+                total += TRIVIAL_LINES + 1
+        elif record:  # --numstat: "added\tremoved\tpath"; for a rename no path, then the old and the new one
+            added, removed, path = record.split("\t", 2)
+            paths = [path] if path else [next(fields), next(fields)]
+            if not all(map(_is_doc, paths)):
+                lines = 0 if added == "-" else int(added) + int(removed)
+                total += lines or TRIVIAL_LINES + 1
     for path in untracked(repo) if others is None else others:
         if not _is_doc(path):
             try:

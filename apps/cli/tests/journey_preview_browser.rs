@@ -192,6 +192,11 @@ fn page_error_records_bounded_event_source_and_event_time_url() {
         include_bytes!("../../../tools/journey-driver/judge.mjs"),
     )
     .unwrap();
+    std::fs::write(
+        project.path().join(".graphhelm/hidden-node-children.mjs"),
+        include_bytes!("../../../tools/hidden-node-children.mjs"),
+    )
+    .unwrap();
     let flow = json!({
         "schema":"graphhelm.journey-flow/1","id":"account","title":"Page error context",
         "status":"draft","approved":null,"base":base,"actors":["owner"],"secrets":[],"risks":[],

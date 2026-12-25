@@ -158,7 +158,7 @@ pub fn check_lines_except_shipped(
                 && raw.contains("*/")
             {
                 let rows = code_rows.get_or_init(|| code_over_lines(language, &lines));
-                code = rows.split('\n').nth(index).unwrap_or_default().to_owned();
+                code = rows.get(index).cloned().unwrap_or_default();
                 live = &code;
             }
             if !code.trim().is_empty() {
@@ -1088,13 +1088,11 @@ const CATCH_REACH_LINES: usize = 8;
 
 /// Rust or TypeScript lines joined by `\n` as the code on them: strings emptied, comments removed
 /// and every line break kept, so a row can still be counted. Only a block comment crosses a line.
-fn code_over_lines(language: Language, lines: &[&str]) -> String {
-    let mut out = String::new();
+fn code_over_lines(language: Language, lines: &[&str]) -> Vec<String> {
+    let mut rows = Vec::with_capacity(lines.len());
     let mut in_block = false;
-    for (number, mut line) in lines.iter().copied().enumerate() {
-        if number > 0 {
-            out.push('\n');
-        }
+    for mut line in lines.iter().copied() {
+        let mut out = String::new();
         // A `*` first, outside a comment, belongs to one that opened above these lines.
         if !in_block && line.trim_start().starts_with('*') {
             line = line.split_once("*/").map_or("", |(_, tail)| tail);
@@ -1138,8 +1136,9 @@ fn code_over_lines(language: Language, lines: &[&str]) -> String {
                 out.push(character);
             }
         }
+        rows.push(out);
     }
-    out
+    rows
 }
 
 /// Whether the `return` on line `index` is all that a `catch` block does, and it returns nothing:
@@ -1155,7 +1154,7 @@ fn catch_only_returns_nothing(lines: &[&str], index: usize, raw: &str) -> bool {
     let start = index.saturating_sub(CATCH_REACH_LINES);
     let end = lines.len().min(index + CATCH_REACH_LINES);
     let window = lines.get(start..end).unwrap_or_default();
-    let text = code_over_lines(Language::TypeScript, window);
+    let text = code_over_lines(Language::TypeScript, window).join("\n");
     let row = index.saturating_sub(start);
     text.match_indices("catch").any(|(at, word)| {
         // The statement follows the `}` of its `try`: `.catch(..)` on a promise, a method

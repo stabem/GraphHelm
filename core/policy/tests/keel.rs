@@ -1825,6 +1825,101 @@ fn line_hits(path: &str, is_new: bool, body: &str) -> Vec<String> {
     .collect()
 }
 
+/// #3176: code after the `*/` of a block comment is judged when its line starts with `//`; an
+/// ordinary `//` comment that merely holds `*/` is not.
+#[test]
+fn code_after_a_closing_comment_on_a_slash_line_is_judged() {
+    let refused = [
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "/* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "fn f() {\nlet q = '\"'; /* why\na\nb\nc\nd\ne\nf\ng\nh\ni\nj\n// old */ x.unwrap();\n}",
+        ),
+        (
+            "src/a.ts",
+            "keel.rel.no_panic",
+            "/* why\n// old */ throw \"bad\";",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "*p = 1; /* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "p.x = 1; /* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "/* see http://x\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "let s = \"*/\"; /* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "/* a */ b(); /* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "/* \"/*\"\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "let s = \"a\nb\"; /* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.rs",
+            "keel.rel.no_panic",
+            "let s = r\"C:\\\"; /* why\n// old */ x.unwrap();",
+        ),
+        (
+            "src/a.ts",
+            "keel.rel.no_panic",
+            "*gen() { /* why\n// old */ throw \"bad\";",
+        ),
+        (
+            "src/a.ts",
+            "keel.rel.no_panic",
+            "const s = `a\nb`; /* why\n// old */ throw \"bad\";",
+        ),
+    ];
+    for (path, rule, body) in refused {
+        assert_eq!(line_hits(path, false, body), [rule], "{body}");
+    }
+    let passed = [
+        ("src/a.rs", "// see */ x.unwrap();"),
+        ("src/a.rs", "let glob = \"a/*\";\n// b */ x.unwrap();"),
+        (
+            "src/a.rs",
+            "fn f<'a>(x: &'a str) {} // don't /*\n// b */ x.unwrap();",
+        ),
+        ("src/a.rs", "/* why */\n// b */ x.unwrap();"),
+        ("src/a.ts", "// see /* here\n// b */ throw \"bad\";"),
+        ("src/a.rs", "*p = 1;\n// b */ x.unwrap();"),
+        ("src/a.rs", "/*\n * why */\n// b */ x.unwrap();"),
+        ("src/a.rs", "// a /* b\n// c */ x.unwrap();"),
+        ("src/a.rs", "let s = \"a\n/* b\";\n// c */ x.unwrap();"),
+        ("src/a.rs", "let s = r#\"a \" /* b\"#;\n// c */ x.unwrap();"),
+        ("src/a.ts", "const s = `\n/*\n`;\n// b */ throw \"bad\";"),
+    ];
+    for (path, body) in passed {
+        assert_eq!(line_hits(path, false, body), Vec::<String>::new(), "{body}");
+    }
+}
+
 /// `keel.types.boundary` refuses the word `any` on an `export` line wherever a type can stand, and
 /// not in a comment, a string, a longer identifier or a property, method or declaration name.
 #[test]
@@ -2182,6 +2277,9 @@ fn a_catch_that_only_returns_nothing_is_refused_and_a_handled_one_is_not() {
         "try {\n  a();\n} catch {\n  /*\n  * Absent is fine.\n  */\n  return null;\n}",
         "try {\n  a();\n} catch {\n  /* absent\n  */ return null;\n}",
         "try { a(); } /* x */ catch { return null; }",
+        // The line that closes the comment starts with `//` (#3176).
+        "try {\n  a();\n} catch {\n  /* why\n  // old */ return null;\n}",
+        "try {\n  a();\n} catch {\n  /* why\n  // old */ return null; // done\n}",
     ];
     let passed = [
         "try { return read(); } catch (error) { log(error); return null; }",
@@ -2200,6 +2298,8 @@ fn a_catch_that_only_returns_nothing_is_refused_and_a_handled_one_is_not() {
         "/* The old form:\n  try { a(); } catch {\n  return null;\n  }\n*/\nrun();",
         "/* never closed\n  try { a(); } catch { return null; }",
         "class Pending { catch(onError) { return null; } }",
+        "try {\n  a();\n} catch (e) {\n  // old */ return null;\n  throw e;\n}",
+        "try {\n  a();\n} catch (e) {\n  /* one */\n  /* why\n  // return null; */\n  throw e;\n}",
         "/**\n * why\n * why\n * why\n * why\n * why\n * why\n * why\n * why\n * why\n * try { a(); } catch { return null; }\n */",
     ];
     let mut wrong = Vec::new();

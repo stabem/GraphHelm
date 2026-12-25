@@ -38,9 +38,14 @@ fn project() -> (tempfile::TempDir, String) {
         std::fs::write(file, text).unwrap();
     }
     let token = owner_token(dir.path());
+    git(dir.path(), &["init", "-q"]);
+    commit(dir.path());
+    (dir, token)
+}
+
+fn commit(project: &Path) {
     for args in [
-        &["init", "-q"][..],
-        &["add", "-A"],
+        &["add", "-A"][..],
         &[
             "-c",
             "user.email=owner@example.invalid",
@@ -51,14 +56,17 @@ fn project() -> (tempfile::TempDir, String) {
             "project",
         ],
     ] {
-        let status = graphhelm_process::command("git")
-            .args(args)
-            .current_dir(dir.path())
-            .status()
-            .unwrap();
-        assert!(status.success(), "git {args:?}");
+        git(project, args);
     }
-    (dir, token)
+}
+
+fn git(project: &Path, args: &[&str]) {
+    let status = graphhelm_process::command("git")
+        .args(args)
+        .current_dir(project)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
 }
 
 fn journey(project: &Path, args: &[&str]) -> (bool, Value) {
@@ -167,6 +175,7 @@ fn approval_needs_two_sessions_and_a_red_sabotage_run_of_this_content() {
     );
     // A screen flow with no isolated launcher cannot be sabotaged: the command is not named.
     std::fs::remove_file(root.join(LAUNCHER)).unwrap();
+    commit(root);
     let (_, reply) = approve(root, &token, &[]);
     let next = message(&reply, "flow.sabotage_missing");
     assert!(
@@ -174,6 +183,7 @@ fn approval_needs_two_sessions_and_a_red_sabotage_run_of_this_content() {
         "{next}"
     );
     std::fs::write(root.join(LAUNCHER), ISOLATED).unwrap();
+    commit(root);
     assert_eq!(std::fs::read(root.join(FLOW)).unwrap(), flow_before);
 
     let (ok, first) = challenge(root, "qa-one", "held");
@@ -236,6 +246,51 @@ fn approval_needs_two_sessions_and_a_red_sabotage_run_of_this_content() {
     let (ok, reply) = approve(root, &token, &[]);
     assert!(!ok, "{reply}");
     assert_eq!(codes(&reply), MISSING_BOTH, "after an edit: {reply}");
+}
+
+/// #3176: a sabotage runs the committed `HEAD`, so approve names it, or says why it cannot run,
+/// from the committed launcher. An uncommitted edit changes neither the reason nor the refusal.
+#[test]
+fn the_refusal_reads_the_launcher_a_sabotage_would_run() {
+    let shared = r#"{"schema":"graphhelm-journey-fixture/1","script":"launch.sh"}"#;
+    let (dir, token) = project();
+    let root = dir.path();
+    passing_preview(root, "checkout");
+    let refusal = |runs: bool| {
+        let (ok, reply) = approve(root, &token, &[]);
+        assert!(!ok, "{reply}");
+        assert_eq!(codes(&reply), MISSING_BOTH, "{reply}");
+        let next = message(&reply, "flow.sabotage_missing");
+        assert_eq!(next.contains("keel test sabotage"), runs, "{next}");
+        assert_eq!(
+            next.contains("no committed isolated launcher"),
+            !runs,
+            "{next}"
+        );
+    };
+
+    // Committed isolated; the working copy drops the flag, then loses the file.
+    std::fs::write(root.join(LAUNCHER), shared).unwrap();
+    refusal(true);
+    std::fs::remove_file(root.join(LAUNCHER)).unwrap();
+    refusal(true);
+
+    // Committed shared; the working copy alone claims isolation.
+    std::fs::write(root.join(LAUNCHER), shared).unwrap();
+    commit(root);
+    std::fs::write(root.join(LAUNCHER), ISOLATED).unwrap();
+    refusal(false);
+
+    // A committed launcher that is not JSON or UTF-8, or larger than is read, is not isolated.
+    let oversize = format!("{ISOLATED}{}", " ".repeat(64 * 1024));
+    let mut not_utf8 = ISOLATED.as_bytes().to_vec();
+    not_utf8.splice(1..1, *b"\"note\":\"\xff\",");
+    for committed in [b"{".to_vec(), oversize.into_bytes(), not_utf8] {
+        std::fs::write(root.join(LAUNCHER), committed).unwrap();
+        commit(root);
+        std::fs::write(root.join(LAUNCHER), ISOLATED).unwrap();
+        refusal(false);
+    }
 }
 
 #[test]

@@ -12,6 +12,8 @@
 //! wherever it appears, so a finding is worth reading rather than tuning out. Their hit rate on the
 //! last fifty merged pull requests is recorded in the pull request that added them.
 
+use std::cell::OnceCell;
+
 use serde::{Deserialize, Serialize};
 
 use crate::keel::{Finding, is_test_path};
@@ -124,6 +126,8 @@ pub fn check_lines_except_shipped(
             .is_new
             .then(|| purpose_line(language, &file.added))
             .flatten();
+        // The head file as code, one row per line, built at the first line that needs it.
+        let code_rows = OnceCell::new();
         for (number, raw) in &file.added {
             let index = usize::try_from(*number)
                 .unwrap_or(usize::MAX)
@@ -145,10 +149,22 @@ pub fn check_lines_except_shipped(
             if commented_out(language, raw) {
                 found.push((COMMENTS, "delete the commented-out code; git holds history"));
             }
-            let code = strip(language, raw);
+            let mut code = strip(language, raw);
+            let mut live = raw.as_str();
+            // A line starting `//` may close a block comment opened above, with code after it.
+            if code.trim().is_empty()
+                && language != Language::Python
+                && raw.trim_start().starts_with("//")
+                && raw.contains("*/")
+            {
+                let rows =
+                    code_rows.get_or_init(|| code_over_lines(language, &lines, Start::OfFile));
+                code = rows.get(index).cloned().unwrap_or_default();
+                live = &code;
+            }
             if !code.trim().is_empty() {
                 let context = window(&lines, index);
-                found.extend(rules(language, &code, raw, &context, &lines, index));
+                found.extend(rules(language, &code, live, &context, &lines, index));
                 if has_atomic_writer
                     && file.path.starts_with(ATOMIC_WRITER_TREE)
                     // A test module in its own file writes fixtures; no state survives it.
@@ -1071,20 +1087,36 @@ fn empty_catch(code: &str) -> bool {
 /// Most lines read on each side of a `return` for the `catch` block around it.
 const CATCH_REACH_LINES: usize = 8;
 
-/// TypeScript lines joined by `\n` as the code on them: strings emptied, comments removed and
-/// every line break kept, so a row can still be counted. Only a block comment crosses a line.
-fn code_over_lines(lines: &[&str]) -> String {
-    let mut out = String::new();
+/// Where the lines given to `code_over_lines` begin.
+#[derive(Clone, Copy, PartialEq)]
+enum Start {
+    /// The first line of the file, so what is open on a row was opened in these lines.
+    OfFile,
+    /// A window cut from a file, which may begin inside a comment or a string.
+    MidFile,
+}
+
+/// The code on each Rust or TypeScript line, one row per line: strings emptied and comments
+/// removed. A block comment crosses lines; from the start of a file, so do the strings that can.
+fn code_over_lines(language: Language, lines: &[&str], start: Start) -> Vec<String> {
+    let mut rows = Vec::with_capacity(lines.len());
     let mut in_block = false;
-    for (number, mut line) in lines.iter().copied().enumerate() {
-        if number > 0 {
-            out.push('\n');
-        }
-        // A `*` first, outside a comment, belongs to one that opened above these lines.
-        if !in_block && line.trim_start().starts_with('*') {
+    // The open quote and, for a Rust raw string, how many `#` close it.
+    let mut quote: Option<(char, Option<usize>)> = None;
+    for mut line in lines.iter().copied() {
+        let mut out = String::new();
+        // In a cut window, a `*` first belongs to a comment that opened above it.
+        if start == Start::MidFile && !in_block && line.trim_start().starts_with('*') {
             line = line.split_once("*/").map_or("", |(_, tail)| tail);
         }
-        let mut quote = None;
+        // Only a Rust string and a template literal run on to the next line.
+        let runs_on = matches!(
+            (language, quote),
+            (Language::Rust, Some(('"', _))) | (Language::TypeScript, Some(('`', _)))
+        );
+        if start == Start::MidFile || !runs_on {
+            quote = None;
+        }
         let mut characters = line.chars().peekable();
         while let Some(character) = characters.next() {
             if in_block {
@@ -1092,10 +1124,13 @@ fn code_over_lines(lines: &[&str]) -> String {
                     in_block = false;
                     out.push(' ');
                 }
-            } else if let Some(open) = quote {
-                if character == '\\' {
+            } else if let Some((open, raw)) = quote {
+                if raw.is_none() && character == '\\' {
                     characters.next();
-                } else if character == open {
+                } else if character == open
+                    && characters.clone().take_while(|next| *next == '#').count()
+                        >= raw.unwrap_or(0)
+                {
                     quote = None;
                     out.push(character);
                 }
@@ -1104,14 +1139,32 @@ fn code_over_lines(lines: &[&str]) -> String {
             } else if character == '/' && characters.next_if_eq(&'*').is_some() {
                 in_block = true;
             } else {
-                if matches!(character, '"' | '\'' | '`') {
-                    quote = Some(character);
+                let opens = match character {
+                    '"' | '`' => true,
+                    // In Rust only a character literal closes its quote; `'a` is a lifetime.
+                    '\'' if language == Language::Rust => {
+                        let mut ahead = characters.clone();
+                        match ahead.next() {
+                            Some('\\') => ahead.nth(1) == Some('\''),
+                            _ => ahead.next() == Some('\''),
+                        }
+                    }
+                    '\'' => true,
+                    _ => false,
+                };
+                if opens {
+                    let prefix = out.trim_end_matches('#');
+                    let raw =
+                        (language == Language::Rust && character == '"' && prefix.ends_with('r'))
+                            .then(|| out.len() - prefix.len());
+                    quote = Some((character, raw));
                 }
                 out.push(character);
             }
         }
+        rows.push(out);
     }
-    out
+    rows
 }
 
 /// Whether the `return` on line `index` is all that a `catch` block does, and it returns nothing:
@@ -1126,7 +1179,8 @@ fn catch_only_returns_nothing(lines: &[&str], index: usize, raw: &str) -> bool {
     };
     let start = index.saturating_sub(CATCH_REACH_LINES);
     let end = lines.len().min(index + CATCH_REACH_LINES);
-    let text = code_over_lines(lines.get(start..end).unwrap_or_default());
+    let window = lines.get(start..end).unwrap_or_default();
+    let text = code_over_lines(Language::TypeScript, window, Start::MidFile).join("\n");
     let row = index.saturating_sub(start);
     text.match_indices("catch").any(|(at, word)| {
         // The statement follows the `}` of its `try`: `.catch(..)` on a promise, a method

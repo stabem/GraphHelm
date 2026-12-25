@@ -39,6 +39,8 @@ const MAX_PACE_MS: u64 = 10_000;
 const HANDSHAKE: &[u8] = b"{\"protocol\":\"graphhelm-live-host/1\",\"start\":true}\n";
 const SESSIONS: &str = ".graphhelm/journey-sessions";
 const FRAME: usize = 64 * 1024;
+/// How long the approval gate waits for git to print the committed launcher.
+const GATE_GIT_DEADLINE: Duration = Duration::from_secs(5);
 /// Accessible names an act on a live session may not target unless the approved flow contains
 /// that act on an edge leaving the current screen (journey-explore design §11).
 const DESTRUCTIVE: [&str; 6] = ["delete", "remove", "pay", "purchase", "transfer", "send"];
@@ -1087,12 +1089,35 @@ pub(super) struct Launched {
 /// (#585: one lane's fixture state leaked into another's preview).
 pub(super) fn launcher_isolated(project: &Path) -> bool {
     let declared = project.join(FIXTURE_FILE);
-    safe_node(&declared)
-        && std::fs::read(&declared)
-            .ok()
-            .filter(|bytes| bytes.len() <= FRAME)
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .is_some_and(|fixture| fixture["isolated"] == true)
+    safe_node(&declared) && std::fs::read(&declared).is_ok_and(|bytes| asks_isolation(&bytes))
+}
+
+/// [`launcher_isolated`] as the committed `HEAD` has it, which is what a sabotage runs. No
+/// repository, no commit or no committed launcher is not isolated, and neither is a read that
+/// fails or passes its deadline. The child is hidden and fetches no missing object.
+pub(super) fn committed_launcher_isolated(project: &Path) -> bool {
+    let blob = format!("HEAD:./{FIXTURE_FILE}");
+    let mut git = graphhelm_process::command("git");
+    git.arg("-C")
+        .arg(project)
+        .args(["cat-file", "blob", &blob])
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // The bounded runner decodes lossily; a replaced byte means the file is not the JSON it shows.
+    matches!(
+        graphhelm_process_tree::run_bounded(git, GATE_GIT_DEADLINE),
+        Ok(Some((true, text, _)))
+            if !text.contains(char::REPLACEMENT_CHARACTER) && asks_isolation(text.as_bytes())
+    )
+}
+
+fn asks_isolation(launcher: &[u8]) -> bool {
+    launcher.len() <= FRAME
+        && serde_json::from_slice::<Value>(launcher)
+            .is_ok_and(|fixture| fixture["isolated"] == true)
 }
 
 /// #2603: the ports the project's launcher asks for, `"ports": {"runtime": N, "app": M}` in
@@ -2489,6 +2514,29 @@ mod caption_tests {
 
 #[cfg(test)]
 mod launch_tests {
+    /// #3176: with no repository or no commit there is no committed launcher, so nothing is
+    /// isolated, whatever the working copy says. Approve refuses earlier in such a project, so
+    /// only this reaches the case. Cost: two git processes.
+    #[test]
+    fn a_launcher_outside_a_commit_is_not_committed() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join(".graphhelm")).unwrap();
+        std::fs::write(
+            project.path().join(super::FIXTURE_FILE),
+            r#"{"isolated":true}"#,
+        )
+        .unwrap();
+        assert!(super::launcher_isolated(project.path()));
+        assert!(!super::committed_launcher_isolated(project.path()));
+        let init = graphhelm_process::command("git")
+            .args(["init", "-q"])
+            .current_dir(project.path())
+            .status()
+            .unwrap();
+        assert!(init.success());
+        assert!(!super::committed_launcher_isolated(project.path()));
+    }
+
     /// #585: an isolated launch plays the flow on the port it was given, keeping the flow's
     /// scheme, host and path; a base the code cannot rewrite safely is refused, never guessed.
     /// Cost: microseconds.

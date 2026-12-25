@@ -1,0 +1,18 @@
+{
+  "promise": "The Keel line rules see code that follows a closing block comment on a `//` line, and journey approval names a sabotage, or says why none can run, from the same launcher the sabotage runs.",
+  "scopePaths": [
+    ".graphhelm/cards/issue-3176-lines.json",
+    "core/policy/src/keel_lines.rs",
+    "core/policy/tests/keel.rs",
+    "apps/cli/src/commands/journey_challenge.rs",
+    "apps/cli/src/commands/journey_flow.rs",
+    "apps/cli/src/commands/journey_live.rs",
+    "apps/cli/tests/journey_challenge_cli.rs",
+    "apps/cli/tests/support/mod.rs",
+    "docs/DECISION_REGISTER.md",
+    "docs/guides/journeys.md"
+  ],
+  "exportedSymbols": [],
+  "proof": "cargo test -p graphhelm-policy --test keel proves both directions of the comment scan; cargo test -p graphhelm-cli --test cli journey_challenge_cli proves both directions of the approval refusal through the real CLI",
+  "journeys": ["studio2-proof-run-reload"]
+}

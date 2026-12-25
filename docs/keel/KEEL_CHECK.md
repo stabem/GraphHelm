@@ -348,8 +348,10 @@ Limits:
 
 - An author that changes files only through a shell command is not seen.
 - A host that runs subagents with `SubagentHandback` (Claude Code auto mode) delivers the report
-  before `SubagentStop` fires. The author is still sent back, but its caller may already hold the
-  first report. No real host run of this gate has been observed.
+  before `SubagentStop` fires, so its caller may already hold the first report when the gate sends
+  the author back. Whether the send-back then reaches the author or changes what the caller gets is
+  unobserved. A `PreToolUse` deny on `SubagentHandback` would act earlier; this gate does not use it.
+  No real host run of this gate has been observed.
 - It ships with the `graphhelm` plugin. The `keel` plugin alone has no Stop gate, for a subagent or
   the main agent. Codex runs no hook from it.
 - The transcript line shape is observed on Claude Code, not documented. If it changes, the gate

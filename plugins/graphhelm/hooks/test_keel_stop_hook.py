@@ -477,6 +477,8 @@ class SubagentStopGate(unittest.TestCase):
                 self.assertIsNone(self.stop(self.payload(agent_type=name, stop_hook_active=True)))
 
     def test_an_author_whose_change_the_check_refuses_is_sent_back_once(self):
+        git(self.tree, "add", "app.py")
+        git(self.tree, "commit", "-qm", "work")  # a committed change, as an author leaves it
         self.card()
         self.fake_check(2)
         result = self.stop(self.payload())

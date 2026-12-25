@@ -520,7 +520,7 @@ FLOW
     printf '* text eol=lf\n' > "$dir/project/health/.gitattributes"
     # The sabotage run links the installed observer packages into its worktree; unignored, they
     # read as source files behind a link and the run refuses.
-    printf 'node_modules/\n' > "$dir/project/.gitignore"
+    printf '\nnode_modules/\n' >> "$dir/project/.gitignore"
     git -C "$dir/project" add -f -- .gitignore
     printf 'http://127.0.0.1:%s/health\n' "$rport" > "$dir/project/health/upstream"
     printf '{"schema":"graphhelm-journey-fixture/1","script":"health/health_app.sh","isolated":true}\n' \

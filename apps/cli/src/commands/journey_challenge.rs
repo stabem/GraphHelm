@@ -76,7 +76,7 @@ fn append_by_tool(
 ) -> Result<(), String> {
     let actor = PersistedActor::new(
         PersistedActorType::System,
-        ActorId::parse(tool).expect("constant actor id is valid"),
+        ActorId::parse(tool).map_err(|_| format!("`{tool}` is not an actor id"))?,
     );
     journey_owner::append_as(project, id, kind, description, flow, actor, tool)
 }

@@ -319,7 +319,9 @@ an edit to a file the card does not list, and an extra test file added outside t
 ## The Stop gate
 
 The `graphhelm` plugin runs `plugins/graphhelm/hooks/keel_stop_hook.py` on the host's `Stop` event.
-When the branch changes more than five lines outside docs since its merge base with `main`, the
+When the branch changes more than five lines outside docs since its merge base with `main`, or
+makes a change that lines do not show (a move out of or between files outside docs, a mode change, a
+binary, or a tracked file outside docs with no changed line), the
 turn may not end until a card exists at `.graphhelm/keel-card.json` (ignored by git); when the
 `graphhelm` CLI is on `PATH`, that card must also pass `keel check` on `<merge-base>..HEAD`. The
 hook blocks at most once in a row (`stop_hook_active`) and lets the turn end when it cannot run.
@@ -339,7 +341,7 @@ and quotes neither hide a file nor turn the gate off.
 Each failure lets the author finish. That direction is chosen on purpose: a subagent that cannot
 finish is worse than a missed check, and review and merge still follow. An exception inside the hook
 also writes one line to stderr, `keel gate: <error type>; this stop was not checked`, which the
-host's hook log shows:
+host's hook log shows only with debug logging on:
 
 | Failure | What happens |
 |---|---|

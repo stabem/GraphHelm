@@ -192,6 +192,40 @@ class KeelStopHook(unittest.TestCase):
         self.code(3)
         self.assertIsNone(self.run_hook())
 
+    def test_a_change_that_lines_do_not_show_still_owes_a_card(self):
+        """#3176: a pure rename, a rename into docs, a mode change and an empty file changed no counted line."""
+        git(self.repo, "checkout", "-q", "main")
+        self.code(1)
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "code on main")
+
+        def empty():
+            (self.repo / "empty.py").write_bytes(b"")
+            git(self.repo, "add", "empty.py")
+
+        def beside_a_doc():
+            git(self.repo, "mv", "app.py", "other.py")
+            (self.repo / "README.md").write_text("y\n")
+            git(self.repo, "add", "README.md")
+
+        for name, change in {
+                "a doc edit beside a pure rename": beside_a_doc,
+                "pure rename": lambda: git(self.repo, "mv", "app.py", "other.py"),
+                "rename into docs": lambda: git(self.repo, "mv", "app.py", "app.md"),
+                "rename out of docs": lambda: git(self.repo, "mv", "README.md", "readme.py"),
+                "mode change": lambda: git(self.repo, "update-index", "--chmod=+x", "app.py"),
+                "empty new file": empty}.items():
+            with self.subTest(name):
+                git(self.repo, "checkout", "-qfB", "work", "main")
+                change()
+                git(self.repo, "commit", "-qm", name)
+                self.assertEqual((self.run_hook() or {}).get("decision"), "block")
+        with self.subTest("a doc renamed to a doc owes none"):
+            git(self.repo, "checkout", "-qfB", "work", "main")
+            git(self.repo, "mv", "README.md", "other.md")
+            git(self.repo, "commit", "-qm", "doc rename")
+            self.assertIsNone(self.run_hook())
+
     def test_second_stop_never_blocks(self):
         self.code(20)
         self.assertIsNone(self.run_hook(stop_hook_active=True))

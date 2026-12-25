@@ -86,6 +86,31 @@ def _is_doc(path):
     return path.startswith("docs/") or path.lower().endswith(DOC_SUFFIXES)
 
 
+def size_outside_docs(diff):
+    """(files changed, size) of `git diff --raw --numstat -z`, sized as the Stop hook's `code_lines_changed` sizes it.
+
+    The size is the lines outside docs. A move out of or between files outside docs, any mode change, a binary and
+    a file outside docs that changes no line add more than `TRIVIAL_LINES` each: lines do not show them.
+    """
+    files, size = 0, 0
+    fields = iter(diff.split("\0"))
+    for record in fields:
+        if record.startswith(":"):  # --raw: ":old new sha sha status", then one path, or two for a rename
+            old, new, _, _, status = record[1:].split(" ")
+            paths = [next(fields) for _ in range(2 if status[0] == "R" else 1)]
+            files += 1
+            moved = len(paths) == 2 and not all(map(_is_doc, paths))
+            if moved or (old != new and "000000" not in (old, new)):
+                size += TRIVIAL_LINES + 1
+        elif record:  # --numstat: "added\tremoved\tpath"; for a rename no path, then the old and the new one
+            added, removed, path = record.split("\t", 2)
+            paths = [path] if path else [next(fields), next(fields)]
+            if not all(map(_is_doc, paths)):
+                lines = 0 if added == "-" else int(added) + int(removed)
+                size += lines or TRIVIAL_LINES + 1
+    return files, size
+
+
 def keel_refusal(repo, pull, number, head):
     """Why `graphhelm keel check` does not let `head` merge, or None when it passed on that commit.
 
@@ -136,16 +161,16 @@ def keel_refusal(repo, pull, number, head):
                 raise RuntimeError(f"keel check ended with {code} and no readable answer: "
                                    f"{(err or out)[-200:]}. {by_hand}") from None
 
-        changed = 0
-        for line in git("diff", "--numstat", f"{base}...{head}").splitlines():
-            added, removed, path = line.split("\t", 2)
-            if not _is_doc(path):
-                changed += TRIVIAL_LINES + 1 if added == "-" else int(added) + int(removed)
-        if changed <= TRIVIAL_LINES:
+        files, size = size_outside_docs(git("diff", "--raw", "--numstat", "-z", "--find-renames", f"{base}...{head}"))
+        source = "none owed"
+        if size <= TRIVIAL_LINES:
             code, reply, data, diagnostics = check()
         else:
+            source = "the pull request body"
             code, reply, data, diagnostics = check("--card", str(body))
-            if code not in (0, 2) and any(row.get("path") == "/card" for row in diagnostics):  # no card in the body
+            # No card in the body. A card that is there and cannot be read is reported, never replaced.
+            if code not in (0, 2) and any(row.get("path") == "/card" and row.get("code") != "keel.card.list_unreadable"
+                                          for row in diagnostics):
                 # The committed card, picked as the Stop hook picks it (`keel_card.card_path`), read at the head.
                 issue = re.match(r"issue-([0-9]+)(?:-|$)", str((pull.get("head") or {}).get("ref")))
                 named = f".graphhelm/cards/issue-{issue[1]}.json" if issue else None
@@ -158,6 +183,7 @@ def keel_refusal(repo, pull, number, head):
                 if not named:
                     return ("no card, and this change needs one. Add `Promise:`, `Scope:` and `Proof:` lines to "
                             "the pull request body, or commit .graphhelm/cards/issue-<N>.json, then run this again.")
+                source = named
                 card = Path(folder, "card.json")
                 card.write_text(git("show", f"{head}:{named}"), encoding="utf-8")
                 code, reply, data, diagnostics = check("--card", str(card))
@@ -169,8 +195,9 @@ def keel_refusal(repo, pull, number, head):
             return "`graphhelm keel check` refuses this head:\n  " + "\n  ".join(found)
     if (code != 0 or reply.get("ok") is not True or data.get("refused") is not False
             or (data.get("recommendation") or {}).get("head") != head):
-        said = "; ".join(str(row.get("message")) for row in diagnostics)[:400]
+        said = "; ".join(f"{row.get('path') or ''}: {row.get('message')}".lstrip(": ") for row in diagnostics)[:400]
         raise RuntimeError(f"keel check ended with {code} and no pass for this commit: {said}. {by_hand}")
+    print(f"merge_if_green: keel check passed on {head[:8]}: {files} file(s) changed, card: {source}.", file=sys.stderr)
     return None
 
 

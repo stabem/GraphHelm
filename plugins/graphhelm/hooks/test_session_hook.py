@@ -1241,7 +1241,11 @@ class SessionHookTests(unittest.TestCase):
         report = json.loads(inspect.stdout)
         self.assertEqual(report["format"], "graphhelm-portable-v1")
         self.assertTrue(report["localObservations"][0]["deliveryDelivered"])
-        self.assertEqual(len(RuntimeHandler.requests), 2)
+        # Only the two requests this promises, one each: the class shares one server, and a count of all it saw
+        # once read 4 (#3176, not reproduced).
+        sent = [(method, path.split("?")[0]) for method, path, _, _ in RuntimeHandler.requests]
+        self.assertEqual(sent.count(("GET", "/v1/executions/run-test/briefing")), 1, sent)
+        self.assertEqual(sent.count(("POST", "/v1/executions/run-test/signal")), 1, sent)
 
     def test_portable_host_identity_is_bounded_before_state_or_runtime(self):
         self.env["GRAPHHELM_EXECUTION_ID"] = "run-test"

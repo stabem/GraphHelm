@@ -86,7 +86,9 @@ def lock_handlers(plugin):
 def run(handler, root, raw):
     """The process the host starts for this handler, with the plugin installed at `root`."""
     argv = [sys.executable] + [arg.replace("${CLAUDE_PLUGIN_ROOT}", str(root)) for arg in handler["args"]]
-    return subprocess.run(argv, input=raw, capture_output=True, timeout=60, creationflags=NO_WINDOW)
+    # A stated folder: `python -c` puts the current one on sys.path, and started from hooks/ the siblings a broken
+    # install lacks would be found there (#3176).
+    return subprocess.run(argv, input=raw, cwd=root, capture_output=True, timeout=60, creationflags=NO_WINDOW)
 
 
 def reason(done):

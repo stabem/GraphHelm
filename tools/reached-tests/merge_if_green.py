@@ -94,20 +94,22 @@ def keel_refusal(repo, pull, number, head):
     """
     program = shutil.which("graphhelm")
     if not program:
-        raise RuntimeError("graphhelm was not found on PATH; install it (INSTALL.md)")
+        raise RuntimeError("graphhelm was not found on PATH; install it (INSTALL.md), then run this again")
     deadline = time.monotonic() + KEEL_SECONDS
     os.environ.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")  # a question would only hang
 
     def run(*argv):
         code, out, err = bounded(list(argv), max(deadline - time.monotonic(), 0.001))
         if code is None:
-            raise RuntimeError(f"{Path(argv[0]).stem} gave no answer within {KEEL_SECONDS:g} seconds")
+            raise RuntimeError(f"{Path(argv[0]).stem} gave no answer within {KEEL_SECONDS:g} seconds: run this again, "
+                               "and if it repeats, run that program by hand to see where it stops")
         return code, out, err
 
     def git(*args):
         code, out, err = run("git", "-C", repo, *args)
         if code:
-            raise RuntimeError(f"git {args[0]} failed in --repo: {err[-200:]}")
+            raise RuntimeError(f"git {args[0]} failed: {err[-200:]}. Check that --repo is a checkout of this repository "
+                               "and that its origin answers, then run this again")
         return out
 
     branch = f"refs/heads/{pull['base']['ref']}"
@@ -115,7 +117,10 @@ def keel_refusal(repo, pull, number, head):
     base = git("ls-remote", "--exit-code", "origin", branch).split()[0]
     git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--refmap=",
         "origin", branch, f"refs/pull/{number}/head")
-    git("cat-file", "-e", f"{head}^{{commit}}")
+    if run("git", "-C", repo, "cat-file", "-e", f"{head}^{{commit}}")[0]:
+        raise RuntimeError(f"{head[:8]} is not in pull request {number} at origin: name the head it has now")
+    by_hand = (f"Save the pull request body as body.md and run `graphhelm --json keel check --diff {base}..{head} "
+               f"--card body.md --body body.md --repo {repo}` to see why; update graphhelm if it lacks the command")
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         body = Path(folder, "body.md")
@@ -129,7 +134,7 @@ def keel_refusal(repo, pull, number, head):
                 return code, reply, reply.get("data") or {}, reply.get("diagnostics") or []
             except (ValueError, AttributeError):
                 raise RuntimeError(f"keel check ended with {code} and no readable answer: "
-                                   f"{(err or out)[-200:]}") from None
+                                   f"{(err or out)[-200:]}. {by_hand}") from None
 
         changed = 0
         for line in git("diff", "--numstat", f"{base}...{head}").splitlines():
@@ -165,7 +170,7 @@ def keel_refusal(repo, pull, number, head):
     if (code != 0 or reply.get("ok") is not True or data.get("refused") is not False
             or (data.get("recommendation") or {}).get("head") != head):
         said = "; ".join(str(row.get("message")) for row in diagnostics)[:400]
-        raise RuntimeError(f"keel check ended with {code} and no pass for this commit: {said}")
+        raise RuntimeError(f"keel check ended with {code} and no pass for this commit: {said}. {by_hand}")
     return None
 
 
@@ -218,7 +223,7 @@ def main(argv=None):
     try:
         reason = keel_refusal(args.repo, pull, args.number, args.commit.lower())
     except (RuntimeError, OSError, ValueError, LookupError, TypeError, AttributeError) as error:
-        return refuse(f"`graphhelm keel check` could not run on {short} ({error}). Repair that, then run this again.")
+        return refuse(f"`graphhelm keel check` could not run on {short}: {error}.")
     if reason:
         return refuse(reason)
     program = shutil.which("gh")

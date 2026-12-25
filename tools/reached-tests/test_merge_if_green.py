@@ -318,12 +318,12 @@ class Merge(unittest.TestCase):
             with self.subTest(name):
                 done, calls = self.merge(marks(("success", CONTEXT)), keel=[said])
                 self.assertEqual((done.returncode, calls), (1, [API, PULL]), done.stdout + done.stderr)
-                self.assertIn("Repair that", done.stderr)
+                self.assertIn(f"run `graphhelm --json keel check --diff {TIP}..{SHA}", done.stderr)
         with self.subTest("a head origin does not hold"):
             done, calls = self.merge(marks(("success", CONTEXT)), head="0" * 40)
             self.assertEqual((done.returncode, self.checked), (1, []), done.stdout + done.stderr)
             self.assertNotIn("pr", [call[0] for call in calls])
-            self.assertIn("could not run", done.stderr)
+            self.assertIn("00000000 is not in pull request 7 at origin: name the head it has now", done.stderr)
         with self.subTest("graphhelm is missing"):
             program = BIN / ("graphhelm.exe" if os.name == "nt" else "graphhelm")
             aside = program.rename(BIN / "aside")
@@ -332,11 +332,11 @@ class Merge(unittest.TestCase):
             finally:
                 aside.rename(program)
             self.assertEqual((done.returncode, calls), (1, [API, PULL]), done.stdout + done.stderr)
-            self.assertIn("graphhelm was not found", done.stderr)
+            self.assertIn("graphhelm was not found on PATH; install it (INSTALL.md)", done.stderr)
         with self.subTest("the check never answers"):
             done, calls = self.merge(marks(("success", CONTEXT)), keel=[{"hang": True}], limits=(30, 30, 10))
             self.assertEqual((done.returncode, calls), (1, [API, PULL]), done.stdout + done.stderr)
-            self.assertIn("no answer within 10 seconds", done.stderr)
+            self.assertIn("no answer within 10 seconds: run this again", done.stderr)
             self.assert_stopped()
 
     def test_where_the_card_comes_from(self):

@@ -292,8 +292,8 @@ script, so a synced Keel skill cannot run `setup/keel_setup.py`: it follows the 
 `KEEL.md`, or the text bundled in the skill.
 
 **Verify for each requested host:** its plugin list shows `graphhelm` and `keel` installed and
-enabled (in Claude Code, `/plugin`), and a new session offers the guide and Keel skills:
-`/graphhelm:graphhelm-guide` and `/keel:keel` in Claude Code, or `$graphhelm-guide` and `$keel` in
+enabled (in Claude Code, `/plugin`), and a new session offers the GraphHelm and Keel skills:
+`/graphhelm:graphhelm-setup` and `/keel:keel` in Claude Code, or `$graphhelm-setup` and `$keel` in
 Codex. In a home filled by the sync alone, check `<home>/skills/keel/SKILL.md` instead of the
 plugin list. Report hook activation
 separately if requested; skill availability alone is not evidence of hook execution.
@@ -468,7 +468,7 @@ Claude Code or Codex installation.
 
 ### Claude Code, only if requested
 
-- [ ] The `graphhelm` and `keel` plugins are enabled and the guide and Keel skills are available
+- [ ] The `graphhelm` and `keel` plugins are enabled and the GraphHelm and Keel skills are available
 - [ ] Exactly one `graphhelm` MCP registration is active (`data.mcpProviders.count` is 1)
 - [ ] A fresh Claude Code session exposes the main GraphHelm tools and `list` answers
 - [ ] If user-scope setup/instruction changes were requested, their exact reviewed plan was
@@ -476,7 +476,7 @@ Claude Code or Codex installation.
 
 ### Codex, only if requested
 
-- [ ] The `graphhelm` and `keel` plugins are enabled and the guide and Keel skills are
+- [ ] The `graphhelm` and `keel` plugins are enabled and the GraphHelm and Keel skills are
       available; the hooks companion is installed when needed by that Codex version
 - [ ] The reviewed `[mcp_servers.graphhelm]` configuration is present exactly once, with the
       intended project selection and unrelated settings preserved
@@ -491,7 +491,7 @@ preferences separately; do not infer any of them from successful MCP connectivit
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Skills like `graphhelm-guide` work, but no main GraphHelm MCP tools | Codex: main MCP not registered. Claude Code: folder not trusted, server not approved, or `graphhelm` not on `PATH` | Complete the selected host's step 6, then step 7 |
+| Skills like `graphhelm-setup` work, but no main GraphHelm MCP tools | Codex: main MCP not registered. Claude Code: folder not trusted, server not approved, or `graphhelm` not on `PATH` | Complete the selected host's step 6, then step 7 |
 | Main GraphHelm MCP tools exist but calls fail to discover a Runtime | Runtime missing `--project`, wrong MCP working directory, unavailable discovery record, or multiple live Runtimes for the same project | Run step 4 with the same `<project>` as step 6; check `/health`, startup warnings, and the host's project selection |
 | Instructions say to use GraphHelm, but the agent has no GraphHelm tools | Instructions do not register the MCP | Complete the selected host's registration in step 6, then restart (step 7) |
 | `cargo install` fails on Windows with "Access is denied" | `graphhelm.exe` is locked by a running `graphhelm mcp` | Rename the old binary, then install again (step 2) |

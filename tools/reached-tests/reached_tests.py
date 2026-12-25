@@ -827,6 +827,12 @@ def reach(changed, packages, embedded, repo=None):
             if root is not None and (root / observer).is_file():
                 tools.add(python_test_tool(root, observer))
                 hit = True
+        # The flow diagram and State table in this document are compared with the step skills.
+        if path == "docs/guides/how-graphhelm-works.md":
+            target = target_of(packages, CLI, "skill_transitions")
+            if target is not None:
+                single.add(target)
+                hit = True
         # The keel plugin's skills carry the KEEL files' text verbatim: an edit to either side runs
         # the guard that compares them. The same guard reads both marketplaces.
         if (path in ("KEEL.md", ".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json")

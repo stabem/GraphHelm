@@ -102,7 +102,6 @@ class PluginCorpus(unittest.TestCase):
     """Plugin cases that do not invoke by name must not name any skill; coverage is explicit."""
 
     SKILLS = {
-        "graphhelm-guide",
         "graphhelm-kickoff",
         "graphhelm-resume",
         "graphhelm-setup",

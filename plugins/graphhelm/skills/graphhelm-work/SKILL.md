@@ -1,6 +1,6 @@
 ---
 name: graphhelm-work
-description: Use when you are handed a GraphHelm task by id, are told to "use graphhelm-work", or need the next step on your task, such as after recording one. Takes the task through each step and its record until it is done or must stop, never acting for another actor. To put another agent to work use graphhelm-team; to resume or choose what to do next without a task id use graphhelm-resume; for how the flow works use graphhelm-guide.
+description: Use when you are handed a GraphHelm task by id, are told to "use graphhelm-work", or need the next step on your task, such as after recording one. Takes the task through each step and its record until it is done or must stop, never acting for another actor. To put another agent to work use graphhelm-team; to resume or choose what to do next without a task id use graphhelm-resume.
 ---
 
 # GraphHelm work (entry)
@@ -22,7 +22,7 @@ This is the one entry skill. Do not work from memory of the flow.
 - A `merge` step is taken by the approving reviewer only.
 - A `diagnose` step goes to the owner; do not guess the fix.
 
-For the whole flow in one place, read `graphhelm-guide`.
+For the whole flow in one place, read [How GraphHelm works](https://github.com/stabem/GraphHelm/blob/main/docs/guides/how-graphhelm-works.md#the-whole-flow-in-order).
 
 ## If in doubt
 
@@ -35,4 +35,3 @@ For the whole flow in one place, read `graphhelm-guide`.
 | Got a BLOCK on your head | implement (same branch) |
 | Approved and you are the reviewer | merge |
 | Unsure what the next step is | graphhelm-work (asks GraphHelm next) |
-| Unsure about the whole flow | graphhelm-guide |

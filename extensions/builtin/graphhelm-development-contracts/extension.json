@@ -3,7 +3,7 @@
   "kind": "Extension",
   "metadata": {
     "id": "graphhelm-development-contracts",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "publisher": "GraphHelm",
     "source": {
       "repository": "https://github.com/stabem/GraphHelm"
@@ -587,7 +587,7 @@
           "id": "skill/memory-curator",
           "kind": "skill",
           "path": "skills/memory-curator/SKILL.md",
-          "sha256": "sha256:409f4868537067f2ebd2a81824769d28fda50b4d9ec10a28538a748177abfd13",
+          "sha256": "sha256:9d259a3b08b64012cabfd5c0115f61501955d9b814fc36b23fa9a9c8c6275272",
           "effects": [
             "artifact.propose",
             "runtime.connect",
@@ -611,7 +611,7 @@
           "id": "host/claude",
           "kind": "host-adapter",
           "path": ".claude-plugin/plugin.json",
-      "sha256": "sha256:22a24a34e13bc9bad0464ef888622da2795e2013cb6106c68be7ee675c9913be",
+      "sha256": "sha256:b815a275c4bbf95775b3f8cf537ac6103b2d641003c3037c1dc2c177bbb0409e",
           "effects": [
             "host.discover"
           ],
@@ -627,7 +627,7 @@
           "id": "host/codex",
           "kind": "host-adapter",
           "path": ".codex-plugin/plugin.json",
-      "sha256": "sha256:42017652cc43442333c593a532e0c8305dec2e8a2ee1f639faa2d47f6c2eb71e",
+      "sha256": "sha256:5635593cda6bdac27516bb7c6b8237bffcbea321f37057806fb5e35cee3b6d8c",
           "effects": [
             "host.discover"
           ],
@@ -877,7 +877,7 @@
           "id": "skill/test-audit",
           "kind": "skill",
           "path": "skills/test-audit/SKILL.md",
-      "sha256": "sha256:097d85d1924c37f07642f23f01f5ed4a5f14b260fd2ffe2495bcf748c34511d4",
+      "sha256": "sha256:3f011e0153dd6074d95b72604f215487dca3692134e9eed9e9e87623d4b9967f",
           "effects": [],
           "permissions": [
             "package.read"
@@ -892,7 +892,7 @@
           "id": "skill/task-plan",
           "kind": "skill",
           "path": "skills/task-plan/SKILL.md",
-          "sha256": "sha256:c9e1df01d4dac5ab7d4868400cbd22bdea48df884ed3e6a6656938e2354ba428",
+          "sha256": "sha256:3cdf45ee832a13006ed19c429d26651b25d58aafd167565ebda9b5b5a816939c",
           "effects": ["artifact.propose", "runtime.connect", "runtime.read"],
           "permissions": ["network.loopback", "package.read", "runtime.read"],
           "requires": {"capabilities": [], "observers": []},
@@ -903,7 +903,7 @@
           "id": "skill/implement",
           "kind": "skill",
           "path": "skills/implement/SKILL.md",
-          "sha256": "sha256:c0ac5a0a6ee09e53117d7b9805925f3d41c3bf8a98723eeca5d35d382eb69d04",
+          "sha256": "sha256:fe600ef86abc1326eade19f66cea385b22a87b0d4702decdfa8dddb750e2b941",
           "effects": ["artifact.propose", "runtime.connect", "runtime.read"],
           "permissions": ["network.loopback", "package.read", "runtime.read"],
           "requires": {"capabilities": [], "observers": []},
@@ -914,7 +914,7 @@
           "id": "skill/blind-review",
           "kind": "skill",
           "path": "skills/blind-review/SKILL.md",
-          "sha256": "sha256:2c9c2b18865b7c831f38c77b387eb6dedad5cf152a3b6c0d97b09940a07f2ed0",
+          "sha256": "sha256:eefa6dba061c194409fff4e137c149e62e7a46a3c318ac83ab9a29d4976cd3f6",
           "effects": ["artifact.propose", "runtime.connect", "runtime.read"],
           "permissions": ["network.loopback", "package.read", "runtime.read"],
           "requires": {"capabilities": [], "observers": []},
@@ -925,7 +925,7 @@
           "id": "skill/merge",
           "kind": "skill",
           "path": "skills/merge/SKILL.md",
-          "sha256": "sha256:99eee0f7063eb4f5b61522cb545b2d008519fd41f187b5788e3749d2d947dd22",
+          "sha256": "sha256:069a179cc18faaa1b68274a61b38322a6606435040aef25a20c5b45144e73e94",
           "effects": ["artifact.propose", "runtime.connect", "runtime.read"],
           "permissions": ["network.loopback", "package.read", "runtime.read"],
           "requires": {"capabilities": [], "observers": []},

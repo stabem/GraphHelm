@@ -59,8 +59,7 @@ sets the repository's issue, evidence, review, and merge rules.
 | [Merge](../../extensions/builtin/graphhelm-development-contracts/skills/merge/SKILL.md) | You approved the PR | A pinned squash merge, read back, workspace released |
 | [Memory curator](../../extensions/builtin/graphhelm-development-contracts/skills/memory-curator/SKILL.md) | Landed work produced a durable lesson | An advisory memory candidate, never a direct memory write |
 
-The installable `graphhelm` plugin adds [GraphHelm guide](../../plugins/graphhelm/skills/graphhelm-guide/SKILL.md)
-for an overview of the method, [GraphHelm setup](../../plugins/graphhelm/skills/graphhelm-setup/SKILL.md)
+The installable `graphhelm` plugin adds [GraphHelm setup](../../plugins/graphhelm/skills/graphhelm-setup/SKILL.md)
 for reviewed host adoption, [GraphHelm resume](../../plugins/graphhelm/skills/graphhelm-resume/SKILL.md)
 for exactly two evidence-based next actions, and [GraphHelm kickoff](../../plugins/graphhelm/skills/graphhelm-kickoff/SKILL.md)
 to start a brand-new project: grill the owner, write the doc and draft journeys, then orchestrate the build, and [GraphHelm team](../../plugins/graphhelm/skills/graphhelm-team/SKILL.md) to spawn each agent as a lane the Studio shows from its first step. These are separate from the entry skills in the

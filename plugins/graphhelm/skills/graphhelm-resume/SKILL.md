@@ -24,4 +24,3 @@ If there is not enough evidence to name two implementation tasks, make the optio
 | Got a BLOCK on your head | implement (same branch) |
 | Approved and you are the reviewer | merge |
 | Unsure what the next step is | graphhelm-work (asks GraphHelm next) |
-| Unsure about the whole flow | graphhelm-guide |

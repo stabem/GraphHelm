@@ -6,7 +6,7 @@
 mod support;
 use std::path::Path;
 use std::process::{Command, Output};
-use support::{owner_token, passing_preview};
+use support::{approval_evidence, owner_token};
 
 use serde_json::Value;
 
@@ -60,7 +60,7 @@ fn run(project: &Path, args: &[&str]) -> (Output, Value) {
 fn approve(project: &Path) -> (Output, Value) {
     let token = owner_token(project);
     // #1309: approval needs a passing preview.
-    passing_preview(project, "checkout");
+    approval_evidence(project, "checkout");
     run(project, &["approve", "checkout", "--token-file", &token])
 }
 
@@ -914,7 +914,7 @@ fn a_hand_written_passing_preview_file_does_not_let_the_owner_approve() {
 fn a_recorded_preview_survives_unrelated_commits_and_dies_with_its_scope() {
     let dir = committed(EXAMPLE);
     let token = owner_token(dir.path());
-    passing_preview(dir.path(), "checkout");
+    approval_evidence(dir.path(), "checkout");
     commit_file(
         dir.path(),
         "docs/unrelated.md",
@@ -930,7 +930,7 @@ fn a_recorded_preview_survives_unrelated_commits_and_dies_with_its_scope() {
 
     let other = committed(EXAMPLE);
     let token = owner_token(other.path());
-    passing_preview(other.path(), "checkout");
+    approval_evidence(other.path(), "checkout");
     commit_file(
         other.path(),
         "app/api/pay/route.ts",
@@ -966,7 +966,7 @@ fn a_flow_marked_observer_missing_is_refused_by_validate_and_approve() {
             && checked.to_string().contains("flow.observer_missing: "),
         "{checked}"
     );
-    passing_preview(dir.path(), "checkout");
+    approval_evidence(dir.path(), "checkout");
     let (out, reply) = run(dir.path(), &["approve", "checkout", "--token-file", &token]);
     assert_ne!(out.status.code(), Some(0), "{reply}");
     assert!(finding(&reply, "flow.observer_missing"), "{reply}");
@@ -1049,7 +1049,7 @@ fn a_draft_is_approvable_only_once_its_preview_is_recorded() {
             .clone()
     };
     assert_eq!(approvable(dir.path()), false, "no preview recorded yet");
-    passing_preview(dir.path(), "checkout");
+    approval_evidence(dir.path(), "checkout");
     assert_eq!(approvable(dir.path()), true, "the preview is recorded");
 }
 
@@ -1394,7 +1394,7 @@ fn a_labelled_flow_approves_and_relabelling_keeps_the_approval() {
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    passing_preview(dir.path(), "checkout");
+    approval_evidence(dir.path(), "checkout");
     let (out, reply) = run(dir.path(), &["approve", "checkout", "--token-file", &token]);
     assert!(out.status.success(), "{reply}");
     let file = dir.path().join(".graphhelm/journeys/checkout.journey.yaml");

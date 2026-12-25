@@ -508,6 +508,25 @@ FLOW
     "$bin" --json journey compile report-slow --fmt --include-draft --project "$dir/project" > /dev/null 2>&1 || true
     git -C "$dir/project" add -f -- .graphhelm/journeys/report-slow.journey.yaml .graphhelm/journeys/report-slow.json
   fi
+  # #3167: approving a journey needs two challenges from different sessions and one sabotage run that
+  # turned it red. Only the fixture that presses Approve seeds them. A sabotage needs an isolated app
+  # it can break from a tracked file, so that fixture declares one: health_app.sh, which forwards
+  # /health to the URL in health/upstream. Every other fixture's runtime-health reads the Runtime.
+  approve=0
+  case "${GRAPHHELM_JOURNEY_FLOW:-}" in studio2-proof-approve) approve=1 ;; esac
+  if [ "$approve" = 1 ]; then
+    mkdir -p "$dir/project/health"
+    cp "$(dirname "$0")/health_app.sh" "$(dirname "$0")/health_app.mjs" "$dir/project/health/"
+    printf '* text eol=lf\n' > "$dir/project/health/.gitattributes"
+    # The sabotage run links the installed observer packages into its worktree; unignored, they
+    # read as source files behind a link and the run refuses.
+    printf '\nnode_modules/\n' >> "$dir/project/.gitignore"
+    git -C "$dir/project" add -f -- .gitignore
+    printf 'http://127.0.0.1:%s/health\n' "$rport" > "$dir/project/health/upstream"
+    printf '{"schema":"graphhelm-journey-fixture/1","script":"health/health_app.sh","isolated":true}\n' \
+      > "$dir/project/.graphhelm/journey-fixture.json"
+    git -C "$dir/project" add -f -- health .graphhelm/journey-fixture.json
+  fi
   git -C "$dir/project" -c user.email=demo@example.com -c user.name=demo commit -qm 'fixture: observer seed flow'
   # #1901: the Studio opens a project's team run by itself, so a project with no run at all needs a
   # fixture that starts none: GRAPHHELM_FIXTURE_EMPTY=1, or the studio2-no-run flow, skips both the
@@ -529,6 +548,22 @@ FLOW
     sleep 1
   done
   grep -q '"recorded":true' "$dir/.graphhelm/observer-preview.out"     || echo "fixture: the observer preview did not record (see $dir/.graphhelm/observer-preview.out)" >&2
+  fi
+  # #3167: the records Approve needs, made with the same commands an agent runs. The sabotage sends
+  # the app's health read to a route that is not there, so the journey must turn red.
+  if [ "$approve" = 1 ]; then
+    for by in fixture-qa-one fixture-qa-two; do
+      "$bin" --json journey challenge runtime-health --by "$by" --outcome held --project "$dir/project" \
+        --attacked 'whether the status, ok and command expectations would pass on a wrong answer' \
+        > "$dir/.graphhelm/challenge-$by.out" 2>&1 \
+        || { echo "fixture: the challenge by $by was refused (see $dir/.graphhelm/challenge-$by.out)" >&2; exit 1; }
+    done
+    printf 'http://127.0.0.1:%s/not-health\n' "$rport" > "$dir/project/health/upstream"
+    git -C "$dir/project" diff -- health/upstream > "$dir/.graphhelm/health-break.patch"
+    git -C "$dir/project" checkout -q -- health/upstream
+    env -u GRAPHHELM_FIXTURE_BASE "$bin" --json keel test sabotage --repo "$dir/project" --journey runtime-health \
+      --patch "$dir/.graphhelm/health-break.patch" > "$dir/.graphhelm/sabotage.out" 2>&1 \
+      || { echo "fixture: the sabotage did not turn runtime-health red (see $dir/.graphhelm/sabotage.out)" >&2; exit 1; }
   fi
   # studio2-proof-run-tools (#2839) calls the Run page tool for the same studio-home and gets the same fixture.
   # studio2-proof-run presses Run on studio-home, a short browser draft of this fixture's Studio,

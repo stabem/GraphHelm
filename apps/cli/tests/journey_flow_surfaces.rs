@@ -133,7 +133,7 @@ fn prepared() -> Harness {
     owner_token(&project);
     // #1309 ruling A: the owner approves only what a preview showed passing.
     for id in ["checkout", "basket"] {
-        support::passing_preview(&project, id);
+        support::approval_evidence(&project, id);
     }
     Harness {
         scratch,
@@ -580,6 +580,32 @@ fn approve_over_http_and_mcp_does_what_the_cli_does_and_refuses_findings() {
     assert_eq!(status, 400);
     assert_eq!(flow(&harness.flows(), "checkout")["status"], "draft");
 
+    // #3167: a previewed but unchallenged flow is refused on the route too, and the first
+    // diagnostic, which is what the Studio shows, names the next command.
+    std::fs::write(
+        harness
+            .project
+            .join(".graphhelm/journeys/pricing.journey.yaml"),
+        EXAMPLE.replace("id: checkout", "id: pricing"),
+    )
+    .unwrap();
+    git(&harness.project, &["add", "-A"]);
+    git(&harness.project, &["commit", "-q", "-m", "pricing"]);
+    support::passing_preview(&harness.project, "pricing");
+    let (status, unchallenged) = http(
+        &base,
+        "POST",
+        "/v1/journey-flows/pricing/approve",
+        Some(&token),
+    );
+    assert_eq!(status, 400, "{unchallenged}");
+    assert!(
+        unchallenged["diagnostics"][0]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("graphhelm journey challenge pricing")),
+        "{unchallenged}"
+    );
+
     // HTTP approve == CLI approve: the flow is approved, bound, and its contract compiled.
     let (status, approved) = http(
         &base,
@@ -644,7 +670,7 @@ fn approve_over_http_and_mcp_does_what_the_cli_does_and_refuses_findings() {
     // #1684: the edited flow is a new digest with no preview yet; approve would refuse it, so
     // it is not approvable until its preview is recorded.
     assert_eq!(stale["approvable"], false, "{stale}");
-    support::passing_preview(&harness.project, "checkout");
+    support::approval_evidence(&harness.project, "checkout");
     let previewed = flow(&harness.flows(), "checkout").clone();
     assert_eq!(previewed["approvable"], true, "{previewed}");
 }

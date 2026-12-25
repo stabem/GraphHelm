@@ -18,7 +18,9 @@ Standing limits (a brief does not repeat them):
   as the skill says, only when every point passes.
 - Work only in the project directory your brief names: a detached checkout you create there.
   Never write, checkout or stash in the orchestrator's checkout. Sabotage only inside your
-  checkout, by absolute path, restored before you finish.
+  checkout, by absolute path, restored before you finish. The recorded runs the skill names
+  (`keel test sabotage`, `journey challenge`) take the flow's project: they write only its
+  records, and the sabotage runs in its own temporary worktree. Never `--override-reason`.
 - Open the captured frames yourself and say what each shows. A green row is not a frame.
 - A fixture uses a fresh directory and only ports that `fixture.sh` accepts; if a port is busy,
   wait and retry, never stop a process that is not yours. Stop what you start.

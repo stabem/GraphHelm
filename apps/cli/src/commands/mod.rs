@@ -14,6 +14,7 @@ mod hex_key;
 mod init;
 mod journey;
 mod journey_backend;
+mod journey_challenge;
 mod journey_explore;
 mod journey_flow;
 mod journey_live;
@@ -694,8 +695,20 @@ pub fn run(command: TopLevel) -> Outcome {
         TopLevel::Restore(args) => adoption::restore(&args),
         TopLevel::Keel(args) => match args.command {
             KeelCommand::Test { command } => match command {
-                KeelTestCommand::Validation { repo } => keel_validation::run(&repo),
-                KeelTestCommand::Sabotage { repo, patch } => keel_sabotage::run(&repo, &patch),
+                KeelTestCommand::Validation { repo } => {
+                    keel_validation::run(&repo, keel_validation::FlowSelection::All)
+                }
+                KeelTestCommand::Sabotage {
+                    repo,
+                    patch,
+                    journey,
+                } => {
+                    let selection = journey.as_deref().map_or(
+                        keel_validation::FlowSelection::All,
+                        keel_validation::FlowSelection::Only,
+                    );
+                    keel_sabotage::run(&repo, &patch, selection)
+                }
             },
             KeelCommand::Index { repo, out } => {
                 keel::run(keel_contract_index::Operation::Scan { repo, out })

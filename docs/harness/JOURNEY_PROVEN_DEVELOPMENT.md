@@ -298,6 +298,9 @@ graphhelm journey compile --fmt --include-draft --project .
 graphhelm journey approve checkout --project .
 ```
 
+Approve asks for a passing preview, two held challenges from different sessions and one red
+sabotage run first ([journeys](../guides/journeys.md)).
+
 Validation checks JSON contracts and flow YAML, including raw canonical bytes,
 references, local hosts and scope containment. `flow.unreachable_screen` is a warning.
 Compilation skips drafts unless `--include-draft` is supplied. `--fmt` writes canonical

@@ -1,8 +1,11 @@
 //! #932: the portable JPD guide (`docs/jpd/README.md`) walks a reader through
 //! `examples/jpd-quickstart/`. This test runs that walk-through exactly: init, compile, commit,
-//! preview, confirm, approve, `keel test validation` green, and the shipped sabotage patch `caught`. Credible
+//! preview, confirm, the shipped sabotage patch `caught` and two challenges, approve, and
+//! `keel test validation` green (#3167: this is the real sabotage record approval reads). Credible
 //! defect: the example or the CLI drifts (a renamed act, a changed expectation role, an ignore
 //! rule that drops the journey from the commit) and the guide's documented commands stop working.
+//! Also (#3167): without an isolated launcher, approve and sabotage must say that, not name a
+//! command that cannot succeed or answer `internal`; an unknown flow id is named as unknown.
 //! Real CLI, Git and child processes; no browser, Node or provider. Cost: a few seconds after
 //! build; needs `sh` and `python3`.
 #[path = "support/mod.rs"]
@@ -58,6 +61,40 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
+fn sabotage(project: &Path, flow: &str) -> (i32, Value) {
+    graphhelm(
+        project,
+        &[
+            "keel",
+            "test",
+            "sabotage",
+            "--repo",
+            ".",
+            "--journey",
+            flow,
+            "--patch",
+            "sabotage/break-items.diff",
+        ],
+    )
+}
+
+fn commit(project: &Path, message: &str) {
+    git(project, &["add", "-A"]);
+    git(
+        project,
+        &["commit", "--quiet", "--no-verify", "-m", message],
+    );
+}
+
+fn codes(reply: &Value) -> Vec<&str> {
+    reply["data"]["files"][0]["findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|finding| finding["code"].as_str())
+        .collect()
+}
+
 /// Starts a preview and reads it until it ends, as the walk-through tells the reader to.
 fn preview(project: &Path, confirm: &[&str]) -> Value {
     let base = ["journey", "preview", "quickstart", "--project", "."];
@@ -103,17 +140,7 @@ fn the_quickstart_example_validates_green_and_its_sabotage_is_caught() {
         let (code, reply) = graphhelm(root, args);
         assert_eq!(code, 0, "{args:?}: {reply}");
     }
-    git(root, &["add", "-A"]);
-    git(
-        root,
-        &[
-            "commit",
-            "--quiet",
-            "--no-verify",
-            "-m",
-            "app and draft journey",
-        ],
-    );
+    commit(root, "app and draft journey");
 
     // A draft never runs its `cli` act, so validation cannot be green yet.
     let (code, report) = graphhelm(root, &["keel", "test", "validation", "--repo", "."]);
@@ -133,6 +160,69 @@ fn the_quickstart_example_validates_green_and_its_sabotage_is_caught() {
         report["diagnostics"][0]["code"], "GHCLI039_KEEL_VALIDATION_BLOCKED",
         "{report}"
     );
+
+    let approve = [
+        "journey",
+        "approve",
+        "quickstart",
+        "--token-file",
+        ".graphhelm/events.token",
+        "--project",
+        ".",
+    ];
+
+    // Shared launcher, then no launcher file: a sabotage never breaks a running app, so both
+    // refusals say why and neither names a command that cannot succeed. Nothing is launched.
+    let fixture = root.join(".graphhelm/journey-fixture.json");
+    let isolated = std::fs::read_to_string(&fixture).unwrap();
+    for shared in [Some(isolated.replace("true", "false")), None] {
+        match &shared {
+            Some(text) => std::fs::write(&fixture, text).unwrap(),
+            None => std::fs::remove_file(&fixture).unwrap(),
+        }
+        commit(root, "no isolated launcher");
+        let (_, reply) = graphhelm(root, &approve);
+        let finding = reply["data"]["files"][0]["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|finding| finding["code"] == "flow.sabotage_missing")
+            .unwrap_or_else(|| panic!("{reply}"));
+        assert_eq!(finding["pointer"], "/launcher/isolated", "{reply}");
+        let next = finding["message"].as_str().unwrap();
+        assert!(next.contains("--override-reason"), "{next}");
+        assert!(!next.contains("keel test sabotage"), "{next}");
+        let (code, report) = sabotage(root, "quickstart");
+        assert_eq!(code, 2, "{report}");
+        assert_eq!(
+            report["data"]["baselineCause"], "launcher_not_isolated",
+            "{report}"
+        );
+        assert_eq!(
+            report["data"]["baselineFailures"][0]["detail"], "preview.launcher_not_isolated",
+            "{report}"
+        );
+        assert_eq!(
+            report["diagnostics"][0]["path"], "/launcher/isolated",
+            "{report}"
+        );
+    }
+    std::fs::write(&fixture, &isolated).unwrap();
+    commit(root, "isolated launcher");
+
+    // An id with no committed flow is named, never an empty `baseline_not_green`.
+    let said = |report: &Value| report["diagnostics"][0]["message"].to_string();
+    let (_, report) = sabotage(root, "no-such-flow");
+    assert!(said(&report).contains("does not exist"), "{report}");
+    let later = root.join(".graphhelm/journeys/later.journey.yaml");
+    std::fs::copy(
+        root.join(".graphhelm/journeys/quickstart.journey.yaml"),
+        &later,
+    )
+    .unwrap();
+    let (_, report) = sabotage(root, "later");
+    assert!(said(&report).contains("is not committed"), "{report}");
+    std::fs::remove_file(&later).unwrap();
 
     // A real preview, never a seeded record: the reader has only these commands to get a pass.
     let held = preview(root, &[]);
@@ -154,18 +244,54 @@ fn the_quickstart_example_validates_green_and_its_sabotage_is_caught() {
         ],
     );
     assert_eq!(passed["result"], "pass", "{passed}");
-    let (code, reply) = graphhelm(
-        root,
-        &[
-            "journey",
-            "approve",
-            "quickstart",
-            "--token-file",
-            ".graphhelm/events.token",
-            "--project",
-            ".",
-        ],
+
+    // #3167: a passing preview alone no longer approves; the refusal names both missing records.
+    let (code, reply) = graphhelm(root, &approve);
+    assert_ne!(code, 0, "{reply}");
+    assert_eq!(
+        codes(&reply),
+        ["flow.challenge_missing", "flow.sabotage_missing"],
+        "{reply}"
     );
+
+    let (code, report) = sabotage(root, "quickstart");
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["data"]["verdict"], "caught", "{report}");
+    assert_eq!(
+        report["data"]["failing"][0]["execution"], "drift",
+        "{report}"
+    );
+    assert_eq!(
+        report["data"]["recorded"],
+        serde_json::json!(["quickstart"]),
+        "{report}"
+    );
+    for (by, attacked) in [
+        ("first-session", "each expected value against the product"),
+        (
+            "second-session",
+            "what a broken items route would still pass",
+        ),
+    ] {
+        let (code, reply) = graphhelm(
+            root,
+            &[
+                "journey",
+                "challenge",
+                "quickstart",
+                "--project",
+                ".",
+                "--by",
+                by,
+                "--attacked",
+                attacked,
+                "--outcome",
+                "held",
+            ],
+        );
+        assert_eq!(code, 0, "{reply}");
+    }
+    let (code, reply) = graphhelm(root, &approve);
     assert_eq!(code, 0, "{reply}");
     git(root, &["add", "-A"]);
     git(
@@ -197,23 +323,4 @@ fn the_quickstart_example_validates_green_and_its_sabotage_is_caught() {
         "{report}"
     );
     std::fs::remove_file(root.join(".graphhelm/journeys/legacy.json")).unwrap();
-
-    let (code, report) = graphhelm(
-        root,
-        &[
-            "keel",
-            "test",
-            "sabotage",
-            "--repo",
-            ".",
-            "--patch",
-            "sabotage/break-items.diff",
-        ],
-    );
-    assert_eq!(code, 0, "{report}");
-    assert_eq!(report["data"]["verdict"], "caught", "{report}");
-    assert_eq!(
-        report["data"]["failing"][0]["execution"], "drift",
-        "{report}"
-    );
 }

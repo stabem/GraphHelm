@@ -412,7 +412,28 @@ fn suppress_ambiguous_candidates(
     *candidates = retained;
 }
 
-pub(crate) fn run(repo: &Path) -> Outcome {
+/// Which journey flows one validation runs.
+#[derive(Clone, Copy)]
+pub(crate) enum FlowSelection<'a> {
+    All,
+    Only(&'a str),
+}
+
+pub(super) fn selected(
+    repo: &Path,
+    selection: FlowSelection<'_>,
+) -> Result<Vec<(String, Value, PathBuf)>, String> {
+    let mut found = flows(repo)?;
+    if let FlowSelection::Only(only) = selection {
+        found.retain(|(id, _, _)| id == only);
+        if found.is_empty() {
+            return Err("--journey names no flow under .graphhelm/journeys".into());
+        }
+    }
+    Ok(found)
+}
+
+pub(crate) fn run(repo: &Path, selection: FlowSelection<'_>) -> Outcome {
     let repo = match repo.canonicalize() {
         Ok(path) if path.is_dir() => path,
         _ => return input_error("--repo must name a directory", "/repo"),
@@ -422,7 +443,7 @@ pub(crate) fn run(repo: &Path) -> Outcome {
         Err(error) => return input_error(error, "/repo"),
     };
     let before_hash = inventory_digest(&before);
-    let discovered = match flows(&repo) {
+    let discovered = match selected(&repo, selection) {
         Ok(value) => value,
         Err(error) => return input_error(error, "/repo/.graphhelm/journeys"),
     };
@@ -534,6 +555,10 @@ pub(crate) fn run(repo: &Path) -> Outcome {
                 if let Some(state) = journey_state {
                     failure["state"] = state.into();
                 }
+                // The closed reason list (#519) reads this refusal as `internal`; keep its code.
+                if result["detail"]["code"] == "preview.launcher_not_isolated" {
+                    failure["detail"] = result["detail"]["code"].clone();
+                }
                 if !result["launchLog"].is_null() {
                     failure["launchLog"] = result["launchLog"].clone();
                 }
@@ -550,7 +575,7 @@ pub(crate) fn run(repo: &Path) -> Outcome {
     let after_error = after_result.as_ref().err().cloned();
     let after = after_result.unwrap_or_default();
     let input_changed = after_error.is_some() || before != after;
-    let journeys_changed = flows(&repo)
+    let journeys_changed = selected(&repo, selection)
         .map(|current| digest(&serde_json::to_vec(&current).unwrap_or_default()) != flow_input_hash)
         .unwrap_or(true);
     let after_hash = inventory_digest(&after);

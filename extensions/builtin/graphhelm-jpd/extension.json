@@ -1061,7 +1061,7 @@
           "id": "skill/journey-prove",
           "kind": "skill",
           "path": "skills/journey-prove/SKILL.md",
-          "sha256": "sha256:5b9751f1a1a56bb65b9f02f351867754287693ce3eaaa0da5db66d8888962a15",
+          "sha256": "sha256:f7e8e3738d21714422fb30214ec14e65b854d5f0ef866d0fb3b8efcca76ab5fd",
           "effects": [
             "artifact.local.write",
             "artifact.propose"

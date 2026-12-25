@@ -314,7 +314,9 @@ pub(crate) fn record_cli_confirmed(
     )
 }
 
-fn owner_history(project: &Path) -> Result<Vec<graphhelm_protocols::EventEnvelope>, String> {
+pub(super) fn owner_history(
+    project: &Path,
+) -> Result<Vec<graphhelm_protocols::EventEnvelope>, String> {
     let events = store(project);
     if !events.exists() {
         return Err("the project's owner record store (.graphhelm/events) is missing".into());
@@ -630,7 +632,7 @@ pub(crate) fn record_mark(
     )
 }
 
-fn append(
+pub(super) fn append(
     project: &Path,
     id: &str,
     kind: &str,
@@ -648,7 +650,7 @@ fn append(
     )
 }
 
-fn append_as(
+pub(super) fn append_as(
     project: &Path,
     id: &str,
     kind: &str,

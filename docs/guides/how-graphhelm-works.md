@@ -59,7 +59,7 @@ Who acts at each state (the author never reviews or merges their own work). `pla
 | `implement` | the author writes and pushes the change | `implement` |
 | `review` | one blind reviewer on the pinned head | `blind-review` |
 | `merge` | the approving reviewer merges the pinned head | `merge` |
-| `journey-qa` | one blind QA subagent checks the draft flow the author handed over (never the author) | `keel-journey-qa` |
+| `journey-qa` | one blind QA subagent checks the draft flow the author handed over (never the author); approval needs two such sessions in turn | `keel-journey-qa` |
 | `cleanup` | the merger removes the PR's worktrees and local branch | `merge` |
 | `diagnose` | the owner decides why the task is stuck | none; owner decides |
 | `done` | the task is finished or was released | none; stop and report |
@@ -73,7 +73,7 @@ Declared detours: step-skill transitions the diagram does not draw.
 | `implement` | `journey-prove` | the proof kind is journey or both |
 | `journey-prove` | `blind-review` | every approved flow replays green |
 | `journey-prove` | `implement` | a step fails on replay, or the QA rejected a draft flow |
-| `journey-prove` | `keel-journey-qa` | a draft flow the author wrote or edited goes to one blind QA subagent; the author records `journey_qa --qa-verdict requested`, and `next` answers `journey-qa` until the QA records `pass` or `reject` (a `reject` sends the author back to `implement` naming the flow) |
+| `journey-prove` | `keel-journey-qa` | a draft flow the author wrote or edited goes to two blind QA subagents in turn; the author records `journey_qa --qa-verdict requested` before each, and `next` answers `journey-qa` until the QA records `pass` or `reject` (a `reject` sends the author back to `implement` naming the flow) |
 | `merge` | `blind-review` | the head moved after approval |
 
 A blocked task names its unblocker (`cause`, `unblocker`, `where`, from the owner heartbeat), whose step comes next: a BLOCK on a PR sends the author back to `implement` on the same branch with the named defect, and a stall that only the owner can clear goes to `diagnose`.

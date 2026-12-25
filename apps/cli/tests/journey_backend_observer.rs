@@ -172,7 +172,7 @@ fn project(id: &str, flow: &str) -> tempfile::TempDir {
 fn approve(root: &Path, id: &str) {
     let token = root.join(".graphhelm/events.token");
     let token = token.to_str().unwrap();
-    support::passing_preview(root, id);
+    support::approval_evidence(root, id);
     let (code, reply) = graphhelm(
         &["journey", "approve", id, "--token-file", token, "--project"],
         root,

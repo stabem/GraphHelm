@@ -50,6 +50,11 @@ A journey is only replayable against a known state. Write one script in the repo
    fixture's own files, without printing the value;
 5. `down` stops only what `up` started (it records the pids).
 
+Declare the script as the project's isolated launcher, in a committed
+`.graphhelm/journey-fixture.json`: `{"schema":"graphhelm-journey-fixture/1","script":"<path>","isolated":true}`
+(it is then called as `up <dir> <runtime port> <app port>`). Approval needs it: a sabotage run never
+breaks an app that is already running.
+
 Names the flows use (`planner`, `demo`, `New task in demo`) are the fixture's; the flow and the
 fixture are one artifact and change together. A flow that only passes against someone's live
 data is not a journey, it is a screenshot.
@@ -68,18 +73,22 @@ must report zero findings either way. A flow the owner approved travels with its
 contract: an approved flow whose contract is missing is `flow.contract_stale`.
 
 **Before you hand the owner anything, hand each draft flow you wrote or edited to a blind journey
-QA subagent** (next step). You never judge your own flow, and you do not ask the owner to approve
-one nobody has checked.
+QA subagents** (next step). You never judge your own flow, and you do not ask the owner to approve
+one nobody has checked. Approval, the owner's included, is refused until two different sessions
+recorded a held challenge and one sabotage run of this exact flow went red.
 
-### (b2) Hand each draft flow to a blind QA subagent
+### (b2) Hand each draft flow to two blind QA subagents
 
-For every flow id you wrote or edited that is still a draft, start ONE subagent per id. The
-subagent loads `keel-journey-qa` and follows it. It validates the flow through the page's own tools
-when the flow has `tool` acts, and by clicks otherwise. Fill this brief in with nothing else:
+For every flow id you wrote or edited that is still a draft, start a subagent, wait for its answer,
+then start a second one for the same id: the two challenges must come from two sessions. Each
+subagent loads `keel-journey-qa` and follows it, which records its challenge and the sabotage run.
+It validates the flow through the page's own tools when the flow has `tool` acts, and by clicks
+otherwise. Fill this brief in with nothing else:
 
 ```
 You are the journey QA agent for flow <flow id> in the project at <project root>.
 Load the keel-journey-qa skill and follow it.
+Your challenge name (--by): <a name no earlier QA of this flow used>.
 <one of:
   Grant: <grant file path>, actor <actor name>. If all seven points pass, approve with
   `graphhelm journey approve-grant`, as the skill says for a grant.
@@ -89,7 +98,8 @@ no local paths in comments>.
 ```
 
 What must NEVER go in the brief: your reasoning, what the flow is expected to show, a finding to
-look for, an expected verdict, how the flow was made. Name the flow id and nothing about the flow.
+look for, an expected verdict, how the flow was made, the other QA's answer. Name the flow id and
+nothing about the flow.
 Pass the grant only when the owner issued one with `graphhelm journey approve-grant`; never invent
 one. A host with no way to start a subagent: say so, ask the owner for another session to run the
 QA, and stop. You never become the QA.
@@ -98,8 +108,10 @@ When the QA answers:
 
 - `REJECT`: fix the flow or the app, then hand the flow to a NEW blind QA subagent with a fresh
   brief. Never send the same subagent your explanation or ask it to look again.
-- `QA-PASS`: every point passed and the QA holds no approval authority, so the flow is still a
-  draft. Tell the owner the flow passed QA and how to approve it (Studio Proof, or
+- `QA-PASS` from the first QA: every point passed, and approval still needs a second session.
+  Record `requested` again and start the second QA with a fresh brief.
+- `QA-PASS` from the second QA: it holds no approval authority, so the flow is still a draft.
+  Tell the owner the flow passed QA and how to approve it (Studio Proof, or
   `graphhelm journey approve <id> --project <root>`), and report the task as waiting for the
   owner's approval. Do not replay it as proof until they have.
 - `APPROVE`: the QA held the owner's delegation or a scoped grant and approved; land the approval
@@ -203,9 +215,10 @@ a secret from a file, never the value.
 | After this | Next skill | Who acts |
 |---|---|---|
 | Every approved flow replays green at the reviewed revision | blind-review (the review reads this proof) | prover, then assigned reviewer |
-| Draft flow you wrote or edited, not yet checked by a QA | keel-journey-qa (one blind subagent per flow id, brief in (b2)) | author first records the hand-off (`task_record.py --lane <you> journey_qa --issue <N> --flow <id> --qa-verdict requested`) and starts it, journey QA runs it |
+| Draft flow you wrote or edited, not yet checked by two QAs | keel-journey-qa (two blind subagents per flow id, one after the other, brief in (b2)) | author first records the hand-off (`task_record.py --lane <you> journey_qa --issue <N> --flow <id> --qa-verdict requested`) and starts it, journey QA runs it |
 | QA answered REJECT (the QA recorded `reject`; `next` names the flow) | implement on the same branch, then record `requested` again and run a new blind keel-journey-qa | author |
-| QA answered QA-PASS, flow still a draft | wait for the owner's approval (Studio Proof or `journey approve`) | owner |
+| First QA answered QA-PASS | keel-journey-qa (a second blind run, after `requested` is recorded again) | author |
+| Second QA answered QA-PASS, flow still a draft | wait for the owner's approval (Studio Proof or `journey approve`) | owner |
 | Flow not yet approved by the owner or approver | wait for approval; do not replay as proof | owner or approver |
 | A step fails on replay | implement on the same branch, then journey-prove again | author |
 

@@ -2250,7 +2250,7 @@ fn play(
 ) -> Result<Option<Launched>> {
     // #927: a backend flow needs no browser, and an app only when it sends requests.
     let backend = super::journey_backend::is_backend(flow);
-    let needs_app = !backend || super::journey_backend::needs_app(flow);
+    let needs_app = super::journey_backend::needs_running_app(flow);
     if !backend {
         let setup = super::observers::ensure_playwright(project, deadline, |message| {
             run.state["observerSetup"] = json!({"state":"installing","message":message});

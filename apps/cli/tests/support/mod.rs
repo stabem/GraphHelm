@@ -224,11 +224,6 @@ pub fn owner_token(project: &std::path::Path) -> String {
 /// could (the limit `journey_owner` states). The key is what `journey preview --read` reports. A
 /// flow the preview refuses has no key and gets no record; approve then refuses on its findings.
 pub fn passing_preview(project: &std::path::Path, id: &str) {
-    use graphhelm_protocols::{
-        ActorId, EventKind, ExecutionId, NewEvent, OpaqueId, PersistedActor, PersistedActorType,
-        ProjectId, RepositoryScope, Sensitivity, SignalRecorded, SignalSeverity, SignalSourceKind,
-        WorkspaceId,
-    };
     let out = graphhelm_process::command(assert_cmd::cargo::cargo_bin!("graphhelm"))
         .args(["--json", "journey", "preview", id, "--read", "--project"])
         .arg(project)
@@ -240,6 +235,71 @@ pub fn passing_preview(project: &std::path::Path, id: &str) {
         reply["data"]["commit"].as_str(),
     ) else {
         return;
+    };
+    let signal_id = {
+        use sha2::{Digest, Sha256};
+        let hash = Sha256::digest(format!("previewed-v2\n{id}\n{digest}\n{commit}").as_bytes());
+        format!("journey-previewed-{}", &hex::encode(hash)[..32])
+    };
+    seed_record(
+        project,
+        signal_id,
+        "journey_flow_previewed",
+        "journey-preview-runner",
+    );
+}
+
+/// Every record an approval of the flow as it is now needs (#3167): the passing preview, two
+/// `journey challenge` runs under different names, and a red sabotage run. The sabotage record is
+/// seeded like the preview, because the real one takes a validation run of the whole project;
+/// `jpd_quickstart_example` proves the real one.
+pub fn approval_evidence(project: &std::path::Path, id: &str) {
+    passing_preview(project, id);
+    let mut digest = None;
+    for by in ["qa-one", "qa-two"] {
+        let out = graphhelm_process::command(assert_cmd::cargo::cargo_bin!("graphhelm"))
+            .args(["--json", "journey", "challenge", id, "--by", by])
+            .args([
+                "--attacked",
+                "every act and expectation",
+                "--outcome",
+                "held",
+            ])
+            .arg("--project")
+            .arg(project)
+            .output()
+            .unwrap();
+        let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        digest = reply["data"]["digest"].as_str().map(str::to_owned);
+    }
+    // A flow or a project that cannot take a challenge gets no sabotage record either; approve
+    // then refuses on its findings.
+    if let Some(digest) = digest {
+        seed_sabotage(project, id, &digest);
+    }
+}
+
+/// The record `keel test sabotage` writes when `id` at `digest` turned red.
+pub fn seed_sabotage(project: &std::path::Path, id: &str, digest: &str) {
+    let signal_id = {
+        use sha2::{Digest, Sha256};
+        let hash = Sha256::digest(format!("{id}\n{digest}").as_bytes());
+        format!("journey-sabotaged-{}", &hex::encode(hash)[..16])
+    };
+    seed_record(
+        project,
+        signal_id,
+        "journey_flow_sabotaged",
+        "keel-sabotage-runner",
+    );
+}
+
+/// Appends a tool's owner record straight into the project's store.
+fn seed_record(project: &std::path::Path, signal_id: String, kind: &str, tool: &str) {
+    use graphhelm_protocols::{
+        ActorId, EventKind, ExecutionId, NewEvent, OpaqueId, PersistedActor, PersistedActorType,
+        ProjectId, RepositoryScope, Sensitivity, SignalRecorded, SignalSeverity, SignalSourceKind,
+        WorkspaceId,
     };
     let events = project.join(".graphhelm/events");
     let store = graphhelm_events::LocalEventRepository::open(
@@ -256,19 +316,11 @@ pub fn passing_preview(project: &std::path::Path, id: &str) {
     if store.next_sequence(&scope, "graphhelm-owner").unwrap() == 1 {
         start_owner_execution(project, &events);
     }
-    let signal_id = {
-        use sha2::{Digest, Sha256};
-        let hash = Sha256::digest(format!("previewed-v2\n{id}\n{digest}\n{commit}").as_bytes());
-        format!("journey-previewed-{}", &hex::encode(hash)[..32])
-    };
     let next = store.next_sequence(&scope, "graphhelm-owner").unwrap();
     let event = NewEvent::new(
         // A test may record the same preview twice (approve, edit back, approve again).
         OpaqueId::parse(format!("{signal_id}-{next}")).unwrap(),
-        PersistedActor::new(
-            PersistedActorType::System,
-            ActorId::parse("journey-preview-runner").unwrap(),
-        ),
+        PersistedActor::new(PersistedActorType::System, ActorId::parse(tool).unwrap()),
         Sensitivity::Internal,
         EventKind::SignalRecorded(SignalRecorded {
             to: None,
@@ -276,8 +328,8 @@ pub fn passing_preview(project: &std::path::Path, id: &str) {
             execution_id: OpaqueId::parse("graphhelm-owner").unwrap(),
             signal_id: OpaqueId::parse(signal_id).unwrap(),
             source_kind: SignalSourceKind::Node,
-            source_id: OpaqueId::parse("journey-preview-runner").unwrap(),
-            kind: "journey_flow_previewed".into(),
+            source_id: OpaqueId::parse(tool).unwrap(),
+            kind: kind.into(),
             severity: SignalSeverity::Low,
             envelope_sha256: graphhelm_protocols::RawSha256::parse("0".repeat(64)).unwrap(),
             scoped_agent_authenticated: None,

@@ -1499,6 +1499,9 @@ pub(crate) fn validate_owner_execution(
     value: &serde_json::Value,
     actor: &PersistedActor,
 ) -> Result<(), Failure> {
+    use crate::commands::journey_challenge::{
+        CHALLENGE_RECORDER, CHALLENGED_KIND, SABOTAGE_RUNNER, SABOTAGED_KIND, WAIVED_KIND,
+    };
     use crate::commands::journey_owner::{
         AGENT_APPROVED_KIND, APPROVED_KIND, MARK_KIND, OWNER_EXECUTION,
     };
@@ -1511,7 +1514,18 @@ pub(crate) fn validate_owner_execution(
         || kind == MARK_KIND
         || kind == AGENT_APPROVED_KIND
         || kind == crate::commands::journey_owner::DRAFTED_KIND
-        || kind == crate::commands::journey_owner::PREVIEWED_KIND;
+        || kind == crate::commands::journey_owner::PREVIEWED_KIND
+        || kind == CHALLENGED_KIND
+        || kind == SABOTAGED_KIND
+        || kind == WAIVED_KIND;
+    // #3167: `journey challenge` and `keel test sabotage` record as their own System actor.
+    let by_tool = |tool_kind: &str, tool: &str| {
+        kind == tool_kind
+            && actor.actor_type() == graphhelm_protocols::PersistedActorType::System
+            && actor.id().as_str() == tool
+    };
+    let journey_tool =
+        by_tool(CHALLENGED_KIND, CHALLENGE_RECORDER) || by_tool(SABOTAGED_KIND, SABOTAGE_RUNNER);
     // #1309 card 1c: the preview runner records a passing preview as itself (System).
     let runner_preview = kind == crate::commands::journey_owner::PREVIEWED_KIND
         && actor.actor_type() == graphhelm_protocols::PersistedActorType::System
@@ -1524,8 +1538,12 @@ pub(crate) fn validate_owner_execution(
     if (reserved
         && actor.actor_type() != graphhelm_protocols::PersistedActorType::Owner
         && !agent_review
-        && !runner_preview)
+        && !runner_preview
+        && !journey_tool)
         || squats("journey-approved-", APPROVED_KIND)
+        || squats("journey-challenged-", CHALLENGED_KIND)
+        || squats("journey-sabotaged-", SABOTAGED_KIND)
+        || squats("journey-waived-", WAIVED_KIND)
         || squats("journey-agent-approved-", AGENT_APPROVED_KIND)
         || squats(
             "journey-drafted-",

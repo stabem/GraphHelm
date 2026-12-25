@@ -123,6 +123,8 @@ mod human_output;
 mod init_cli;
 #[path = "journey_backend_observer.rs"]
 mod journey_backend_observer;
+#[path = "journey_challenge_cli.rs"]
+mod journey_challenge_cli;
 #[path = "journey_explore_browser.rs"]
 mod journey_explore_browser;
 #[path = "journey_explore_cli.rs"]

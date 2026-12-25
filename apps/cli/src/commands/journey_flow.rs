@@ -1451,7 +1451,7 @@ fn output_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn input_error(command: &'static str, message: &str) -> Outcome {
+pub(super) fn input_error(command: &'static str, message: &str) -> Outcome {
     Outcome::application(
         command,
         Diagnostic::error(
@@ -1866,7 +1866,8 @@ fn flow_entry(file: &Path, project: &Path, studio: bool) -> Value {
         && approval_findings(file, &text, &flow, project)
             .iter()
             .all(Finding::is_warning)
-        && preview_gate(project, id, &flow).is_none();
+        && preview_gate(project, id, &flow).is_none()
+        && super::journey_challenge::gate(project, id, &approval_digest_of(&flow)).is_empty();
     let status = if stale {
         json!("approval_stale")
     } else if weak {
@@ -1908,7 +1909,13 @@ pub(crate) fn run_approve(args: &crate::args::JourneyApproveArgs) -> Outcome {
             "approving is the owner's here: give --token-file with the project's owner token (.graphhelm/events.token); a reviewer agent approves through the Runtime (POST /v1/journey-flows/{id}/review)",
         );
     }
-    approve_owned(&args.id, project)
+    let Some(reason) = args.override_reason.as_deref() else {
+        return approve_owned(&args.id, project);
+    };
+    match super::journey_challenge::bounded_text("--override-reason", reason) {
+        Ok(reason) => approve_as(&args.id, project, ChallengeGate::Waived { reason }),
+        Err(message) => input_error(COMMAND, &message),
+    }
 }
 
 /// `graphhelm journey reject <id> --note <text>` (#1588): the owner's door, like `approve`.
@@ -2065,7 +2072,30 @@ fn introduced_by(project: &Path, file: &Path, digest: &str) -> Option<Value> {
 
 /// The approval itself, for a caller that has already authenticated the owner (#534).
 pub(crate) fn approve_owned(id: &str, project: std::path::PathBuf) -> Outcome {
-    approve_as(id, project)
+    approve_as(id, project, ChallengeGate::Required)
+}
+
+/// Whether an approval needs the challenge and sabotage records (`journey_challenge::gate`). Only
+/// the CLI's owner door builds `Waived`; a grant, the Runtime route and MCP cannot.
+enum ChallengeGate<'a> {
+    Required,
+    Waived { reason: &'a str },
+}
+
+/// The digest the flow `id` would carry if approved now: what a challenge and a sabotage run bind.
+pub(super) fn content_digest(project: &Path, id: &str) -> Option<String> {
+    let files = files(project, &[id.to_owned()])?;
+    let (_, flow) = read(&files[0]).ok()?;
+    (flow["screens"].is_array() && flow["edges"].is_array()).then(|| approval_digest_of(&flow))
+}
+
+/// Whether no sabotage can run for the flow `id`: it needs the product running and the project
+/// declares no isolated launcher, which a validation preview refuses.
+pub(super) fn sabotage_blocked(project: &Path, id: &str) -> bool {
+    files(project, &[id.to_owned()])
+        .and_then(|files| read(&files[0]).ok())
+        .is_some_and(|(_, flow)| super::journey_backend::needs_running_app(&flow))
+        && !super::journey_live::launcher_isolated(project)
 }
 
 /// The digest `flow` will carry once approved: what an approval and a `drafted` record bind.
@@ -2246,14 +2276,9 @@ pub(crate) fn review_approve(
 
 /// The owner's approval (#1309 ruling A: final approval is the owner's alone; a reviewer agent
 /// records a review through `review_approve` and never reaches here).
-pub(crate) fn approve_as(id: &str, project: std::path::PathBuf) -> Outcome {
+fn approve_as(id: &str, project: std::path::PathBuf, gate: ChallengeGate<'_>) -> Outcome {
     const COMMAND: &str = "journey.approve";
-    let args = crate::args::JourneyApproveArgs {
-        id: id.to_owned(),
-        project: Some(project.clone()),
-        token_file: None,
-    };
-    let Some(files) = files(&project, std::slice::from_ref(&args.id)) else {
+    let Some(files) = files(&project, &[id.to_owned()]) else {
         return input_error(COMMAND, "invalid flow id or unsafe journeys directory");
     };
     let Ok(_lock) = write_lock(&project) else {
@@ -2267,7 +2292,15 @@ pub(crate) fn approve_as(id: &str, project: std::path::PathBuf) -> Outcome {
     let mut findings = approval_findings(file, &text, &flow, &project);
     // #1309 ruling A, card 1c: the owner approves what the preview runner recorded passing on
     // this flow's digest and scope commit. A kept `state.json` is a cache and proves nothing.
-    findings.extend(preview_gate(&project, &args.id, &flow));
+    findings.extend(preview_gate(&project, id, &flow));
+    let unmet = super::journey_challenge::gate(&project, id, &approval_digest_of(&flow));
+    if matches!(gate, ChallengeGate::Required) {
+        findings.extend(
+            unmet
+                .iter()
+                .map(|(code, pointer, message)| Finding::new(code, *pointer, message.clone())),
+        );
+    }
     if !findings.iter().all(Finding::is_warning) {
         return report(
             COMMAND,
@@ -2348,7 +2381,19 @@ pub(crate) fn approve_as(id: &str, project: std::path::PathBuf) -> Outcome {
         .as_str()
         .unwrap_or_default()
         .to_owned();
-    if let Err(message) = super::journey_owner::record(&project, &args.id, &digest, &revision) {
+    let mut waiver = None;
+    if let ChallengeGate::Waived { reason } = gate
+        && !unmet.is_empty()
+    {
+        let waived: Vec<&str> = unmet.iter().map(|(code, _, _)| *code).collect();
+        if let Err(message) =
+            super::journey_challenge::record_waiver(&project, id, &digest, reason, &waived)
+        {
+            return input_error(COMMAND, &message);
+        }
+        waiver = Some(json!({"reason": reason, "waived": waived}));
+    }
+    if let Err(message) = super::journey_owner::record(&project, id, &digest, &revision) {
         return report(
             COMMAND,
             vec![],
@@ -2382,12 +2427,12 @@ pub(crate) fn approve_as(id: &str, project: std::path::PathBuf) -> Outcome {
             COMMAND,
             vec![files],
             findings,
-            json!({"id":args.id,"status":"approved","approved":flow["approved"],"written":writes.len()}),
+            json!({"id":id,"status":"approved","approved":flow["approved"],"written":writes.len(),"override":waiver}),
         );
     }
     Outcome::success(
         COMMAND,
-        json!({"id":args.id,"status":"approved","approved":flow["approved"],"written":writes.len()}),
+        json!({"id":id,"status":"approved","approved":flow["approved"],"written":writes.len(),"override":waiver}),
     )
 }
 

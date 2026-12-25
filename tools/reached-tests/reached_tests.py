@@ -55,6 +55,8 @@ RUNTIME_READERS = {
                     ("graphhelm-cli", "jpd_plugin"), ("graphhelm-cli", "extension_cli"),
                     # The canonical golden pins the extension manifests and the digests they carry.
                     ("graphhelm-protocols", "canonical_golden")],
+    # #3132: compares each file of this package with the digest its manifest declares.
+    "extensions/builtin/graphhelm-development-contracts/": [("graphhelm-cli", "development_package_inventory")],
     # The committed journey flows: the scope guard reads them, and `journey validate --all` checks them.
     ".graphhelm/journeys/": [("graphhelm-cli", "journey_scope_guard")],
     # The MCP tool catalog: the stdio tests serve it, and `schemas/mcp-tools.json` is emitted from it.
@@ -115,6 +117,7 @@ NAMED_OBSERVERS = (
     "adapters/host-adoption/tests/release_packages.rs",
     # The help golden and the browser modules are picked by a name filter, which passes on no match.
     "apps/cli/src/args_help_golden.rs",
+    "apps/cli/tests/development_package_inventory.rs",
     "apps/cli/tests/development_plugin.rs",
     "apps/cli/tests/extension_cli.rs",
     "apps/cli/tests/journey_backend_observer.rs",

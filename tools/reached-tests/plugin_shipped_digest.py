@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Pin each plugin release group's shipped files to its manifest version (#3006).
+"""Pin each plugin release group's shipped files to its manifest version (#3006), each built-in
+extension package included (#3132).
 
 A host caches a plugin by version, so content that changed under an unchanged version never
 reaches it. `plugin-shipped-digests.json` records, per release group and version, the digest of
@@ -40,16 +41,17 @@ def group_digest(repo, roots):
 
 
 def group_version(repo, manifests):
-    versions = {json.loads((repo / m).read_bytes())["version"] for m in manifests}
+    versions = {guard._version_field(json.loads((repo / m).read_bytes())) for m in manifests}
     if len(versions) != 1:
-        raise ValueError(f"release manifests disagree for {manifests[0]}: {sorted(versions)}")
+        raise ValueError(f"release manifests disagree for {manifests[0]}: {sorted(map(str, versions))}")
     return versions.pop()
 
 
 def current(repo):
     """{group root: (version, digest)} for every plugin release group, read from the working tree."""
+    builtin = sorted(path.parent.name for path in (repo / guard.EXTENSIONS).glob("*/extension.json"))
     return {roots[0]: (group_version(repo, manifests), group_digest(repo, roots))
-            for roots, manifests in guard.GROUPS}
+            for roots, manifests in (*guard.GROUPS, *map(guard._extension_group, builtin))}
 
 
 def problems(repo, record):

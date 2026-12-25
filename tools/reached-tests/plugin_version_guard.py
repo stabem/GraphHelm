@@ -119,15 +119,19 @@ def _version_field(manifest):
     return manifest.get("version")
 
 
+def _extension_group(name):
+    """A builtin extension package is its own release group: extension.json and both host manifests."""
+    root = f"{EXTENSIONS}{name}/"
+    return (root,), tuple(root + manifest for manifest in
+                          ("extension.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json"))
+
+
 def _extension_groups(repo, commit):
-    """Each builtin extension package is its own release group: extension.json and both host manifests."""
     try:
         names = _git(repo, "ls-tree", "-d", "--name-only", f"{commit}:{EXTENSIONS.rstrip('/')}").split()
     except subprocess.CalledProcessError:
         return []
-    return [((f"{EXTENSIONS}{name}/",), tuple(f"{EXTENSIONS}{name}/{manifest}" for manifest in
-             ("extension.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json")))
-            for name in sorted(names)]
+    return [_extension_group(name) for name in sorted(names)]
 
 
 def _parsed_version(version):

@@ -33,8 +33,17 @@ class ChangeWithoutBump(unittest.TestCase):
             for manifest in manifests:
                 self.put(manifest, json.dumps({"version": "1.0.0"}))
             self.put(roots[0] + "skills/x/SKILL.md", "one\n")
+        self.put_builtin("1.0.0")
+        self.put(self.BUILTIN + "skills/x/SKILL.md", "one\n")
         subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True, timeout=30, creationflags=NO_WINDOW)
         self.record = {g: {v: d} for g, (v, d) in shipped.current(self.repo).items()}
+
+    BUILTIN = "extensions/builtin/sample/"
+
+    def put_builtin(self, version):
+        self.put(self.BUILTIN + "extension.json", json.dumps({"kind": "Extension", "metadata": {"version": version}}))
+        for host in (".claude-plugin", ".codex-plugin"):
+            self.put(f"{self.BUILTIN}{host}/plugin.json", json.dumps({"version": version}))
 
     def put(self, name, text):
         path = self.repo / name
@@ -66,6 +75,15 @@ class ChangeWithoutBump(unittest.TestCase):
         for manifest in shipped.guard.GROUPS[1][1]:
             self.put(manifest, json.dumps({"version": "1.0.1"}))
         self.assertIn("no recorded digest", shipped.problems(self.repo, self.record)[0])
+        self.assertEqual(shipped.record_current(self.repo, self.record), [])
+        self.assertEqual(shipped.problems(self.repo, self.record), [])
+
+    def test_changed_builtin_package_with_same_version_is_red_and_bump_with_record_is_green(self):
+        self.put(self.BUILTIN + "skills/x/SKILL.md", "two\n")
+        found = shipped.problems(self.repo, self.record)
+        self.assertEqual(len(found), 1)
+        self.assertIn(f"{self.BUILTIN}: shipped files changed while the version stayed 1.0.0", found[0])
+        self.put_builtin("1.0.1")
         self.assertEqual(shipped.record_current(self.repo, self.record), [])
         self.assertEqual(shipped.problems(self.repo, self.record), [])
 

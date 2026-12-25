@@ -479,8 +479,9 @@ grant nothing: permissions, hooks and MCP servers stay the host's. A general-pur
 carries every tool schema of the host; these start with only the tools their step uses. The
 plugin guard (`tools/reached-tests/plugin_version_guard.py`) treats the folder as shipped plugin
 content, and `tools/reached-tests/test_plugin_agents.py` pins their shape.
-`tools/reached-tests/plugin_shipped_digest.py` records a digest of each plugin group's shipped files
-per manifest version, so a changed file under an unchanged version fails a test. They take effect after
+`tools/reached-tests/plugin_shipped_digest.py` records a digest of the shipped files of each
+plugin group and built-in extension package per manifest version, so a changed
+file under an unchanged version fails a test. They take effect after
 the plugin is reinstalled in a host.
 
 ## 13. Community Registry

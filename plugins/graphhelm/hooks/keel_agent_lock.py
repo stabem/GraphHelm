@@ -237,7 +237,7 @@ def _gh_merge(words, command):
     args, rest = [], iter(words)
     for word in rest:  # -R/--repo may stand before or between the words
         if word in ("-R", "--repo"):
-            next(rest, None)
+            next(rest, "")
         elif not word.startswith(("-R", "--repo=")):
             args.append(word)
     return args[:2] == ["pr", "merge"] or (args[:1] == ["api"] and bool(GH_MERGE_API.search(command)))
@@ -373,6 +373,7 @@ def _protected(event):
 def decide(raw, strict=False):
     """The JSON line to print for this stdin (bytes), or None to say nothing. Raises only when `strict`,
     the merge entry of hooks.json, which refuses the call on any failure."""
+    contained = () if strict else Exception  # strict catches nothing: the gate refuses the call
     try:
         event = json.loads(raw.decode("utf-8", errors="replace"))
         if not isinstance(event, dict):
@@ -395,9 +396,7 @@ def decide(raw, strict=False):
         note = None
         try:
             found = _named_refusal(event, found)
-        except Exception as error:  # a refusal already decided stands
-            if strict:
-                raise
+        except contained as error:  # a refusal already decided stands
             note = "keel merge command not checked: " + type(error).__name__
         if found is None and not strict:
             found, skipped = _protected(event)
@@ -409,9 +408,7 @@ def decide(raw, strict=False):
             "permissionDecision": "deny",
             "permissionDecisionReason": found[1],
         }})
-    except Exception as error:  # fail open, and say so
-        if strict:
-            raise
+    except contained as error:  # fail open, and say so
         return json.dumps({"systemMessage": "keel agent lock skipped: " + type(error).__name__})
 
 

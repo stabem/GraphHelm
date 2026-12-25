@@ -2144,8 +2144,8 @@ class EvalSuites(unittest.TestCase):
 
 
 # Loads each file the way its runner does, runs nothing, and undoes what one load left behind, so
-# that a path, a module or an environment change from one file cannot reach the next one (#3155: the
-# hook fence, imported again for each file, nested its temp folder until Windows refused the path).
+# that a path, a module or an environment change from one file cannot reach the next one. A hook
+# test's fence moves the temp folder; kept, it nests once per file until Windows refuses the path.
 LOAD_CHILD = r"""
 import os, runpy, sys, tempfile
 root, runner = os.getcwd(), sys.argv[1]

@@ -676,6 +676,10 @@ fn record_once(
                     || kind == crate::commands::journey_owner::DRAFTED_KIND
                     // #1309 card 1c: a passing preview is recorded only by the runner that played it.
                     || kind == crate::commands::journey_owner::PREVIEWED_KIND
+                    // #3167: the records the approval gate reads are written by their own commands.
+                    || kind == crate::commands::journey_challenge::CHALLENGED_KIND
+                    || kind == crate::commands::journey_challenge::SABOTAGED_KIND
+                    || kind == crate::commands::journey_challenge::WAIVED_KIND
             })
     {
         return Err(signal_invalid(
@@ -1504,6 +1508,51 @@ mod tests {
             )
             .unwrap_err();
             assert_eq!(refused.pointer, "/signal/type", "{}", refused.message);
+        }
+    }
+
+    /// #3167: the approval gate reads these records, so no HTTP, CLI or MCP caller can send one,
+    /// whatever actor it carries. Credible defect: a kind left off the transport's reserved list
+    /// lets a session file the sabotage record it never ran.
+    #[test]
+    fn the_public_signal_transport_refuses_the_journey_gate_records() {
+        use crate::commands::journey_challenge::{
+            CHALLENGE_RECORDER, CHALLENGED_KIND, SABOTAGE_RUNNER, SABOTAGED_KIND, WAIVED_KIND,
+        };
+        use crate::commands::journey_owner::OWNER_EXECUTION;
+        let dir = tempfile::tempdir().unwrap();
+        for (kind, tool) in [
+            (CHALLENGED_KIND, Some(CHALLENGE_RECORDER)),
+            (SABOTAGED_KIND, Some(SABOTAGE_RUNNER)),
+            (WAIVED_KIND, None),
+        ] {
+            let record = serde_json::json!({
+                "id": "gate-record", "type": kind, "severity": "low",
+                "source": {"type": "node", "id": "journey"}, "description": "{}",
+                "evidence": ["journey-flow:checkout"], "emittedAt": "2026-10-18T00:00:00Z",
+            });
+            let actor = tool.map_or_else(super::super::owner_actor, |tool| {
+                PersistedActor::new(
+                    graphhelm_protocols::PersistedActorType::System,
+                    graphhelm_protocols::ActorId::parse(tool).unwrap(),
+                )
+            });
+            let refused = execute(
+                dir.path(),
+                Some(OWNER_EXECUTION),
+                record.to_string().as_bytes(),
+                Some(&dir.path().join("evidence.json")),
+                actor,
+                OpaqueId::parse("gate-record-key").unwrap(),
+                None,
+                &[],
+            )
+            .unwrap_err();
+            assert_eq!(
+                refused.pointer, "/signal/type",
+                "{kind}: {}",
+                refused.message
+            );
         }
     }
 

@@ -97,8 +97,14 @@ journeys and the collection limits reported for that run.
 ## Sabotage proof: `keel test sabotage`
 
 ```sh
-graphhelm --json keel test sabotage --repo <project> --patch <break.diff>
+graphhelm --json keel test sabotage --repo <project> --patch <break.diff> [--journey <id>]
 ```
+
+`--journey <id>` validates that flow alone, so another flow that is held or red does not leave the
+baseline without a green. A `caught` run records, in `<project>`'s owner store, each flow that
+executed and failed, at the content it ran with; `journey approve` reads that record (#3167, see
+[journeys](../guides/journeys.md)). `recorded` lists those flows and `recordErrors` says why any
+other was not recorded (for example a project with no store: run `graphhelm init`).
 
 Validation shows that journeys run; sabotage shows that they would notice a broken product. In a
 temporary detached `git worktree` of HEAD (the working tree is never touched, and the worktree is

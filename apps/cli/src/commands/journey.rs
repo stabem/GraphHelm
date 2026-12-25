@@ -36,6 +36,7 @@ pub fn run(args: &JourneyArgs) -> Outcome {
         JourneyCommand::Validate(validate) => journey_validate::run(validate),
         JourneyCommand::Compile(compile) => super::journey_flow::run_compile(compile),
         JourneyCommand::Approve(approve) => super::journey_flow::run_approve(approve),
+        JourneyCommand::Challenge(challenge) => super::journey_challenge::run(challenge),
         JourneyCommand::ApproveGrant(grant) => super::journey_flow::run_approve_grant(grant),
         JourneyCommand::Reject(reject) => super::journey_flow::run_reject(reject),
         JourneyCommand::SignLegacy(sign) => super::journey_flow::run_sign_legacy(sign),

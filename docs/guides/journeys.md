@@ -217,7 +217,7 @@ Other flags: `--fmt` rewrites the YAML canonically; `--force` replaces a differi
 contract; positional ids limit the selection.
 
 Approve binds the flow to the project's committed `HEAD` (commit first; SHA-256 git repositories
-are refused):
+are refused). It also needs two challenges and a red sabotage run, described below:
 
 ```sh
 git add -A && git commit -m "journey: checkout flow"
@@ -290,6 +290,47 @@ one of its scope paths. A change to shared code outside those paths (a common co
 library, configuration) does not void it, even when the journey depends on it. Name in a screen's
 `scope` every path the journey really depends on; the narrower the scope, the longer a preview
 outlives changes it should have seen.
+
+**Two challenges and one red sabotage run (#3167).** Beside the preview, `journey approve`
+refuses until the owner store holds, for the flow's exact content:
+
+1. a `held` challenge from each of two different session names:
+
+   ```sh
+   graphhelm journey challenge checkout --by <session> --attacked "<what you attacked>" --outcome held --json
+   ```
+
+   `--outcome broken` refuses the flow until its content changes, however many other sessions said
+   `held`. `--by` is a session id (letters, digits, `-`, `_`, `.`; case is ignored when counting);
+   `--attacked` is 1 to 4096 bytes and may not hold a secret.
+2. a sabotage run that turned this flow red:
+
+   ```sh
+   graphhelm keel test sabotage --repo . --journey checkout --patch <break.patch> --json
+   ```
+
+   Only a `caught` verdict records, and only the tool writes the record.
+
+| Finding | Meaning |
+|---|---|
+| `flow.challenge_missing` | fewer than two different sessions recorded `held` on this content |
+| `flow.challenge_broken` | a session recorded `broken` on this content |
+| `flow.sabotage_missing` | no `caught` sabotage run is recorded for this content |
+
+Each message ends in the command to run next. Any change to what the digest covers starts the
+three records over. A flow the owner already approved at its current content is not asked again,
+and replay is unchanged. The gate only reads records: no model, process or network runs in it.
+
+The owner, and only the owner, can approve without these records:
+`journey approve <id> --token-file <token> --override-reason "<why>"`. The reason and the waived
+findings are recorded (`journey_flow_gate_waived`) and returned in the reply. It never waives the
+preview. A grant, the Studio's Approve button, the Runtime route and MCP cannot override.
+
+**This is not an identity proof.** A challenger's name is self-declared and any process that can
+write `.graphhelm/events` can write any of these records. It keeps honest agents honest. The
+sabotage record binds the flow's content, not the product's commit, so a later product change
+does not void it. `journey sign-legacy` signs an approval a flow already carries and asks for
+none of these.
 
 **The owner's record (#534).** Approving needs the owner's token: `--token-file` with the
 project's `.graphhelm/events.token` (made by `graphhelm init`). Without it, or with another

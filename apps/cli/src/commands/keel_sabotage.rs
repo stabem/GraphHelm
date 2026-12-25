@@ -4,11 +4,14 @@
 //! and runs it again. The user's working tree is never touched and the worktree is always removed.
 
 use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
+use super::keel_validation::FlowSelection;
 use crate::output::{CommandOutput, Outcome};
 
 const COMMAND: &str = "keel.test.sabotage";
@@ -358,20 +361,61 @@ fn report(outcome: &Outcome) -> Value {
     outcome.output.data.clone().unwrap_or(Value::Null)
 }
 
-pub(crate) fn run(repo: &Path, patch: &Path) -> Outcome {
+/// The path as Git for Windows can open it: `canonicalize` returns a verbatim drive path there.
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    if cfg!(windows)
+        && let Some(plain) = path
+            .to_str()
+            .and_then(|text| text.strip_prefix(r"\\?\"))
+            .filter(|text| text.as_bytes().get(1) == Some(&b':'))
+    {
+        return PathBuf::from(plain);
+    }
+    path
+}
+
+/// Records, in `repo`'s owner store, each flow a `caught` run turned red, at the content it ran
+/// with. Returns the flows recorded and why any other was not.
+fn record_red(
+    repo: &Path,
+    patch: &Path,
+    failed: &[Value],
+    digests: &BTreeMap<String, String>,
+) -> (Vec<String>, Vec<String>) {
+    let patch_sha256 = match std::fs::read(patch) {
+        Ok(bytes) => hex::encode(Sha256::digest(bytes)),
+        Err(error) => return (Vec::new(), vec![format!("the patch: {error}")]),
+    };
+    let commit = super::journey::head(repo).unwrap_or_default();
+    let red: BTreeSet<&str> = failed.iter().filter_map(|f| f["flow"].as_str()).collect();
+    let (mut recorded, mut errors) = (Vec::new(), Vec::new());
+    for flow in red {
+        let outcome = match digests.get(flow) {
+            Some(digest) => super::journey_challenge::record_sabotage(
+                repo,
+                flow,
+                digest,
+                &patch_sha256,
+                &commit,
+            ),
+            None => Err("the flow's content could not be read".into()),
+        };
+        match outcome {
+            Ok(()) => recorded.push(flow.to_owned()),
+            Err(error) => errors.push(format!("{flow}: {error}")),
+        }
+    }
+    (recorded, errors)
+}
+
+pub(crate) fn run(repo: &Path, patch: &Path, selection: FlowSelection<'_>) -> Outcome {
     let Ok(repo) = repo.canonicalize() else {
         return error("--repo must name a directory", "/repo");
     };
     let Ok(patch) = patch.canonicalize() else {
         return error("--patch must name a readable file", "/patch");
     };
-    // Git for Windows cannot open the verbatim drive path returned by canonicalize.
-    #[cfg(windows)]
-    let patch = patch
-        .to_str()
-        .and_then(|path| path.strip_prefix(r"\\?\"))
-        .filter(|path| path.as_bytes().get(1) == Some(&b':'))
-        .map_or_else(|| patch.clone(), PathBuf::from);
+    let patch = without_verbatim_prefix(patch);
     let observer = match touches_observer(&repo, &patch) {
         Ok(touches) => touches,
         Err(detail) => return error(format!("cannot read patch: {detail}"), "/patch"),
@@ -381,6 +425,7 @@ pub(crate) fn run(repo: &Path, patch: &Path) -> Outcome {
     let mut after = None;
     let mut after_diagnostics = Value::Null;
     let mut linked = Vec::new();
+    let mut digests = BTreeMap::new();
     if !observer {
         let worktree = match Worktree::create(&repo) {
             Ok(worktree) => worktree,
@@ -390,11 +435,16 @@ pub(crate) fn run(repo: &Path, patch: &Path) -> Outcome {
             Ok(linked) => linked,
             Err(detail) => return error(format!("cannot prepare worktree: {detail}"), "/repo"),
         };
-        baseline = report(&super::keel_validation::run(&worktree.path));
+        baseline = report(&super::keel_validation::run(&worktree.path, selection));
+        for (flow, _) in path_set(&baseline) {
+            if let Some(digest) = super::journey_flow::content_digest(&worktree.path, &flow) {
+                digests.insert(flow, digest);
+            }
+        }
         if green(&baseline) {
             applied = worktree.apply(&patch).is_ok();
             if applied {
-                let outcome = super::keel_validation::run(&worktree.path);
+                let outcome = super::keel_validation::run(&worktree.path, selection);
                 after_diagnostics = json!(outcome.output.diagnostics);
                 after = Some(report(&outcome));
             }
@@ -402,6 +452,12 @@ pub(crate) fn run(repo: &Path, patch: &Path) -> Outcome {
     }
     let (verdict, failed) = decide(&baseline, observer, applied, after.as_ref());
     let ok = verdict == "caught";
+    let (recorded, record_errors) = if ok {
+        let repo = without_verbatim_prefix(repo.clone());
+        record_red(&repo, &patch, &failed, &digests)
+    } else {
+        (Vec::new(), Vec::new())
+    };
     Outcome {
         output: CommandOutput {
             ok,
@@ -411,6 +467,8 @@ pub(crate) fn run(repo: &Path, patch: &Path) -> Outcome {
                 "repo": repo,
                 "patch": patch,
                 "verdict": verdict,
+                "recorded": recorded,
+                "recordErrors": record_errors,
                 "failing": failed,
                 "baselinePaths": baseline["paths"].as_array().map_or(0, Vec::len),
                 "afterPaths": after.as_ref().map(|after| after["paths"].clone()),

@@ -20,6 +20,12 @@ part any project can adopt with the `graphhelm` CLI; the full design is
 4. **Only the owner approves** (an agent never does, except the `keel-journey-qa` skill acting on the owner's explicit delegation, which approves only when all seven points pass). A draft journey is never proof and never runs a command or a
    mutating request.
 
+   **Two challenges and a red run first (#3167).** Approval is refused until two different sessions
+   recorded `held` with `graphhelm journey challenge <id> --by <session> --attacked "<what>" --outcome held`
+   and `graphhelm keel test sabotage --repo . --journey <id> --patch <break.diff>` came back `caught`,
+   all on the flow's exact content. Only the owner can override, with a recorded reason. Details and
+   limits: [journeys](../guides/journeys.md).
+
    **Scoped grant (#2625).** `graphhelm journey approve-grant <id> --grant <file> --actor <name>` lets a
    named actor approve without the owner token. The grant file lists `grants` entries, each with `id`,
    `actor`, `scope` (must include `journey.approve`) and optional `revoked`. The command refuses unless one
@@ -144,10 +150,11 @@ All take `--json` for the machine-readable envelope.
 | `graphhelm journey compile <id> --fmt --include-draft --project .` | Checks and formats the flow, writes its generated contract. |
 | `graphhelm journey flows --project .` | Lists every flow with status, findings and whether it can be approved. |
 | `graphhelm journey preview <id> --project .` | Plays a flow in the background (never proof); read it with `--read`, release a held destructive act with `--confirm`. |
+| `graphhelm journey challenge <id> --by <session> --attacked "<what>" --outcome held\|broken` | Records one session's challenge of the flow's current content; approval needs two `held` from different sessions. |
 | `graphhelm journey approve <id> --token-file .graphhelm/events.token --project .` | The owner approves the flow at HEAD; commit the result. |
 | `graphhelm journey replay <id> --project . [--viewport web\|mobile]` | Replays an approved browser flow with the installed observer. `--viewport` plays one declared viewport and, on a flow that declares several, records nothing (#2903). |
 | `graphhelm keel test validation --repo .` | Runs every journey path at committed HEAD in isolation. Exit 0 when every path of an approved flow is `completed`; 2 otherwise, with diagnostic `GHCLI039_KEEL_VALIDATION_BLOCKED` and `data.blockingReasons` naming why (for example `flow <id>: execution_failed, <detail>, flow_not_approved` for a failed draft: the concrete cause first, the draft beside it). |
-| `graphhelm keel test sabotage --repo . --patch <break.diff>` | Applies a product-breaking patch in a temporary worktree and reruns validation. |
+| `graphhelm keel test sabotage --repo . --patch <break.diff> [--journey <id>]` | Applies a product-breaking patch in a temporary worktree and reruns validation. |
 
 Sabotage verdicts (only `caught` exits 0; every other verdict exits 2):
 

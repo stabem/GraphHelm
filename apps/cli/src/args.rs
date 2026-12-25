@@ -285,6 +285,9 @@ pub enum JourneyCommand {
     Approve(JourneyApproveArgs),
     /// Approve a flow with a scoped, revocable grant instead of the owner token (#2625).
     ApproveGrant(JourneyApproveGrantArgs),
+    /// Record one session's challenge of a flow's current content; `approve` needs two that held,
+    /// from different sessions.
+    Challenge(JourneyChallengeArgs),
     /// Reject a flow with the owner's reason (#1588). Owner only. The record binds the flow's
     /// current content: editing the flow clears it.
     Reject(JourneyRejectArgs),
@@ -632,6 +635,34 @@ pub struct JourneyApproveArgs {
     /// The project's owner token (`.graphhelm/events.token`): the owner's approval (#534).
     #[arg(long = "token-file")]
     pub token_file: Option<PathBuf>,
+    /// The owner approves without the two challenges or the sabotage run, and says why (1 to 4096
+    /// bytes). Recorded. A grant cannot do this.
+    #[arg(long = "override-reason")]
+    pub override_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub enum ChallengeOutcome {
+    /// The attack did not get through.
+    Held,
+    /// The flow failed the attack: it cannot be approved until its content changes.
+    Broken,
+}
+
+#[derive(Debug, Args)]
+pub struct JourneyChallengeArgs {
+    /// The flow id.
+    pub id: String,
+    /// Your session id (letters, digits, `-`, `_`, `.`). Self-declared, not proven.
+    #[arg(long)]
+    pub by: String,
+    /// What you attacked in the flow (1 to 4096 bytes).
+    #[arg(long)]
+    pub attacked: String,
+    #[arg(long, value_enum)]
+    pub outcome: ChallengeOutcome,
+    #[arg(long)]
+    pub project: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]
@@ -957,6 +988,9 @@ pub enum KeelTestCommand {
         /// A `git apply` patch that breaks product code.
         #[arg(long)]
         patch: PathBuf,
+        /// Run one journey flow only, so another flow's red does not hide this one's.
+        #[arg(long)]
+        journey: Option<String>,
     },
 }
 

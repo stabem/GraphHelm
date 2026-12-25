@@ -7,7 +7,7 @@ use std::path::Path;
 
 #[path = "support/mod.rs"]
 mod support;
-use support::{owner_token, passing_preview};
+use support::{approval_evidence, owner_token};
 
 fn graphhelm() -> std::process::Command {
     let mut command = graphhelm_process::command(assert_cmd::cargo::cargo_bin!("graphhelm"));
@@ -88,7 +88,7 @@ fn a_valid_grant_is_accepted_and_the_record_names_it() {
     let _ = owner_token(project.path());
     let grant = write_grant(project.path());
     commit_project(project.path());
-    passing_preview(project.path(), "checkout");
+    approval_evidence(project.path(), "checkout");
 
     let output = approve_grant(project.path(), &grant, "keel-journey-qa");
     let record = String::from_utf8_lossy(&output.stdout);
@@ -153,7 +153,7 @@ fn a_grant_approval_writes_the_same_digest_as_the_owner_approval() {
     let _ = owner_token(granted.path());
     let grant = write_grant(granted.path());
     commit_project(granted.path());
-    passing_preview(granted.path(), "checkout");
+    approval_evidence(granted.path(), "checkout");
     let output = approve_grant(granted.path(), &grant, "keel-journey-qa");
     assert!(
         output.status.success(),
@@ -171,7 +171,7 @@ fn a_grant_approval_writes_the_same_digest_as_the_owner_approval() {
     let owned = project_with_flow();
     let token = owner_token(owned.path());
     commit_project(owned.path());
-    passing_preview(owned.path(), "checkout");
+    approval_evidence(owned.path(), "checkout");
     let owner_out = graphhelm()
         .args([
             "--json",
@@ -240,7 +240,7 @@ fn a_revoked_grant_listed_first_is_not_the_one_recorded() {
     )
     .unwrap();
     commit_project(project.path());
-    passing_preview(project.path(), "checkout");
+    approval_evidence(project.path(), "checkout");
 
     let output = approve_grant(project.path(), &grant, "keel-journey-qa");
     assert!(

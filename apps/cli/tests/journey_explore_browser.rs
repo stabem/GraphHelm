@@ -325,7 +325,7 @@ process.stdin.on('end',async()=>{await fixture.close();process.exit(0);});
     }
     git(&["add", "."]);
     git(&["commit", "--quiet", "--no-verify", "-m", "explored draft"]);
-    support::passing_preview(project, "checkout");
+    support::approval_evidence(project, "checkout");
     let (code, value) = reply(
         cli()
             .args(["journey", "approve", "checkout", "--project"])

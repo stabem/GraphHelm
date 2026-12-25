@@ -2538,6 +2538,7 @@ Commands:
   compile        Generate frozen journey contracts from flow sources, or check/format their projection
   approve        Approve a canonical flow at the project's HEAD and write its generated contracts
   approve-grant  Approve a flow with a scoped, revocable grant instead of the owner token (#2625)
+  challenge      Record one session's challenge of a flow's current content; `approve` needs two that held, from different sessions
   reject         Reject a flow with the owner's reason (#1588). Owner only. The record binds the flow's current content: editing the flow clears it
   sign-legacy    Record the owner's signature for approvals made before #534 (lists them with the commit that introduced each; writes only for each `--id`)
   mark-safe      Mark one edge of a DRAFT flow safe to watch although an act on it looks destructive (#518). Owner only. The mark binds the edge's acts: editing them voids it
@@ -2572,6 +2573,11 @@ Usage: graphhelm help journey approve-grant
 Record a `jpd.screen_captured` signal: one image of one contract step, stamped with the project's HEAD and whether the working tree is dirty
 
 Usage: graphhelm help journey capture
+
+===== graphhelm help journey challenge --help
+Record one session's challenge of a flow's current content; `approve` needs two that held, from different sessions
+
+Usage: graphhelm help journey challenge
 
 ===== graphhelm help journey close --help
 Close an open live session and its browser
@@ -2987,6 +2993,7 @@ Commands:
   compile        Generate frozen journey contracts from flow sources, or check/format their projection
   approve        Approve a canonical flow at the project's HEAD and write its generated contracts
   approve-grant  Approve a flow with a scoped, revocable grant instead of the owner token (#2625)
+  challenge      Record one session's challenge of a flow's current content; `approve` needs two that held, from different sessions
   reject         Reject a flow with the owner's reason (#1588). Owner only. The record binds the flow's current content: editing the flow clears it
   sign-legacy    Record the owner's signature for approvals made before #534 (lists them with the commit that introduced each; writes only for each `--id`)
   mark-safe      Mark one edge of a DRAFT flow safe to watch although an act on it looks destructive (#518). Owner only. The mark binds the edge's acts: editing them voids it
@@ -3075,6 +3082,9 @@ Options:
       --token-file <TOKEN_FILE>
           The project's owner token (`.graphhelm/events.token`): the owner's approval (#534)
 
+      --override-reason <OVERRIDE_REASON>
+          The owner approves without the two challenges or the sabotage run, and says why (1 to 4096 bytes). Recorded. A grant cannot do this
+
   -h, --help
           Print help
 
@@ -3153,6 +3163,39 @@ Options:
 
   -h, --help
           Print help
+
+===== graphhelm journey challenge --help
+Record one session's challenge of a flow's current content; `approve` needs two that held, from different sessions
+
+Usage: graphhelm journey challenge [OPTIONS] --by <BY> --attacked <ATTACKED> --outcome <OUTCOME> <ID>
+
+Arguments:
+  <ID>
+          The flow id
+
+Options:
+      --by <BY>
+          Your session id (letters, digits, `-`, `_`, `.`). Self-declared, not proven
+
+      --pretty
+          
+
+      --attacked <ATTACKED>
+          What you attacked in the flow (1 to 4096 bytes)
+
+      --json
+          Print the JSON envelope even at a terminal (#1172). Without it a terminal gets the rendered summary, and everything that is not a terminal gets the envelope either way
+
+      --outcome <OUTCOME>
+          Possible values:
+          - held:   The attack did not get through
+          - broken: The flow failed the attack: it cannot be approved until its content changes
+
+      --project <PROJECT>
+          
+
+  -h, --help
+          Print help (see a summary with '-h')
 
 ===== graphhelm journey close --help
 Close an open live session and its browser
@@ -3312,6 +3355,7 @@ Commands:
   compile        Generate frozen journey contracts from flow sources, or check/format their projection
   approve        Approve a canonical flow at the project's HEAD and write its generated contracts
   approve-grant  Approve a flow with a scoped, revocable grant instead of the owner token (#2625)
+  challenge      Record one session's challenge of a flow's current content; `approve` needs two that held, from different sessions
   reject         Reject a flow with the owner's reason (#1588). Owner only. The record binds the flow's current content: editing the flow clears it
   sign-legacy    Record the owner's signature for approvals made before #534 (lists them with the commit that introduced each; writes only for each `--id`)
   mark-safe      Mark one edge of a DRAFT flow safe to watch although an act on it looks destructive (#518). Owner only. The mark binds the edge's acts: editing them voids it
@@ -3347,6 +3391,11 @@ Usage: graphhelm journey help approve-grant
 Record a `jpd.screen_captured` signal: one image of one contract step, stamped with the project's HEAD and whether the working tree is dirty
 
 Usage: graphhelm journey help capture
+
+===== graphhelm journey help challenge --help
+Record one session's challenge of a flow's current content; `approve` needs two that held, from different sessions
+
+Usage: graphhelm journey help challenge
 
 ===== graphhelm journey help close --help
 Close an open live session and its browser
@@ -4183,6 +4232,9 @@ Options:
 
       --patch <PATCH>
           A `git apply` patch that breaks product code
+
+      --journey <JOURNEY>
+          Run one journey flow only, so another flow's red does not hide this one's
 
   -h, --help
           Print help

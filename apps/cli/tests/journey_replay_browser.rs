@@ -298,7 +298,7 @@ fn two_credential_free_paths_replay_to_canonical_cache_sealed_captures_and_fresh
         &project,
         &["commit", "--quiet", "--no-verify", "-m", "fixture"],
     );
-    support::passing_preview(&project, "checkout");
+    support::approval_evidence(&project, "checkout");
     let (code, value) = reply(
         cli()
             .args([
@@ -608,7 +608,7 @@ fn two_credential_free_paths_replay_to_canonical_cache_sealed_captures_and_fresh
     );
     // The reader shows the drift, finds no error and, once the owner has previewed the drifted
     // draft (#1685: approval requires a recorded passing preview), offers re-approval.
-    support::passing_preview(&project, "checkout");
+    support::approval_evidence(&project, "checkout");
     let (code, value) = reply(cli().args(["journey", "flows", "--project"]).arg(&project));
     assert_eq!(code, 0, "{value}");
     let listed = &value["data"]["flows"][0];
@@ -856,7 +856,7 @@ process.stdin.on('end',()=>{
     let (code, result) = replay(&project, &events, &keys, false);
     assert_ne!(code, 0, "{result}");
     assert_eq!(result["data"]["modelCalls"], 0);
-    support::passing_preview(&project, "checkout");
+    support::approval_evidence(&project, "checkout");
     let (code, value) = reply(
         cli()
             .args([
@@ -953,7 +953,7 @@ fn a_tool_act_replays_green_records_like_a_click_and_a_missing_tool_is_locator_d
         &project,
         &["commit", "--quiet", "--no-verify", "-m", "fixture"],
     );
-    support::passing_preview(&project, "tools");
+    support::approval_evidence(&project, "tools");
     let (code, value) = reply(
         cli()
             .args([

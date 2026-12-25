@@ -36,7 +36,8 @@ an `APPROVE` from you is the owner's approval, so a wrong one ships a promise no
 - **You did not write this flow.** If you wrote or edited any version of it, or your brief carries
   the author's reasoning or an expected verdict, you are not QA for it: say so and stop.
 - **You change nothing to make it pass.** You do not edit the flow, the app, the fixture or the
-  cache to turn a red green. The only change you make is the sabotage in point 6, and you restore it.
+  cache to turn a red green. The only changes you make are the sabotage in point 6, which you
+  restore, and the records points 6 and 7 name.
 
 ## The seven points
 
@@ -165,7 +166,33 @@ without doing its work, and see the end-state expect turn red.
 somewhere unrelated, or the restored run is not green again. Write what you broke, the red
 pointer, and the restored result.
 
+**Then the recorded run.** Approval reads only what the tool itself saw turn red, so put the same
+kind of break, against the product's own source, in a patch file outside the repository (never
+under `.graphhelm/`) and run, on the project the flow lives in (`<root>`, not the fixture):
+
+```sh
+graphhelm --json keel test sabotage --repo <root> --journey <id> --patch <break.patch>
+```
+
+It breaks a temporary worktree of the committed `HEAD`, never the working tree, and writes the
+record into `<root>`'s store. `verdict: caught` with `recorded: ["<id>"]` is the record; `missed`
+is a `REJECT` at this point. `baseline_not_green` on a draft whose command or mutating request
+waits for the owner's confirm is not yours to clear: the point stays judged by your fixture run,
+and you write that the recorded run is still owed, with this command.
+
 ### 7. The verdict
+
+**Record your challenge first**, one per QA session, on the content you read:
+
+```sh
+graphhelm --json journey challenge <id> --project <root> --by <your session id> --attacked "<what you tried to break>" --outcome held
+```
+
+`held` when points 1 to 6 passed. `broken` only when clearing the failure needs a change to the
+flow itself (points 1 to 3, or a sabotage run that stayed green): it refuses approval until the
+flow's content changes. Record nothing when the environment or the product stopped you. Approval
+needs `held` records from two different sessions. The name is what you say it is: never record
+under another session's name or record a second one for yourself.
 
 Write it as one comment (on the PR that carries the flow when there is one, otherwise where the
 owner reads verdicts), starting with the identity line your project uses:
@@ -195,10 +222,15 @@ graphhelm --json journey approve <id> --project <root> --token-file <root>/.grap
 This CLI call, run with the owner's token file on the owner's explicit delegation, is the only
 delegated route. Never use MCP `journey_approve` and never the Runtime approve route: an agent-typed
 session is refused there with `GHCLI036_JOURNEY_APPROVE_OWNER_ONLY`. Any refusal, GHCLI036 included and
-every approve gate, is a `REJECT`, never retried another way.
+every approve gate, is a `REJECT`, never retried another way. Never pass `--override-reason`: it
+is the owner's own act, whatever your delegation says.
 
-Approve refuses on its own gates (`flow.preview_not_passed`, `flow.approval_stale`,
-`flow.observer_missing`, an uncommitted flow or scope path). A refusal is not yours to work
+**One exception: you are the first of the two sessions.** When the only findings are
+`flow.challenge_missing` (it has 1) and you recorded `held`, the verdict is `QA-PASS`: write that
+a second QA session must still challenge this flow, and that its run approves.
+
+Approve refuses on its own gates (`flow.preview_not_passed`, `flow.challenge_broken`,
+`flow.sabotage_missing`, `flow.approval_stale`, `flow.observer_missing`, an uncommitted flow or scope path). A refusal is not yours to work
 around: report it as `REJECT` at point 4 with the code, and the fix (commit the files, run the
 preview the gate wants, re-run QA). Read the reply: `status: approved` and the `approved` digest
 and revision; commit the YAML and the regenerated contract only if your project's process asks

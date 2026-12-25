@@ -36,15 +36,22 @@ graphhelm --json journey preview quickstart --project . --confirm --confirm-dige
 graphhelm --json journey preview quickstart --project . --read
 # data.result == "pass"
 
+# Approval also needs a sabotage run that goes red, and two challenges from different sessions.
+graphhelm --json keel test sabotage --repo . --journey quickstart --patch sabotage/break-items.diff
+# exit 0; data.verdict == "caught", data.failing[0].execution == "drift",
+# data.recorded == ["quickstart"]
+
+# Each session attacks the journey and records what it tried. Use `--outcome broken` if it did
+# not hold; change the journey then. Names are self-declared, not an identity proof.
+graphhelm --json journey challenge quickstart --project . --by first-session --attacked "each expected value against the product" --outcome held
+graphhelm --json journey challenge quickstart --project . --by second-session --attacked "what a broken items route would still pass" --outcome held
+
 # Review the requests and expectations, then approve as the owner and commit the approval.
 graphhelm --json journey approve quickstart --token-file .graphhelm/events.token --project .
 git add -A && git commit -qm "approve quickstart"
 
 graphhelm --json keel test validation --repo .
 # exit 0; data.failures == [], data.paths[0].execution == "completed"
-
-graphhelm --json keel test sabotage --repo . --patch sabotage/break-items.diff
-# exit 0; data.verdict == "caught", data.failing[0].execution == "drift"
 ```
 
 The example's `.gitignore` keeps `.graphhelm/journeys/` and `.graphhelm/journey-fixture.json`

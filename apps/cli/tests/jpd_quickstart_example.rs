@@ -1,6 +1,7 @@
 //! #932: the portable JPD guide (`docs/jpd/README.md`) walks a reader through
 //! `examples/jpd-quickstart/`. This test runs that walk-through exactly: init, compile, commit,
-//! preview, confirm, approve, `keel test validation` green, and the shipped sabotage patch `caught`. Credible
+//! preview, confirm, the shipped sabotage patch `caught` and two challenges, approve, and
+//! `keel test validation` green (#3167: this is the real sabotage record approval reads). Credible
 //! defect: the example or the CLI drifts (a renamed act, a changed expectation role, an ignore
 //! rule that drops the journey from the commit) and the guide's documented commands stop working.
 //! Real CLI, Git and child processes; no browser, Node or provider. Cost: a few seconds after
@@ -56,6 +57,15 @@ fn copy(from: &Path, to: &Path) {
             std::fs::copy(entry.path(), target).unwrap();
         }
     }
+}
+
+fn codes(reply: &Value) -> Vec<&str> {
+    reply["data"]["files"][0]["findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|finding| finding["code"].as_str())
+        .collect()
 }
 
 /// Starts a preview and reads it until it ends, as the walk-through tells the reader to.
@@ -154,18 +164,76 @@ fn the_quickstart_example_validates_green_and_its_sabotage_is_caught() {
         ],
     );
     assert_eq!(passed["result"], "pass", "{passed}");
-    let (code, reply) = graphhelm(
+
+    // #3167: a passing preview alone no longer approves; the refusal names both missing records.
+    let approve = [
+        "journey",
+        "approve",
+        "quickstart",
+        "--token-file",
+        ".graphhelm/events.token",
+        "--project",
+        ".",
+    ];
+    let (code, reply) = graphhelm(root, &approve);
+    assert_ne!(code, 0, "{reply}");
+    assert_eq!(
+        codes(&reply),
+        ["flow.challenge_missing", "flow.sabotage_missing"],
+        "{reply}"
+    );
+
+    let (code, report) = graphhelm(
         root,
         &[
-            "journey",
-            "approve",
-            "quickstart",
-            "--token-file",
-            ".graphhelm/events.token",
-            "--project",
+            "keel",
+            "test",
+            "sabotage",
+            "--repo",
             ".",
+            "--journey",
+            "quickstart",
+            "--patch",
+            "sabotage/break-items.diff",
         ],
     );
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["data"]["verdict"], "caught", "{report}");
+    assert_eq!(
+        report["data"]["failing"][0]["execution"], "drift",
+        "{report}"
+    );
+    assert_eq!(
+        report["data"]["recorded"],
+        serde_json::json!(["quickstart"]),
+        "{report}"
+    );
+    for (by, attacked) in [
+        ("first-session", "each expected value against the product"),
+        (
+            "second-session",
+            "what a broken items route would still pass",
+        ),
+    ] {
+        let (code, reply) = graphhelm(
+            root,
+            &[
+                "journey",
+                "challenge",
+                "quickstart",
+                "--project",
+                ".",
+                "--by",
+                by,
+                "--attacked",
+                attacked,
+                "--outcome",
+                "held",
+            ],
+        );
+        assert_eq!(code, 0, "{reply}");
+    }
+    let (code, reply) = graphhelm(root, &approve);
     assert_eq!(code, 0, "{reply}");
     git(root, &["add", "-A"]);
     git(
@@ -197,23 +265,4 @@ fn the_quickstart_example_validates_green_and_its_sabotage_is_caught() {
         "{report}"
     );
     std::fs::remove_file(root.join(".graphhelm/journeys/legacy.json")).unwrap();
-
-    let (code, report) = graphhelm(
-        root,
-        &[
-            "keel",
-            "test",
-            "sabotage",
-            "--repo",
-            ".",
-            "--patch",
-            "sabotage/break-items.diff",
-        ],
-    );
-    assert_eq!(code, 0, "{report}");
-    assert_eq!(report["data"]["verdict"], "caught", "{report}");
-    assert_eq!(
-        report["data"]["failing"][0]["execution"], "drift",
-        "{report}"
-    );
 }

@@ -105,7 +105,7 @@ def commit(folder, files):
 
 def repository(root):
     """An origin whose `main` moved on after the branch, and a clone that does not hold the pull request."""
-    global CLONE, TIP, DOCS, SHA, API, MERGE, OPEN, GIT_FOLDER
+    global CLONE, TIP, DOCS, SHA, API, MERGE, OPEN, GIT_FOLDER, MOVES
     GIT_FOLDER = Path(shutil.which("git")).parent
     if os.name == "nt":  # Git's `cmd` launcher sets up its own PATH; the programs beside it need more than one folder
         GIT_FOLDER = Path(git(root, "--exec-path")).parents[2] / "cmd"
@@ -114,12 +114,42 @@ def repository(root):
     git(origin, "init", "-q", "--bare", "-b", "main")
     git(root, "clone", "-q", str(origin), str(work))
     git(work, "checkout", "-q", "-b", "main")
-    commit(work, {"a.py": "x = 1\n"})
+    commit(work, {"a.py": "x = 1\n" * 10, "n.md": "words\n"})
     git(work, "push", "-q", "origin", "main")
     git(root, "clone", "-q", str(origin), str(CLONE))
     git(work, "checkout", "-q", "-b", "issue-5-x")
     DOCS = commit(work, {"README.md": "words\n" * 20})
     SHA = commit(work, {"a.py": "x = 2\n" * 20, ".graphhelm/cards/issue-5.json": CARD})
+    MOVES = {}  # heads that owe a card with 5 changed lines or fewer, each cut from the first commit of `main`
+
+    def move(*args, edit=None, content="x = 1\n" * 9 + "x = 2\n", executable=None):
+        """One git command, then maybe other bytes in `edit`, then maybe the executable bit on `executable`."""
+        if args:
+            git(work, *args)
+        if edit:
+            (work / edit).write_text(content, encoding="utf-8")  # as `commit` wrote the base
+            git(work, "add", edit)
+        if executable:  # after the last `git add`, which could read the mode back from the disk
+            git(work, "update-index", "--chmod=+x", executable)
+        git(work, "commit", "-q", "-m", "a move")
+        return git(work, "rev-parse", "HEAD")
+
+    for name, change in {
+            "a pure rename": {"args": ("mv", "a.py", "c.py")},
+            "a rename into docs": {"args": ("mv", "a.py", "a.md")},
+            "a rename with one changed line": {"args": ("mv", "a.py", "c.py"), "edit": "c.py"},
+            "a mode change": {"executable": "a.py"},
+            "a mode change with one changed line": {"edit": "a.py", "executable": "a.py"},
+            "a mode change of a doc": {"executable": "n.md"},
+            "an empty new file": {"edit": "empty.py", "content": ""},
+            "a binary file": {"edit": "blob.bin", "content": "\0\1"},
+            "a doc renamed to a doc": {"args": ("mv", "n.md", "m.md")},
+            "a doc edit beside a pure rename": {"args": ("mv", "a.py", "c.py"), "edit": "n.md",
+                                                "content": "other words\n"}}.items():
+        git(work, "checkout", "-qf", "--detach", "main")
+        MOVES[name] = move(*change.pop("args", ()), **change)
+    git(work, "checkout", "-qf", "issue-5-x")
+    git(work, "merge", "-q", "-s", "ours", "-m", "keep the other heads reachable", *MOVES.values())
     git(work, "push", "-q", "origin", "HEAD:refs/pull/7/head")
     git(work, "checkout", "-q", "main")
     TIP = commit(work, {"b.py": "y = 1\n"})
@@ -357,6 +387,39 @@ class Merge(unittest.TestCase):
             done, calls = self.merge(green, keel=[NO_CARD_IN_BODY], pull_request={"out": json.dumps(other)})
             self.assertEqual((done.returncode, calls), (1, [API, PULL]), done.stdout + done.stderr)
             self.assertIn("no card", done.stderr)
+
+    def test_a_change_that_lines_do_not_show_still_owes_a_card(self):
+        for name, head in MOVES.items():
+            with self.subTest(name):
+                done, _ = self.merge(marks(("success", CONTEXT)), head=head)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                [checked] = self.checked
+                self.assertEqual("--card" in checked["args"], name != "a doc renamed to a doc", checked["args"])
+
+    def test_a_passing_check_says_what_it_judged(self):
+        green = marks(("success", CONTEXT))
+        rows = {"a card in the body": ({}, "3 file(s) changed, card: the pull request body"),
+                "the committed card": ({"keel": [NO_CARD_IN_BODY, PASS]},
+                                       "3 file(s) changed, card: .graphhelm/cards/issue-5.json"),
+                "none owed": ({"head": DOCS}, "1 file(s) changed, card: none owed")}
+        for name, (given, said) in rows.items():
+            with self.subTest(name):
+                done, _ = self.merge(green, **given)
+                head = given.get("head", SHA)
+                self.assertIn(f"keel check passed on {head[:8]}: {said}.", done.stderr)
+
+    def test_a_card_that_cannot_be_read_is_reported_and_never_replaced(self):
+        unreadable = {"exit": 3, "out": json.dumps({"ok": False, "diagnostics": [
+            {"code": "keel.card.list_unreadable", "path": "/card", "message": "`Scope:` line cannot be read"}]})}
+        short = {"exit": 3, "out": json.dumps({"ok": False, "diagnostics": [
+            {"path": "/proof", "message": "document is below the minimum length"}]})}
+        for said, shown in ((unreadable, "/card: `Scope:` line cannot be read"),
+                            (short, "/proof: document is below the minimum length")):
+            with self.subTest(shown):
+                done, calls = self.merge(marks(("success", CONTEXT)), keel=[said, PASS])
+                self.assertEqual((done.returncode, calls), (1, [API, PULL]), done.stdout + done.stderr)
+                self.assertEqual(len(self.checked), 1, "the committed card must not stand in")
+                self.assertIn(shown, done.stderr)
 
     def test_any_other_mark_makes_no_merge_call_and_names_the_state(self):
         rows = {"failure": (marks(("failure", CONTEXT)), "failure"),

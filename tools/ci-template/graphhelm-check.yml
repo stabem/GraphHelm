@@ -63,17 +63,24 @@ jobs:
           # Without a card the check only counts. Ask it what this change owes.
           kind=$({ graphhelm --json keel check --diff "$range" || true; } |
             python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["cardGuidance"]["kind"])')
-          if [ "$kind" != summary_only ] ||
-             grep -qE '^[[:space:]*#>-]*(Promise|Scope)' "$body" ||
-             git cat-file -e "$BASE_SHA:.graphhelm/keel-guard.json" 2>/dev/null; then
+          owed=no
+          if [ "$kind" != summary_only ] || git cat-file -e "$BASE_SHA:.graphhelm/keel-guard.json" 2>/dev/null; then
+            owed=yes
+          fi
+          if [ "$owed" = yes ] || grep -qE '^[[:space:]*#>-]*(Promise|Scope)' "$body"; then
             status=0
             graphhelm --json keel check --diff "$range" --card "$body" || status=$?
-            if [ "$status" = 3 ]; then
-              echo "::error::Keel could not read the card. This change needs Promise:, Scope: and Proof: lines in the pull request body."
+            if [ "$status" != 3 ]; then
+              exit "$status"
             fi
-            exit "$status"
+            if [ "$owed" = yes ]; then
+              echo "::error::Keel could not read the card. This change needs Promise:, Scope: and Proof: lines in the pull request body."
+              exit 3
+            fi
+            # A line that starts like a card does not make one: this change owes none.
+            echo "::warning::The pull request body does not read as a card. None is owed, so it is checked without one."
           fi
-          echo "Docs-only change: no card is needed."
+          echo "No card is owed: keel check classes this change as summary only."
           graphhelm --json keel check --diff "$range"
 
       - id: journeys
@@ -94,13 +101,27 @@ jobs:
           ' "$RUNNER_TEMP/flows.json" | tr -d '\r' > "$RUNNER_TEMP/approved-journeys"
           count=$(grep -c . "$RUNNER_TEMP/approved-journeys" || true)
           echo "count=$count" >> "$GITHUB_OUTPUT"
+          # Only a journey made of commands needs no browser: this replay opens one for HTTP steps too. A contract that cannot be read counts as one that does.
+          browser=$(python3 -c '
+          import json, sys
+          need = 0
+          for flow in open(sys.argv[1], encoding="utf-8").read().split():
+              try:
+                  with open(".graphhelm/journeys/%s.json" % flow, encoding="utf-8") as contract:
+                      needs = {p["requiredObserverCapability"] for p in json.load(contract)["promises"]}
+              except (OSError, ValueError, KeyError, TypeError):
+                  needs = {"unknown"}
+              need |= not needs or not needs <= {"process"}
+          print(int(need))
+          ' "$RUNNER_TEMP/approved-journeys" | tr -d '\r')
+          echo "browser=$browser" >> "$GITHUB_OUTPUT"
           if [ "$count" = 0 ]; then
             echo "::notice::Nothing to replay: no approved journey. This run proves no journey."
             echo "Nothing to replay: no approved journey. This run proves no journey." >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Install the browser observer
-        if: steps.journeys.outputs.count != '0'
+        if: steps.journeys.outputs.browser == '1'
         run: |
           graphhelm setup --install-observer playwright --project . --home "$HOME"
           cd .graphhelm/toolchain

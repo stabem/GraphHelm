@@ -15,8 +15,10 @@ refuses or could not run; the refusal says how to repair it. The owner's mark ov
 it. It uses the `graphhelm` on `PATH` (so the rules are that program's), fetches the head into
 `--repo` (default: the current directory) without writing a ref, compares it with `origin`'s base
 branch as it is then, and passes the pull request body as `--body`. The card is that body; when it
-holds none, the one committed at `.graphhelm/cards/issue-<N>.json` on the head. Docs, or at most 5
-lines outside docs, need no card (the Stop hook's rule).
+holds none, the one committed at `.graphhelm/cards/issue-<N>.json` on the head. No card is owed for
+docs, or for at most 5 changed lines outside docs with no change that lines do not show: a move out of
+or between files outside docs, a mode change (of a doc too), a binary, or a file outside docs with no
+changed line (the [Stop gate](#the-stop-gate)'s rule).
 
 A JSON card is refused (exit 2) until `--body` supplies the pull request body; a markdown card is the body.
 
@@ -93,6 +95,14 @@ shows no added lines, so no line rule or surface count reads it (`keel.deps.fewe
 trees). The check overrides the reader's git
 settings for colour, path prefixes, quoting, relative paths, context, algorithm, submodule form and
 rename limit in the diff.
+
+A Rust, TypeScript or JavaScript line that starts with `//` and holds `*/` may close a block comment
+opened above. The check scans the head file from its first line and, if a block comment is open on
+that line, the line rules read the code after `*/`. The scan ignores `/*` inside a string, including a
+Rust string or a template literal that runs over several lines. It does not parse regular expressions
+or `${..}` inside a template, and it reads Rust nested block comments as one level. Such text can
+open, close or hide a comment for the scan, so a line of comment may be judged as code, or code after
+`*/` may be skipped.
 
 A card may name journeys in an optional `journeys` array (in a markdown card, a `Journeys:` line).
 `keel check` then folds those contracts at the range head; pass `--events <dir> --execution <id>
@@ -319,7 +329,9 @@ an edit to a file the card does not list, and an extra test file added outside t
 ## The Stop gate
 
 The `graphhelm` plugin runs `plugins/graphhelm/hooks/keel_stop_hook.py` on the host's `Stop` event.
-When the branch changes more than five lines outside docs since its merge base with `main`, the
+When the branch changes more than five lines outside docs since its merge base with `main`, or
+makes a change that lines do not show (a move out of or between files outside docs, a mode change, a
+binary, or a tracked file outside docs with no changed line), the
 turn may not end until a card exists at `.graphhelm/keel-card.json` (ignored by git); when the
 `graphhelm` CLI is on `PATH`, that card must also pass `keel check` on `<merge-base>..HEAD`. The
 hook blocks at most once in a row (`stop_hook_active`) and lets the turn end when it cannot run.
@@ -339,7 +351,7 @@ and quotes neither hide a file nor turn the gate off.
 Each failure lets the author finish. That direction is chosen on purpose: a subagent that cannot
 finish is worse than a missed check, and review and merge still follow. An exception inside the hook
 also writes one line to stderr, `keel gate: <error type>; this stop was not checked`, which the
-host's hook log shows:
+host's hook log shows only with debug logging on:
 
 | Failure | What happens |
 |---|---|

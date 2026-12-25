@@ -549,6 +549,25 @@ class WholeRun(unittest.TestCase):
             self.assertEqual((saved["sha"], saved["recorded"]), ("a" * 40, False))
             self.assertFalse(mw.due(saved, "a" * 40, 99999, 3600)[0])
 
+    def test_the_scheduled_checkout_is_made_locked_and_an_unlocked_one_is_locked_again(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            repo, tree = Path(folder) / "repo", Path(folder) / "standing"
+            repo.mkdir()
+            for args in (("init", "-q"), ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q",
+                                          "--allow-empty", "-m", "base")):
+                mw.git(repo, *args)
+            head = mw.git(repo, "rev-parse", "HEAD").strip()
+
+            def locks():
+                listed = mw.git(repo, "worktree", "list", "--porcelain").splitlines()
+                return [line for line in listed if line.startswith("locked")]
+
+            mw.prepare_tree(repo, tree, head)
+            self.assertEqual(locks(), ["locked graphhelm standing worktree"], "made locked")
+            mw.git(repo, "worktree", "unlock", str(tree))
+            mw.prepare_tree(repo, tree, head)
+            self.assertEqual(locks(), ["locked graphhelm standing worktree"], "locked again")
+
     def test_a_stale_copy_hands_over_to_mains_copy_and_a_dirty_tree_is_refused(self):
         with tempfile.TemporaryDirectory() as temp:
             tree = Path(temp) / "tree"

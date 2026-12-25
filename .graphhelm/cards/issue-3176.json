@@ -1,0 +1,23 @@
+{
+  "promise": "The Keel checks around a merge judge every changed file and say what they saw.",
+  "scopePaths": [
+    ".graphhelm/cards/issue-3176.json",
+    "tools/reached-tests/merge_if_green.py",
+    "tools/reached-tests/test_merge_if_green.py",
+    "tools/reached-tests/test_main_whole_run.py",
+    "tools/reached-tests/plugin-shipped-digests.json",
+    "plugins/graphhelm/hooks/keel_stop_hook.py",
+    "plugins/graphhelm/hooks/test_keel_stop_hook.py",
+    "plugins/graphhelm/hooks/test_session_hook.py",
+    "plugins/keel/hooks/test_keel_merge_guard.py",
+    "tools/ci-template/graphhelm-check.yml",
+    "tools/ci-template/test_ci_template.py",
+    "docs/install/CI.md",
+    "docs/keel/KEEL_CHECK.md",
+    "plugins/graphhelm/plugin.json",
+    "plugins/graphhelm/.claude-plugin/plugin.json",
+    "plugins/graphhelm/.codex-plugin/plugin.json",
+    "plugins/graphhelm-codex-hooks/.codex-plugin/plugin.json"
+  ],
+  "proof": "test_merge_if_green.py and test_keel_stop_hook.py (moves, mode change, empty file), test_ci_template.py, test_keel_merge_guard.py from both folders, test_session_hook.py, test_main_whole_run.py, plugin guards, and a by-hand run against the installed graphhelm"
+}

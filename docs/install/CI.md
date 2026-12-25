@@ -34,14 +34,18 @@ The file needs no secret and can only read the repository.
 | Code change with a card, no blocking finding | pass |
 | A blocking finding, such as a changed path outside `Scope:` | fail |
 | Code change without a card | fail |
-| Docs-only change without a card | pass, with the line rules only |
+| A change `keel check` classes as summary only, without a card | pass, with the line rules only |
+| The same change with a `Promise` or `Scope` line that does not read as a card | pass, with a warning, checked without a card |
 | No approved journey | the replay steps show as skipped, with the notice "Nothing to replay" |
 | A draft journey | a warning with its name; it is not replayed |
 | A journey file that cannot be read, a stale approval or an approved journey that states no purpose | fail |
 | A stale compiled contract, or a journey step that no longer holds | fail |
 
 Whether a change owes a card comes from `data.cardGuidance` in the reply of
-[`keel check`](../keel/KEEL_CHECK.md). A project with `.graphhelm/keel-guard.json` needs a card on
+[`keel check`](../keel/KEEL_CHECK.md). `summary_only` is prose, and also files the check does not count
+as code, such as `package.json`, `.html` pages and workflow files: a change to only those owes no
+card here. The browser observer is installed only when an approved journey needs it; journeys made only
+of commands skip it. A project with `.graphhelm/keel-guard.json` needs a card on
 every pull request.
 
 ## The version

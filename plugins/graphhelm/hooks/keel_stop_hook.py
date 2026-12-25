@@ -30,7 +30,7 @@ import subprocess
 import sys
 from typing import Callable
 
-from keel_card import (NO_WINDOW, _git, MERGE_BASE_CACHE, git_dirs, card_path, card_to_write, read_head, _merge_base,
+from keel_card import (NO_WINDOW, _git, _names, MERGE_BASE_CACHE, git_dirs, card_path, card_to_write, read_head, _merge_base,
                        toplevel, untracked)
 
 
@@ -48,19 +48,25 @@ def _is_doc(path: str) -> bool:
     return path.startswith("docs/") or path.lower().endswith(DOC_SUFFIXES)
 
 
-def code_lines_changed(repo: Path, base: str, others: str | None = None) -> int:
+def code_lines_changed(repo: Path, base: str, others: list[str] | None = None) -> int:
     """Lines added plus removed outside docs since `base`: committed, uncommitted and untracked.
     `others` is `untracked(repo)` when the caller already has it."""
     total = 0
-    for line in _git(repo, "diff", "--numstat", base).splitlines():
-        added, removed, path = line.split("\t", 2)
+    fields = iter(_git(repo, "diff", "--numstat", "-z", base).split("\0"))
+    for record in fields:
+        if not record:
+            continue
+        added, removed, path = record.split("\t", 2)
+        if not path:  # a rename: the old name and then the new one follow
+            next(fields)
+            path = next(fields)
         if _is_doc(path):
             continue
         if added == "-":  # binary
             total += TRIVIAL_LINES + 1
             continue
         total += int(added) + int(removed)
-    for path in (untracked(repo) if others is None else others).splitlines():
+    for path in untracked(repo) if others is None else others:
         if not _is_doc(path):
             try:
                 if (repo / path).stat().st_size > UNTRACKED_READ_LIMIT:  # like a binary file
@@ -101,19 +107,20 @@ def _head(repo: Path) -> str:
 
 
 def _fingerprint(repo: Path, base: str, card: Path, cli: str, payload: dict,
-                 others: str | None = None) -> str | None:
+                 others: list[str] | None = None) -> str | None:
     """A digest of everything the check reads, or None when it cannot be computed."""
     try:
         others = untracked(repo) if others is None else others
         digest = hashlib.sha256()
         digest.update(f"{_execution(payload)}\0".encode())
         digest.update(f"{_tool_stamp(cli)}\0{_tool_stamp(__file__)}\0".encode())
-        for part in (base, _head(repo), _git(repo, "diff", "--binary", base), others):
-            digest.update(part.encode() + b"\0")
-        for path in others.splitlines():
+        for part in (base, _head(repo), _git(repo, "diff", "--binary", base), "\0".join(others)):
+            digest.update(part.encode("utf-8", "surrogateescape") + b"\0")
+        for path in others:
             stat = (repo / path).stat()
             if stat.st_size > UNTRACKED_READ_LIMIT:  # a stamp stands in for the bytes
-                digest.update(f"{path}:{stat.st_size}:{stat.st_mtime_ns}".encode() + b"\0")
+                stamp = f"{path}:{stat.st_size}:{stat.st_mtime_ns}"
+                digest.update(stamp.encode("utf-8", "surrogateescape") + b"\0")
             else:
                 digest.update((repo / path).read_bytes() + b"\0")
         digest.update(card.read_bytes())
@@ -213,7 +220,8 @@ def decide(repo: Path, payload: dict | None = None) -> str | None:
     if hit is None:
         result = subprocess.run([cli, "--json", "keel", "check", "--diff", f"{base}..HEAD",
                                  "--card", str(card), "--repo", str(repo)],
-                                capture_output=True, text=True, timeout=60, creationflags=NO_WINDOW)
+                                capture_output=True, encoding="utf-8", errors="replace", timeout=60,
+                                creationflags=NO_WINDOW)
         returncode, stdout = _without_unread_body(result.returncode, result.stdout)
         if returncode in (0, 2):
             delivered = False
@@ -234,7 +242,8 @@ def decide(repo: Path, payload: dict | None = None) -> str | None:
     codes = []
     try:
         for finding in json.loads(stdout).get("data", {}).get("findings", []):
-            if not finding.get("blocking"):
+            # No pull request exists yet, so an unread body is nothing the author can clear.
+            if not finding.get("blocking") or finding.get("rule") == "keel.card.body_unread":
                 continue
             codes.append(f"{finding.get('rule', '?')} {finding.get('path') or ''}".strip())
     except (ValueError, AttributeError):
@@ -242,6 +251,12 @@ def decide(repo: Path, payload: dict | None = None) -> str | None:
     detail = "; ".join(codes[:5]) or "see `graphhelm keel check` output"
     return (f"Keel: `graphhelm keel check` refuses this diff against {rel.as_posix()} in {repo.as_posix()}: {detail}. "
             f"Widen the card and say why, or remove the change.")
+
+
+def _note(error: Exception) -> None:
+    """A failing gate lets the turn end, on purpose: a fault in the gate must not trap anyone. The
+    merge command is the barrier. This line in the host's hook log is how to see it happened."""
+    print(f"keel gate: {type(error).__name__}; this stop was not checked", file=sys.stderr)
 
 
 def evaluate(payload: dict, worktree: Path | None = None) -> tuple[str | None, Callable[[], None]]:
@@ -254,7 +269,8 @@ def evaluate(payload: dict, worktree: Path | None = None) -> tuple[str | None, C
     try:
         top = toplevel(repo)
         reason = decide(top, payload)
-    except (subprocess.SubprocessError, OSError, ValueError):
+    except (subprocess.SubprocessError, OSError, ValueError) as error:
+        _note(error)
         return None, lambda: None
     if not reason or LAST_FROM_CACHE:  # a cached refusal was already recorded (#1228)
         return reason, lambda: None
@@ -309,13 +325,14 @@ def author_worktrees(transcript: Path) -> list[Path]:
             top = toplevel(path.parent).resolve()
             if top not in changes:
                 base = _merge_base(top)
-                names = "" if base is None else (
-                    _git(top, "diff", "--name-only", "-z", base)
-                    + _git(top, "ls-files", "-z", "--others", "--exclude-standard"))
-                changes[top] = {os.path.normcase(name) for name in names.split("\0") if name}
+                names = [] if base is None else _names(top, "diff", "--name-only", base) + untracked(top)
+                changes[top] = {os.path.normcase(name) for name in names}
             name = path.resolve().relative_to(top).as_posix()
-        except (subprocess.SubprocessError, OSError, ValueError):
-            continue  # outside any checkout, or gone: it names no worktree
+        except (subprocess.CalledProcessError, ValueError):
+            continue  # outside any checkout: it names no worktree
+        except (subprocess.SubprocessError, OSError) as error:
+            _note(error)
+            continue
         if not _is_doc(name) and os.path.normcase(name) in changes[top] and top not in found:
             found.append(top)
     return found
@@ -336,15 +353,18 @@ def evaluate_subagent(payload: dict) -> tuple[str | None, Callable[[], None]]:
 
 def main() -> int:
     try:
-        payload = json.load(sys.stdin)
-    except ValueError:
-        payload = {}
-    gate = evaluate_subagent if "--subagent" in sys.argv[1:] else evaluate
-    reason, record = gate(payload if isinstance(payload, dict) else {})
-    if reason:
-        print(json.dumps({"decision": "block", "reason": reason}))
-        # The decision is already printed: recording comes after it and can never undo it.
-        record()
+        try:
+            payload = json.loads(sys.stdin.buffer.read())  # bytes: UTF-8 whatever the locale
+        except (ValueError, OSError):
+            payload = {}
+        gate = evaluate_subagent if "--subagent" in sys.argv[1:] else evaluate
+        reason, record = gate(payload if isinstance(payload, dict) else {})
+        if reason:
+            print(json.dumps({"decision": "block", "reason": reason}))
+            # The decision is already printed: recording comes after it and can never undo it.
+            record()
+    except Exception as error:  # noqa: BLE001 - a broken gate never traps the author
+        _note(error)
     return 0
 
 

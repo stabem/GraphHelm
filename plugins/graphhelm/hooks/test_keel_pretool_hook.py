@@ -137,6 +137,14 @@ class KeelPreToolHook(unittest.TestCase):
         (self.repo / "src" / "test_app.py").write_text("def test(): assert False\n")
         self.assertIsNone(self.run_hook("src/app.py", content="x = 1\n"))
 
+    def test_names_that_are_not_ascii_are_read(self):
+        # git quotes such a name without -z, and the changed test was then not seen as in scope.
+        git(self.repo, "config", "core.quotepath", "true")
+        self.write_card(promise="p", scopePaths=["src/"], proof="p")
+        (self.repo / "src").mkdir()
+        (self.repo / "src" / "test_\u00e9.py").write_text("def test(): assert False\n")
+        self.assertIsNone(self.run_hook("src/caf\u00e9.py", content="x = 1\n"))
+
     def test_a_test_outside_scope_does_not_unlock_the_edit(self):
         self.write_card(promise="p", scopePaths=["src/"], proof="p")
         (self.repo / "tests").mkdir()

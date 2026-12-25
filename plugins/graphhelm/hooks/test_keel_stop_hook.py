@@ -1,5 +1,7 @@
 """Contract tests for the Keel Stop gate, against throwaway git repositories."""
 
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 import os
 from pathlib import Path
@@ -21,6 +23,18 @@ import keel_stop_hook
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 SCRIPT = Path(__file__).with_name("keel_stop_hook.py")
+
+# A `sitecustomize` that makes a child decode text as a Windows cp1252 machine does, on any OS: what a
+# text-mode subprocess or `sys.stdin` reads without naming an encoding. The hook must name one.
+CP1252_MACHINE = """import io, subprocess, sys
+_init = subprocess.Popen.__init__
+def _cp1252(self, *args, **kwargs):
+    if (kwargs.get("text") or kwargs.get("universal_newlines")) and not kwargs.get("encoding"):
+        kwargs["encoding"] = "cp1252"
+    _init(self, *args, **kwargs)
+subprocess.Popen.__init__ = _cp1252
+sys.stdin = io.TextIOWrapper(sys.stdin.buffer, encoding="cp1252")
+"""
 
 
 def git(repo, *args):
@@ -394,9 +408,14 @@ class SubagentStopGate(unittest.TestCase):
         self.parent = self.tmp / "parent"
         self.parent.mkdir()
         git(self.parent, "init", "-q", "-b", "main")
+        git(self.parent, "config", "core.quotepath", "true")  # git's default, whatever this machine says
         (self.parent / "README.md").write_text("x\n")
+        (self.parent / "old.py").write_text("".join(f"o{n} = {n}\n" for n in range(30)))
         git(self.parent, "add", ".")
         git(self.parent, "commit", "-qm", "base")
+        self.locale = self.tmp / "cp1252"
+        self.locale.mkdir()
+        (self.locale / "sitecustomize.py").write_text(CP1252_MACHINE, encoding="utf-8")
         self.tree = self.tmp / "author"
         git(self.parent, "worktree", "add", "-q", "-b", "issue-7-x", str(self.tree))
         # The parent's checkout holds its own uncarded code: reading it would send every author back.
@@ -422,7 +441,8 @@ class SubagentStopGate(unittest.TestCase):
         lines = [json.dumps({"type": "user", "message": {"role": "user", "content": "brief"}})]
         lines += [json.dumps(entry) for entry in
                   (self.edit(self.tree / "app.py") if entries is None else entries)]
-        transcript.write_text("\n".join(lines + ['{"type": "assistant", "tool_use cut']) + "\n")
+        transcript.write_text("\n".join(lines + ['{"type": "assistant", "tool_use cut']) + "\n",
+                              encoding="utf-8")
         base = {"session_id": "parent-1", "transcript_path": str(self.tmp / "parent-1.jsonl"),
                 "cwd": str(self.parent), "permission_mode": "default", "hook_event_name": "SubagentStop",
                 "stop_hook_active": False, "agent_id": "a1", "agent_type": "keel:keel-author",
@@ -431,34 +451,41 @@ class SubagentStopGate(unittest.TestCase):
         base.update(fields)
         return {key: value for key, value in base.items() if value is not None}
 
-    def stop(self, payload, plugin=None):
-        """Run the registered command line in a shell, as the host does."""
-        [hook] = [hook for group in self.groups() for hook in group["hooks"]
-                  if "keel_stop_hook.py" in hook["command"]]
+    def stop(self, payload, plugin=None, main_gate=False):
+        """Run the registered command line in a shell, as the host does: `SubagentStop`'s, or with
+        `main_gate` the one `Stop` registers. A gate that failed and let the author finish fails here."""
+        hooks = json.loads((self.PLUGIN / "hooks" / "hooks.json").read_text())["hooks"]
+        script = "/stop_hook.py" if main_gate else "keel_stop_hook.py"
+        [hook] = [hook for group in hooks["Stop" if main_gate else "SubagentStop"] for hook in group["hooks"]
+                  if script in hook["command"]]
         git_exe = Path(shutil.which("git")).resolve()
         bash = next((str(root / "bin" / "bash.exe") for root in git_exe.parents
                      if (root / "bin" / "bash.exe").is_file()), shutil.which("bash"))
         # No graphhelm but the one a test puts in `self.cli`.
         rest = [part for part in os.environ["PATH"].split(os.pathsep)
                 if part and not shutil.which("graphhelm", path=part)]
-        env = dict(os.environ, CLAUDE_PLUGIN_ROOT=(plugin or self.PLUGIN).as_posix(),
+        env = dict(os.environ, CLAUDE_PLUGIN_ROOT=(plugin or self.PLUGIN).as_posix(), PYTHONPATH=str(self.locale),
                    PATH=os.pathsep.join([str(self.cli), os.path.dirname(sys.executable),
                                          str(git_exe.parent), *rest]))
-        text = payload if isinstance(payload, str) else json.dumps(payload)
-        done = subprocess.run([bash, "-c", hook["command"]], input=text, capture_output=True, text=True,
-                              env=env, timeout=60, creationflags=NO_WINDOW)
+        # Raw UTF-8 on stdin, as the host sends it.
+        text = payload if isinstance(payload, str) else json.dumps(payload, ensure_ascii=False)
+        done = subprocess.run([bash, "-c", hook["command"]], input=text, capture_output=True, encoding="utf-8", env=env, timeout=60, creationflags=NO_WINDOW)
         self.assertEqual(done.returncode, 0, done.stderr)
+        if plugin is None:
+            self.assertNotIn("keel gate:", done.stderr)
+            self.assertNotIn("Traceback", done.stderr)
         return json.loads(done.stdout) if done.stdout.strip() else None
 
     def card(self):
         (self.tree / ".graphhelm").mkdir(exist_ok=True)
         (self.tree / ".graphhelm" / "keel-card.json").write_text("{}")
 
-    def fake_check(self, returncode):
+    def fake_check(self, returncode, path="app.py"):
         """A `graphhelm` on PATH that answers `keel check` with one blocking finding and `returncode`."""
         reply = self.tmp / "reply.json"
         reply.write_text(json.dumps({"data": {"findings": [
-            {"blocking": True, "rule": "keel.scope.path_outside_card", "path": "app.py"}]}}))
+            {"blocking": True, "rule": "keel.scope.path_outside_card", "path": path}]}}, ensure_ascii=False),
+            encoding="utf-8")
         if os.name == "nt":
             (self.cli / "graphhelm.cmd").write_text(f'@type "{reply}"\n@exit /b {returncode}\n')
         else:
@@ -560,6 +587,109 @@ class SubagentStopGate(unittest.TestCase):
 
     def test_a_hook_that_cannot_run_lets_the_author_finish(self):
         self.assertIsNone(self.stop(self.payload(), plugin=self.tmp / "no-plugin"))
+
+    # Windows refuses `"` in a file name.
+    QUOTED = "it's a 'b' \u00e9.py" if os.name == "nt" else 'it\'s a "b" \u00e9.py'
+
+    def sent_back_for_a_card(self, payload, **kwargs):
+        result = self.stop(payload, **kwargs)
+        self.assertIsNotNone(result, "the author finished")
+        self.assertIn("there is no card", result["reason"])
+
+    def test_a_name_that_is_not_ascii_elsewhere_in_the_change_leaves_the_gate_on(self):
+        other = self.tree / "\u00c1.txt"
+        other.write_text("t\n", encoding="utf-8")
+        with self.subTest("untracked"):
+            self.sent_back_for_a_card(self.payload())
+        git(self.tree, "add", other.name)
+        git(self.tree, "commit", "-qm", "text")
+        with self.subTest("committed"):
+            self.sent_back_for_a_card(self.payload())
+
+    def test_an_author_whose_own_file_name_is_not_plain_is_gated(self):
+        (self.tree / "app.py").unlink()
+        for name in ("caf\u00e9.py", "\u00c1vila file.py", self.QUOTED):
+            with self.subTest(name, state="untracked"):
+                path = self.tree / name
+                path.write_text("x = 1\n" * 20)
+                self.sent_back_for_a_card(self.payload(self.edit(path)))
+                path.unlink()
+        with self.subTest("renamed"):
+            renamed = self.tree / "\u00c1 moved.py"
+            git(self.tree, "mv", "old.py", renamed.name)
+            renamed.write_text(renamed.read_text() + "n = 2\n" * 15)
+            git(self.tree, "add", renamed.name)
+            status = subprocess.run(["git", "-C", str(self.tree), "diff", "--name-status", "main"],
+                                    capture_output=True, check=True, creationflags=NO_WINDOW).stdout
+            self.assertTrue(status.startswith(b"R"), status)
+            self.sent_back_for_a_card(self.payload(self.edit(renamed, name="Edit")))
+
+    def test_the_stop_gate_counts_files_whose_names_are_not_plain(self):
+        (self.tree / "app.py").unlink()
+        (self.tree / self.QUOTED).write_text("x = 1\n" * 20)
+        payload = self.payload(cwd=str(self.tree), hook_event_name="Stop")
+        self.sent_back_for_a_card(payload, main_gate=True)
+
+    def test_a_card_whose_name_is_not_ascii_is_found(self):
+        cards = self.tree / ".graphhelm" / "cards"
+        cards.mkdir(parents=True)
+        (cards / "issue-7-\u00e9.json").write_text("{}")
+        self.fake_check(2)
+        result = self.stop(self.payload())
+        self.assertIsNotNone(result, "the author finished")
+        self.assertIn(".graphhelm/cards/issue-7-\u00e9.json", result["reason"])
+
+    def test_a_file_that_is_not_utf8_under_a_non_ascii_name_is_still_checked(self):
+        legacy = self.tree / "\u00c1 legacy.py"
+        legacy.write_bytes(b"x = 'caf\xe9 \x81'\n" * 20)
+        git(self.tree, "add", legacy.name)
+        git(self.tree, "commit", "-qm", "legacy")
+        (self.tree / "\u00e9 new.py").write_bytes(b"y = '\x81'\n")
+        self.card()
+        self.fake_check(2)
+        result = self.stop(self.payload())
+        self.assertIsNotNone(result, "the author finished")
+        self.assertIn("keel.scope.path_outside_card", result["reason"])
+
+    def test_a_non_ascii_path_in_the_checks_answer_and_in_the_payload_is_read(self):
+        self.card()
+        self.fake_check(2, path="\u00c1.py")
+        entries = self.tmp / "\u00c1 logs"
+        entries.mkdir()
+        payload = self.payload()
+        moved = entries / "agent-a1.jsonl"
+        Path(payload["agent_transcript_path"]).rename(moved)
+        payload["agent_transcript_path"] = str(moved)
+        result = self.stop(payload)
+        self.assertIsNotNone(result, "the author finished")
+        self.assertIn("keel.scope.path_outside_card \u00c1.py", result["reason"])
+
+    def test_an_unread_body_is_not_named_to_the_author(self):
+        self.card()
+        self.fake_check(2)
+        reply = self.tmp / "reply.json"
+        data = json.loads(reply.read_text(encoding="utf-8"))
+        data["data"]["findings"].append({"blocking": True, "rule": "keel.card.body_unread"})
+        reply.write_text(json.dumps(data), encoding="utf-8")
+        reason = self.stop(self.payload())["reason"]
+        self.assertIn("keel.scope.path_outside_card", reason)
+        self.assertNotIn("body_unread", reason)
+
+    def test_an_error_in_the_hook_lets_the_author_finish_and_says_so_on_stderr(self):
+        stdin = mock.Mock(buffer=io.BytesIO(json.dumps(self.payload()).encode()))
+        # The gate itself, finding the worktree, and reading it.
+        for target, error in (("evaluate_subagent", TypeError("boom")),
+                              ("toplevel", subprocess.TimeoutExpired("git", 10)),
+                              ("decide", OSError("boom"))):
+            stdin.buffer.seek(0)
+            out, err = io.StringIO(), io.StringIO()
+            with self.subTest(target):
+                with mock.patch.object(keel_stop_hook, target, side_effect=error), \
+                     mock.patch.object(sys, "argv", ["keel_stop_hook.py", "--subagent"]), \
+                     mock.patch.object(sys, "stdin", stdin), redirect_stdout(out), redirect_stderr(err):
+                    self.assertEqual(keel_stop_hook.main(), 0)
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn(f"keel gate: {type(error).__name__}", err.getvalue())
 
 
 if __name__ == "__main__":

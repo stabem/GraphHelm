@@ -23,8 +23,16 @@ BASES = ("origin/main", "main", "origin/master", "master")
 
 
 def _git(repo: Path, *args: str) -> str:
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                          check=True, timeout=10, creationflags=NO_WINDOW).stdout
+    """git's output decoded as UTF-8, on every OS and whatever the locale: git prints file names in
+    it. A byte that is not UTF-8 (a file's content in a diff) survives as a surrogate."""
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8",
+                          errors="surrogateescape", check=True, timeout=10, creationflags=NO_WINDOW).stdout
+
+
+def _names(repo: Path, command: str, *args: str) -> list[str]:
+    """The paths a git command lists, as they are on disk: with `-z` git neither quotes nor
+    escapes them."""
+    return [name for name in _git(repo, command, "-z", *args).split("\0") if name]
 
 
 SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
@@ -89,7 +97,7 @@ def read_branch(dirs: tuple[Path, Path, Path]) -> str | None:
     return value[len("ref: refs/heads/"):] if value.startswith("ref: refs/heads/") else None
 
 
-def card_path(repo: Path, base: str | None = None, others: str | None = None) -> Path:
+def card_path(repo: Path, base: str | None = None, others: list[str] | None = None) -> Path:
     """The card the Keel hooks read, relative to `repo` (#1548). On a branch issue-<N>-... with
     .graphhelm/cards/issue-<N>.json present, that card; otherwise the legacy keel-card.json.
     #2735: with no legacy card, a detached checkout, or an issue branch whose own card is named
@@ -117,7 +125,8 @@ def card_to_write(repo: Path, rel: Path) -> Path:
     return Path(".graphhelm") / "cards" / f"issue-{match.group(1)}.json" if match else rel
 
 
-def _changed_card(repo: Path, issue: str | None, base: str | None, others: str | None) -> Path | None:
+def _changed_card(repo: Path, issue: str | None, base: str | None,
+                  others: list[str] | None) -> Path | None:
     """#2735: the one card this checkout adds or changes since the merge base. On an issue-<N>
     branch only issue-<N>.json or issue-<N>-*.json count (an unrelated card is not its card); on a
     detached checkout any card does. None when there are none or several: the caller keeps the
@@ -128,8 +137,8 @@ def _changed_card(repo: Path, issue: str | None, base: str | None, others: str |
     own = re.compile(rf"\.graphhelm/cards/issue-{issue}(?:-[^/]*)?\.json" if issue
                      else r"\.graphhelm/cards/[^/]+\.json")
     try:
-        names = set(_git(repo, "diff", "--name-only", base, "--", ".graphhelm/cards/").split())
-        names |= set((untracked(repo) if others is None else others).split())
+        names = set(_names(repo, "diff", "--name-only", base, "--", ".graphhelm/cards/"))
+        names |= set(untracked(repo) if others is None else others)
     except (subprocess.SubprocessError, OSError):
         return None
     cards = sorted(n for n in names if own.fullmatch(n) and (repo / n).is_file())
@@ -200,6 +209,6 @@ def toplevel(cwd: Path) -> Path:
     return Path(_git(cwd, "rev-parse", "--show-toplevel").strip())
 
 
-def untracked(repo: Path) -> str:
+def untracked(repo: Path) -> list[str]:
     """`git ls-files --others --exclude-standard`: read once per hook run and shared (#1278)."""
-    return _git(repo, "ls-files", "--others", "--exclude-standard")
+    return _names(repo, "ls-files", "--others", "--exclude-standard")

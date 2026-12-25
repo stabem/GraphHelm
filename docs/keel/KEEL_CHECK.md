@@ -333,20 +333,32 @@ worktree. It reads `agent_transcript_path` and judges each checkout where an `Ed
 `MultiEdit` or `NotebookEdit` call changed a file outside docs that is part of that checkout's
 change. The size counted is that of the whole branch change, as on `Stop`.
 
-Each failure lets the author finish, because a subagent that cannot finish is worse than a missed
-check, and review and merge still follow:
+File names are read as git prints them: UTF-8 whatever the locale, and with `-z`, so accents, spaces
+and quotes neither hide a file nor turn the gate off.
+
+Each failure lets the author finish. That direction is chosen on purpose: a subagent that cannot
+finish is worse than a missed check, and review and merge still follow. An exception inside the hook
+also writes one line to stderr, `keel gate: <error type>; this stop was not checked`, which the
+host's hook log shows:
 
 | Failure | What happens |
 |---|---|
 | No `graphhelm` on `PATH` | The check is skipped. A missing card still sends the author back, since that needs no program. |
-| `keel check` fails (exit other than 0 or 2) or passes its 60 s limit, or a `git` call fails | The author finishes. |
+| `keel check` fails (exit other than 0 or 2, a card it cannot parse included) | The author finishes. |
+| `keel check` passes its 60 s limit, a `git` call fails, or the hook raises | The author finishes, with the stderr line. |
 | Payload not JSON, `stop_hook_active` or the transcript path absent | The author finishes. |
 | Transcript missing, unreadable or over 64 MiB | The author finishes. |
-| The hook crashes or cannot start, or passes the host's 80 s limit | The author finishes. |
+| The hook cannot start, or passes the host's 80 s limit | The author finishes. |
 
 Limits:
 
 - An author that changes files only through a shell command is not seen.
+- The host writes the transcript asynchronously, so an edit made just before the stop may not be in
+  it yet.
+- In a session started with `--agent keel:keel-author`, the host's internal agents (prompt
+  suggestions, `/btw`) fire `SubagentStop` under that name too. Not observed.
+- The `SubagentStop` telemetry records a child once, so for an author sent back the recorded stop
+  time is that of its first stop, not of the one that ended it.
 - A host that runs subagents with `SubagentHandback` (Claude Code auto mode) delivers the report
   before `SubagentStop` fires, so its caller may already hold the first report when the gate sends
   the author back. Whether the send-back then reaches the author or changes what the caller gets is

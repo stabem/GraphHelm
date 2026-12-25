@@ -22,7 +22,7 @@ import sys
 
 import re
 
-from keel_stop_hook import (TRIVIAL_LINES, _git, _is_doc, _merge_base, card_path, card_to_write, code_lines_changed,
+from keel_stop_hook import (TRIVIAL_LINES, _git, _names, _is_doc, _merge_base, card_path, card_to_write, code_lines_changed,
                             toplevel, untracked)
 
 TEST_NAME = re.compile(r"(^|/)(tests?/|test_[^/]*$|[^/]*_test\.[^/]+$|[^/]*\.(test|spec)\.[^/]+$)")
@@ -37,8 +37,7 @@ def _in_scope(path: str, scope: list[str]) -> bool:
 
 
 def _changed(repo: Path, base: str) -> list[str]:
-    tracked = _git(repo, "diff", "--name-only", base).splitlines()
-    return tracked + untracked(repo).splitlines()
+    return _names(repo, "diff", "--name-only", base) + untracked(repo)
 
 
 def test_first(repo: Path, relative: str, card_rel: Path | None = None) -> str | None:
@@ -117,7 +116,7 @@ def decide(repo: Path, target: Path, tool_input: dict) -> str | None:
 
 def main() -> int:
     try:
-        payload = json.load(sys.stdin)
+        payload = json.loads(sys.stdin.buffer.read())  # bytes: UTF-8 whatever the locale
         tool_input = payload.get("tool_input") or {}
         path = tool_input.get("file_path")
         if not path:

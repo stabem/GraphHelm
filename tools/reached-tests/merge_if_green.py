@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Merge a pull request only when that exact commit has a green `graphhelm/reached-tests` mark.
+"""Merge a pull request only when that exact commit has a green mark and passes `graphhelm keel check`.
 
-Run it from a checkout of current `main`. Exit 0: this run's merge call merged it. 1: no merge reported.
+The mark is `graphhelm/reached-tests`. Run it from a checkout of current `main`. Exit 0: this run's merge call merged it. 1: no merge reported.
 2: bad arguments. 3: `gh` never answered the merge, so look at the pull request. 4: the pull request was
 already merged when this run asked, or when `gh` read it for the merge, so this run merged nothing.
 
@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pr_mark
@@ -24,9 +25,12 @@ from main_whole_run import NO_WINDOW
 HERE = Path(__file__).resolve().parent
 READ_SECONDS = 30  # for the whole reading part
 MERGE_SECONDS = 120
+KEEL_SECONDS = 180  # for the whole Keel part: the fetch and every `keel check`
+TRIVIAL_LINES = 5  # these two, and `_is_doc`, are the Stop hook's rule for a change that needs no card:
+DOC_SUFFIXES = (".md", ".txt", ".rst")  # plugins/graphhelm/hooks/keel_stop_hook.py
 NOT_MERGED, UNKNOWN, ALREADY_MERGED = 1, 3, 4
 # The marker's own reader, in a child of its own: one limit covers it and everything `gh` starts.
-# The pull request is read last, so that little time is left for it to change before the merge.
+# The pull request is read last, after the mark.
 READER = ("import json, sys; sys.path.insert(0, sys.argv[1]); import pr_mark; "
           "marks = pr_mark.marks_of(sys.argv[2], sys.argv[3]); state = marks[0]['state'] if marks else None; "
           "pull = json.loads(pr_mark.gh('api', f'repos/{sys.argv[2]}/pulls/{sys.argv[4]}')); "
@@ -78,6 +82,98 @@ def asked(github, sha, number):
     return state, pull
 
 
+def _is_doc(path):
+    return path.startswith("docs/") or path.lower().endswith(DOC_SUFFIXES)
+
+
+def keel_refusal(repo, pull, number, head):
+    """Why `graphhelm keel check` does not let `head` merge, or None when it passed on that commit.
+
+    Nothing from the pull request runs: its objects are fetched without writing a ref or touching a
+    checkout, and the check only reads them. RuntimeError, OSError or ValueError when it could not run.
+    """
+    program = shutil.which("graphhelm")
+    if not program:
+        raise RuntimeError("graphhelm was not found on PATH; install it (INSTALL.md), then run this again")
+    deadline = time.monotonic() + KEEL_SECONDS
+    os.environ.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")  # a question would only hang
+
+    def run(*argv):
+        code, out, err = bounded(list(argv), max(deadline - time.monotonic(), 0.001))
+        if code is None:
+            raise RuntimeError(f"{Path(argv[0]).stem} gave no answer within {KEEL_SECONDS:g} seconds: run this again, "
+                               "and if it repeats, run that program by hand to see where it stops")
+        return code, out, err
+
+    def git(*args):
+        code, out, err = run("git", "-C", repo, *args)
+        if code:
+            raise RuntimeError(f"git {args[0]} failed: {err[-200:]}. Check that --repo is a checkout of this repository "
+                               "and that its origin answers, then run this again")
+        return out
+
+    branch = f"refs/heads/{pull['base']['ref']}"
+    # The base as origin has it now, not the pull request's `base.sha`, which does not follow it.
+    base = git("ls-remote", "--exit-code", "origin", branch).split()[0]
+    git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--refmap=",
+        "origin", branch, f"refs/pull/{number}/head")
+    if run("git", "-C", repo, "cat-file", "-e", f"{head}^{{commit}}")[0]:
+        raise RuntimeError(f"{head[:8]} is not in pull request {number} at origin: name the head it has now")
+    by_hand = (f"Save the pull request body as body.md and run `graphhelm --json keel check --diff {base}..{head} "
+               f"--card body.md --body body.md --repo {repo}` to see why; update graphhelm if it lacks the command")
+
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        body = Path(folder, "body.md")
+        body.write_text(pull.get("body") or "", encoding="utf-8")
+
+        def check(*card):
+            code, out, err = run(program, "--json", "keel", "check", "--diff", f"{base}..{head}", *card,
+                                 "--body", str(body), "--repo", repo)
+            try:
+                reply = json.loads(out)
+                return code, reply, reply.get("data") or {}, reply.get("diagnostics") or []
+            except (ValueError, AttributeError):
+                raise RuntimeError(f"keel check ended with {code} and no readable answer: "
+                                   f"{(err or out)[-200:]}. {by_hand}") from None
+
+        changed = 0
+        for line in git("diff", "--numstat", f"{base}...{head}").splitlines():
+            added, removed, path = line.split("\t", 2)
+            if not _is_doc(path):
+                changed += TRIVIAL_LINES + 1 if added == "-" else int(added) + int(removed)
+        if changed <= TRIVIAL_LINES:
+            code, reply, data, diagnostics = check()
+        else:
+            code, reply, data, diagnostics = check("--card", str(body))
+            if code not in (0, 2) and any(row.get("path") == "/card" for row in diagnostics):  # no card in the body
+                # The committed card, picked as the Stop hook picks it (`keel_card.card_path`), read at the head.
+                issue = re.match(r"issue-([0-9]+)(?:-|$)", str((pull.get("head") or {}).get("ref")))
+                named = f".graphhelm/cards/issue-{issue[1]}.json" if issue else None
+                if not named or not git("ls-tree", "--name-only", head, "--", named):
+                    found = git("diff", "--name-only", "--diff-filter=AMR", f"{base}...{head}", "--",
+                                ".graphhelm/cards").splitlines()
+                    if issue:
+                        found = [path for path in found if Path(path).name.startswith(f"issue-{issue[1]}-")]
+                    named = found[0] if len(found) == 1 else None
+                if not named:
+                    return ("no card, and this change needs one. Add `Promise:`, `Scope:` and `Proof:` lines to "
+                            "the pull request body, or commit .graphhelm/cards/issue-<N>.json, then run this again.")
+                card = Path(folder, "card.json")
+                card.write_text(git("show", f"{head}:{named}"), encoding="utf-8")
+                code, reply, data, diagnostics = check("--card", str(card))
+
+    if code == 2:
+        found = [f"{row.get('rule')} {row.get('path') or ''}: {row.get('detail')}"
+                 for row in data.get("findings") or [] if row.get("blocking")]
+        if found:
+            return "`graphhelm keel check` refuses this head:\n  " + "\n  ".join(found)
+    if (code != 0 or reply.get("ok") is not True or data.get("refused") is not False
+            or (data.get("recommendation") or {}).get("head") != head):
+        said = "; ".join(str(row.get("message")) for row in diagnostics)[:400]
+        raise RuntimeError(f"keel check ended with {code} and no pass for this commit: {said}. {by_hand}")
+    return None
+
+
 def shaped(pattern, wanted):
     def check(text):
         if not re.fullmatch(pattern, text):
@@ -107,6 +203,7 @@ def main(argv=None):
     ap.add_argument("--subject", required=True, help="subject of the squash commit")
     ap.add_argument("--body", required=True, help="body of the squash commit")
     ap.add_argument("--github", default="stabem/GraphHelm")
+    ap.add_argument("--repo", default=".", help="the checkout of main it runs from: objects are fetched into it")
     args = ap.parse_args(argv)
     short = args.commit[:8]
     try:
@@ -123,6 +220,12 @@ def main(argv=None):
         named = "no mark" if state is None else state
         step = NEXT.get(state if isinstance(state, str) else None, "Only a `success` mark merges.")
         return refuse(f"{short} has {named} for `{pr_mark.CONTEXT}`. {step.format(pr=args.number)}")
+    try:
+        reason = keel_refusal(args.repo, pull, args.number, args.commit.lower())
+    except (RuntimeError, OSError, ValueError, LookupError, TypeError, AttributeError) as error:
+        return refuse(f"`graphhelm keel check` could not run on {short}: {error}.")
+    if reason:
+        return refuse(reason)
     program = shutil.which("gh")
     if not program:
         return refuse("gh was not found on PATH. Install it, then run this again.")

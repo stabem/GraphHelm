@@ -1,0 +1,12 @@
+{
+  "promise": "keel check judges a diff made only of file renames and file mode changes: it passes when the card names every file involved and refuses with the out-of-scope finding when an old or new path is missing from the card.",
+  "scopePaths": [
+    ".graphhelm/cards/issue-3176-rename.json",
+    "core/policy/src/keel.rs",
+    "core/policy/tests/keel.rs",
+    "apps/cli/tests/keel_check.rs",
+    "docs/keel/KEEL_CHECK.md"
+  ],
+  "exportedSymbols": [],
+  "proof": "cargo test -p graphhelm-policy --test keel proves which header-only diffs are read and which stay unparseable; cargo test -p graphhelm-cli --test cli keel_check proves rename-only and mode-only diffs through the real binary"
+}

@@ -1838,7 +1838,7 @@ fn code_after_a_closing_comment_on_a_slash_line_is_judged() {
         (
             "src/a.rs",
             "keel.rel.no_panic",
-            "fn f() {\n    let q = '\"'; /* why\n\n\n\n\n\n\n\n\n\n\n    // old */ x.unwrap();\n}",
+            "fn f() {\nlet q = '\"'; /* why\na\nb\nc\nd\ne\nf\ng\nh\ni\nj\n// old */ x.unwrap();\n}",
         ),
         (
             "src/a.ts",

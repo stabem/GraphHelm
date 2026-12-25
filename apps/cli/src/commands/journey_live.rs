@@ -2498,6 +2498,29 @@ mod caption_tests {
 
 #[cfg(test)]
 mod launch_tests {
+    /// #3176: with no repository or no commit there is no committed launcher, so nothing is
+    /// isolated, whatever the working copy says. Approve refuses earlier in such a project, so
+    /// only this reaches the case. Cost: two git processes.
+    #[test]
+    fn a_launcher_outside_a_commit_is_not_committed() {
+        let project = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(project.path().join(".graphhelm")).unwrap();
+        std::fs::write(
+            project.path().join(super::FIXTURE_FILE),
+            r#"{"isolated":true}"#,
+        )
+        .unwrap();
+        assert!(super::launcher_isolated(project.path()));
+        assert!(!super::committed_launcher_isolated(project.path()));
+        let init = graphhelm_process::command("git")
+            .args(["init", "-q"])
+            .current_dir(project.path())
+            .status()
+            .unwrap();
+        assert!(init.success());
+        assert!(!super::committed_launcher_isolated(project.path()));
+    }
+
     /// #585: an isolated launch plays the flow on the port it was given, keeping the flow's
     /// scheme, host and path; a base the code cannot rewrite safely is refused, never guessed.
     /// Cost: microseconds.

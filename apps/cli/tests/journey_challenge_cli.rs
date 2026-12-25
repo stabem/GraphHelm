@@ -280,6 +280,15 @@ fn the_refusal_reads_the_launcher_a_sabotage_would_run() {
     commit(root);
     std::fs::write(root.join(LAUNCHER), ISOLATED).unwrap();
     refusal(false);
+
+    // A committed launcher that is not JSON, or larger than is read, is not isolated either.
+    let oversize = format!("{ISOLATED}{}", " ".repeat(64 * 1024));
+    for committed in ["{", &oversize] {
+        std::fs::write(root.join(LAUNCHER), committed).unwrap();
+        commit(root);
+        std::fs::write(root.join(LAUNCHER), ISOLATED).unwrap();
+        refusal(false);
+    }
 }
 
 #[test]

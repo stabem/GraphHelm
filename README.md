@@ -90,7 +90,7 @@ Good to know:
 - **Use GraphHelm when** you need to see that your user flows still work, or to follow several agents.
 - **Use both:** prove the rule, then replay the flow. This is our reading; we have not tested them together.
 
-From both projects' documentation (PDD Kit [0.0.18][p-release], read 2026-12-24); not tested side by side.
+The table comes from both projects' documentation (PDD Kit [0.0.18][p-release], read 2026-12-24). We did not test its rows.
 
 | Topic | PDD Kit | GraphHelm | Goes further |
 | --- | --- | --- | --- |
@@ -98,14 +98,17 @@ From both projects' documentation (PDD Kit [0.0.18][p-release], read 2026-12-24)
 | Formal proof of code | [Lean, Rust, TypeScript, C, C#, Go][p-lang] | [None][g-solver] | PDD Kit |
 | Challenging the rule before use | [You approve the rules][p-approve]; [two reviewer agents check the spec][p-review] | You [approve the journey][g-flow]; [a deliberate break can test that it notices][g-jpd] | PDD Kit |
 | User journeys | [Browser tests][p-proven] and [tools][p-trusted]; no replay of approved journeys found in its README or skills | [Browser, API and CLI journeys][g-jpd], checked per step, with browser screenshots | GraphHelm |
-| Several agents at once | [The progress record is for one person on one machine][p-progress] | [Lanes you can wake, reassign or stop][g-studio] | GraphHelm |
+| Several agents at once | [The progress record is for one person on one machine][p-progress]; no way to wake or reassign agents found in its README, docs or skills | [Lanes you can wake, reassign or stop][g-studio] | GraphHelm |
 | History and resume | [Specs, proofs and reports in the repository][p-report]; [local progress file][p-progress] | [Append-only event history][g-events]; [an earlier run shown next to the new one][g-history] | GraphHelm |
 | Review and merge | [Adversary agents attack the proof][p-adversaries]; [a proof check in CI can block a change][p-ci] | [One independent review][g-review] per pull request; [merge pinned to the reviewed commit][g-merge]; [no hosted CI](#what-works-today) | GraphHelm on process, PDD Kit on CI |
 | Agent hosts | [Ten][p-hosts] | [Claude Code and Codex](#what-works-today) | PDD Kit |
 | Setup | [One-line installer][p-install] | [Command line tool, local server, plugin][g-install] | PDD Kit |
 | Maturity | [Research prototype][p-status] | [Experimental, unfinished](#what-works-today) | Neither: both are early |
 
-**What we measured.** [JPD](docs/jpd/README.md) is GraphHelm's journey method. In a pre-registered test of three small Rust tasks, one run each with one model, plain Claude Code, JPD and PDD Kit scored 44, 45 and 44 of 45 hidden checks: no difference shown. In this unattended setup with a 0.60 USD cap, the PDD Kit runs skipped the proof step, and the JPD runs wrote a journey contract in one of three tasks. [Full results and limits](https://github.com/stabem/GraphHelm/issues/3154#issuecomment-8053405800).
+**What we measured.** [JPD](docs/jpd/README.md) is GraphHelm's journey method. We ran two small rounds of Rust tasks with the rules fixed in advance: one run per task, one model, nobody answering questions. No difference shown.
+
+- **[Round 1](https://github.com/stabem/GraphHelm/issues/3154#issuecomment-8051663861), two tasks:** every JPD and PDD Kit run passed the hidden tests. Both PDD Kit runs also proved properties of their code; one of the two JPD runs wrote a journey contract.
+- **[Round 2](https://github.com/stabem/GraphHelm/issues/3154#issuecomment-8053405800), three tasks, half the cost cap (0.60 USD):** plain Claude Code, JPD and PDD Kit scored 44, 45 and 44 of 45 hidden checks. The PDD Kit runs skipped the proof step, and our setup may have caused that; one of the three JPD runs wrote a journey contract.
 
 [p-release]: https://github.com/githubnext/pdd-kit/releases/tag/0.0.18
 [p-proven]: https://github.com/githubnext/pdd-kit/blob/0.0.18/README.md?plain=1#L111-L116

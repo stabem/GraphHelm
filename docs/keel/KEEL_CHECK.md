@@ -94,6 +94,11 @@ trees). The check overrides the reader's git
 settings for colour, path prefixes, quoting, relative paths, context, algorithm, submodule form and
 rename limit in the diff.
 
+A Rust, TypeScript or JavaScript line that starts with `//` and holds `*/` may close a block comment
+opened above. When the head file shows one open there, the line rules read the code after `*/`. That
+is found by a lexical scan: a `/*` inside a multi-line string or a regular expression can look open,
+so such a later line is then judged as code, and Rust nested block comments are read as one level.
+
 A card may name journeys in an optional `journeys` array (in a markdown card, a `Journeys:` line).
 `keel check` then folds those contracts at the range head; pass `--events <dir> --execution <id>
 --keyring <dir> --key-id <id>` (all four together) to read the run's screen captures, or every

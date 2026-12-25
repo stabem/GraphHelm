@@ -2144,14 +2144,16 @@ class EvalSuites(unittest.TestCase):
 
 
 # Loads each file the way its runner does, runs nothing, and undoes what one load left behind, so
-# that a path or a module added by one file cannot make the next one load.
+# that a path, a module or an environment change from one file cannot reach the next one. A hook
+# test's fence moves the temp folder; kept, it nests once per file until Windows refuses the path.
 LOAD_CHILD = r"""
-import os, runpy, sys
+import os, runpy, sys, tempfile
 root, runner = os.getcwd(), sys.argv[1]
 for path in sys.argv[2:]:
     # A file can end the process while it loads; the last of these lines then names it.
     print("\nLOADING\t" + path, flush=True)
     saved_path, saved_modules = sys.path[:], set(sys.modules)
+    saved_env, saved_tempdir = dict(os.environ), tempfile.tempdir
     problem = None
     try:
         if runner == "unittest":
@@ -2172,6 +2174,9 @@ for path in sys.argv[2:]:
         print("\nNOT-LOADED\t" + path + "\t" + str(problem).strip().splitlines()[-1], flush=True)
     os.chdir(root)
     sys.path[:] = saved_path
+    os.environ.clear()
+    os.environ.update(saved_env)
+    tempfile.tempdir = saved_tempdir
     for name in set(sys.modules) - saved_modules:
         if str(getattr(sys.modules[name], "__file__", None)).startswith(root):
             del sys.modules[name]

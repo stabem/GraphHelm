@@ -15,9 +15,9 @@ Step 5 of the per-task graph (`docs/process/DELIVERY.md` §5). Only the approvin
 - Emits: the squash merge, and the record `task.merged` after reading what landed, signed as
   your own lane: `python tools/task-record/task_record.py --lane <you> merged --issue <N> --pr <P> --merge-sha <sha> --closes <N>...` (exactly the issues the squash closed; leave `--closes` out for a `Refs` PR)
   (from a GraphHelm checkout; token and defaults: `docs/process/DELIVERY.md` "Task records").
-  Record it only after **your own** `gh pr merge` exited 0 without "already merged", and
+  Record it only after **your own** merge command (step 3) exited 0 without "already merged", and
   `gh pr view <N> --json mergeCommit` names the commit you then read. Never chain the record after
-  `gh pr merge` with `&&`: "already merged" (another lane merged first) does not stop the chain, and
+  the merge command with `&&`: "already merged" (another lane merged first) does not stop the chain, and
   a wrong record cannot be retracted. All lanes share one GitHub account, so `mergedBy` cannot
   name the lane (#469).
 
@@ -33,7 +33,9 @@ Step 5 of the per-task graph (`docs/process/DELIVERY.md` §5). Only the approvin
 2. Closing check: the union of closing keywords in the body and commits must equal the intent
    (`ci/closing-keywords.ps1 -Number <N> -Repository <owner/repo> -Closes <issues>` in GraphHelm).
    Use `Refs #N` for an issue that must stay open.
-3. `gh pr merge <N> --squash --match-head-commit <sha>`. Delete the branch unless another PR is
+3. Merge that sha. When the project names its own merge command (in its delivery text, or
+   `mergeCommand` in `.graphhelm/keel-guard.json`), run that one; a project that names none runs
+   `gh pr merge <N> --squash --match-head-commit <sha>`. Delete the branch unless another PR is
    stacked on it (`gh pr list --base <branch> --state open`).
 4. Read what landed: `git log -1 --format=%B origin/main` and `gh issue view` for every closed
    issue. Corrections go in a follow-up comment on the same PR.

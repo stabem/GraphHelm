@@ -54,7 +54,9 @@ Standing limits (a brief does not repeat them):
   name> (blind subagent) · Head: <sha8>`, then `APPROVE`, `APPROVE-WITH-RISK` or `BLOCK`, each
   command with its result, findings, what you did not run. No local path, user name or machine
   detail in public text.
-- Merge only the head you reviewed: `gh pr merge <N> --squash --match-head-commit <sha>`. If
+- Merge only the head you reviewed. When the project names its own merge command (its delivery
+  text, or `mergeCommand` in `.graphhelm/keel-guard.json`), run that one for that sha; otherwise
+  `gh pr merge <N> --squash --match-head-commit <sha>`. If
   GitHub reports a conflict, report it; do not resolve it. Delete the remote branch, read what
   landed, then remove your checkout and temp files.
 - On BLOCK: do not merge, leave your checkout, name each defect with file, line and the input

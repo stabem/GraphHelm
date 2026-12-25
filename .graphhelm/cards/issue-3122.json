@@ -1,0 +1,20 @@
+{
+  "promise": "The merge step text names the command that really merges here.",
+  "scopePaths": [
+    ".graphhelm/cards/issue-3122.json",
+    "keel/KEEL_MERGE.md",
+    "plugins/keel/setup/files/keel/KEEL_MERGE.md",
+    "plugins/keel/skills/keel-merge/SKILL.md",
+    "plugins/keel/agents/keel-reviewer.md",
+    "plugins/keel/setup/known_digests.json",
+    "plugins/keel/.claude-plugin/plugin.json",
+    "plugins/keel/.codex-plugin/plugin.json",
+    "extensions/builtin/graphhelm-development-contracts/skills/merge/SKILL.md",
+    "extensions/builtin/graphhelm-development-contracts/extension.json",
+    "extensions/builtin/graphhelm-development-contracts/.claude-plugin/plugin.json",
+    "extensions/builtin/graphhelm-development-contracts/.codex-plugin/plugin.json",
+    "core/protocols/tests/fixtures/canonical-goldens/graphhelm-development-contracts.json",
+    "tools/reached-tests/plugin-shipped-digests.json"
+  ],
+  "proof": "sync tool leaves no difference; plugin, skill and docs guards; extension validate; canonical_golden"
+}

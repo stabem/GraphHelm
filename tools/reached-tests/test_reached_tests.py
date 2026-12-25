@@ -1048,6 +1048,17 @@ class Reach(unittest.TestCase):
         self.assertEqual(validate, ["extensions/builtin/graphhelm-development-contracts"])
         self.assertEqual(other, [])
 
+    def test_a_development_contracts_change_reaches_its_inventory_test_and_another_package_does_not(self):
+        """#3132: the package's own manifest-digest test was only ever run by name."""
+        repo = Path(__file__).resolve().parents[2]
+        packages = rt.workspace(repo)
+        inventory = ("graphhelm-cli", "cli", "development_package_inventory")
+        for package, reached in (("graphhelm-development-contracts", True), ("graphhelm-jpd", False)):
+            with self.subTest(package=package):
+                whole, single, *_ = rt.reach([f"extensions/builtin/{package}/extension.json"], packages, {}, repo)
+                self.assertEqual(whole, set())
+                self.assertEqual(inventory in single, reached)
+
     def test_an_extension_manifest_change_reaches_the_canonical_golden(self):
         """#1425: a re-pinned extension.json digest turned main red on canonical_golden unseen."""
         _, single, *_ = reach("extensions/builtin/graphhelm-development-contracts/extension.json")

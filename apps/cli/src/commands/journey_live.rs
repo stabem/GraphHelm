@@ -1087,12 +1087,21 @@ pub(super) struct Launched {
 /// (#585: one lane's fixture state leaked into another's preview).
 pub(super) fn launcher_isolated(project: &Path) -> bool {
     let declared = project.join(FIXTURE_FILE);
-    safe_node(&declared)
-        && std::fs::read(&declared)
-            .ok()
-            .filter(|bytes| bytes.len() <= FRAME)
-            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-            .is_some_and(|fixture| fixture["isolated"] == true)
+    safe_node(&declared) && std::fs::read(&declared).is_ok_and(|bytes| asks_isolation(&bytes))
+}
+
+/// [`launcher_isolated`] as the committed `HEAD` has it, which is what a sabotage runs. No
+/// repository, no commit or no committed launcher is not isolated.
+pub(super) fn committed_launcher_isolated(project: &Path) -> bool {
+    let blob = format!("HEAD:./{FIXTURE_FILE}");
+    super::journey::git(project, &["cat-file", "blob", &blob])
+        .is_some_and(|text| asks_isolation(text.as_bytes()))
+}
+
+fn asks_isolation(launcher: &[u8]) -> bool {
+    launcher.len() <= FRAME
+        && serde_json::from_slice::<Value>(launcher)
+            .is_ok_and(|fixture| fixture["isolated"] == true)
 }
 
 /// #2603: the ports the project's launcher asks for, `"ports": {"runtime": N, "app": M}` in

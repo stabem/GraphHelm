@@ -330,6 +330,10 @@ can be sabotaged, and so approved, only when the project declares an isolated la
 {"schema":"graphhelm-journey-fixture/1","script":"launch.sh","isolated":true}
 ```
 
+A sabotage runs the committed `HEAD`, so `approve` reads this file from there too: an uncommitted
+edit changes neither what it asks for nor the reason it gives. Watch and preview read the working
+copy.
+
 The script is called as `up <dir> <runtime port> <app port>` and `down <dir>` and starts its
 own app on those ports ([the launcher](../jpd/README.md)). Without it the preview can still
 pass against the running app, but approve answers `flow.sabotage_missing` at

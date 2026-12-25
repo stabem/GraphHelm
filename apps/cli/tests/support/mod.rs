@@ -208,6 +208,7 @@ pub fn owner_token(project: &std::path::Path) -> String {
         b"
 .graphhelm/*
 !.graphhelm/journeys/
+!.graphhelm/journey-fixture.json
 /.mcp.json
 ",
     );

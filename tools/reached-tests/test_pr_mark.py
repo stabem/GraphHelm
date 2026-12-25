@@ -455,6 +455,33 @@ class PullRequestMarks(unittest.TestCase):
         self.assertEqual(world.marks(second)[-1][0], "success")
         aside = list((world.root / "slots" / "pr-mark").glob("tree-dirty-*"))
         self.assertEqual([(path / "litter.txt").read_text(encoding="utf-8") for path in aside], ["left behind"])
+        self.assertEqual(self.locks(), {"tree": pr_mark.nightly.STANDING_LOCK})  # the aside one is let go
+
+    def locks(self):
+        """{worktree folder name: lock reason} of the locked worktrees of the primary clone."""
+        found, name = {}, None
+        for line in self.world.git(self.world.repo, "worktree", "list", "--porcelain").splitlines():
+            if line.startswith("worktree "):
+                name = Path(line[len("worktree "):]).name
+            elif line.startswith("locked"):
+                found[name] = line[len("locked "):]
+        return found
+
+    def test_the_pass_tree_is_locked_as_standing_when_made_and_when_already_there(self):
+        world = self.world
+        world.pull(1, "green")
+        self.ok(world.mark())
+        self.assertEqual(self.locks(), {"tree": pr_mark.nightly.STANDING_LOCK})
+        tree = world.root / "slots" / "pr-mark" / "tree"
+        world.git(world.repo, "worktree", "unlock", tree)  # as a tree made before the lock existed
+        self.ok(world.mark())  # nothing new to mark
+        self.assertEqual(world.runs(), [world.data["pulls"][0]["headRefOid"]])
+        self.assertEqual(self.locks(), {"tree": pr_mark.nightly.STANDING_LOCK})
+
+    def test_the_merge_sweep_reads_the_same_lock_reason(self):
+        sweep = HERE.parents[1] / "apps" / "cli" / "src" / "commands" / "workspace_merged.rs"
+        self.assertIn(f'const STANDING_LOCK: &str = "{pr_mark.nightly.STANDING_LOCK}";',
+                      sweep.read_text(encoding="utf-8"))
 
     def test_a_marked_head_whose_rerun_was_interrupted_runs_again(self):
         world = self.world

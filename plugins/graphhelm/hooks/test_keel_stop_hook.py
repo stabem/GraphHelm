@@ -680,7 +680,8 @@ class SubagentStopGate(unittest.TestCase):
         # The gate itself, finding the worktree, and reading it.
         for target, error in (("evaluate_subagent", TypeError("boom")),
                               ("toplevel", subprocess.TimeoutExpired("git", 10)),
-                              ("decide", OSError("boom"))):
+                              ("decide", OSError("boom")),
+                              ("_names", subprocess.CalledProcessError(128, "git"))):
             stdin.buffer.seek(0)
             out, err = io.StringIO(), io.StringIO()
             with self.subTest(target):
@@ -690,6 +691,16 @@ class SubagentStopGate(unittest.TestCase):
                     self.assertEqual(keel_stop_hook.main(), 0)
                 self.assertEqual(out.getvalue(), "")
                 self.assertIn(f"keel gate: {type(error).__name__}", err.getvalue())
+
+    def test_a_stop_outside_any_checkout_is_quiet(self):
+        outside = self.tmp / "plain"
+        outside.mkdir()
+        payload = self.payload(cwd=str(outside), hook_event_name="Stop")
+        self.assertIsNone(self.stop(payload, main_gate=True))
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertIsNone(keel_stop_hook.evaluate(payload)[0])
+        self.assertEqual(err.getvalue(), "")
 
 
 if __name__ == "__main__":

@@ -259,6 +259,14 @@ def _note(error: Exception) -> None:
     print(f"keel gate: {type(error).__name__}; this stop was not checked", file=sys.stderr)
 
 
+def _checkout(cwd: Path) -> Path | None:
+    """The work tree holding `cwd`, or None when there is none: the one failure that is not a fault."""
+    try:
+        return toplevel(cwd)
+    except subprocess.CalledProcessError:
+        return None
+
+
 def evaluate(payload: dict, worktree: Path | None = None) -> tuple[str | None, Callable[[], None]]:
     """#1278: the gate for one Stop payload, callable in-process by `stop_hook.py`. Returns the
     block reason (or None) and the recording step to run after the decision is printed.
@@ -267,7 +275,9 @@ def evaluate(payload: dict, worktree: Path | None = None) -> tuple[str | None, C
         return None, lambda: None
     repo = worktree or Path(payload.get("cwd") or os.getcwd())
     try:
-        top = toplevel(repo)
+        top = _checkout(repo)
+        if top is None:
+            return None, lambda: None
         reason = decide(top, payload)
     except (subprocess.SubprocessError, OSError, ValueError) as error:
         _note(error)
@@ -322,14 +332,17 @@ def author_worktrees(transcript: Path) -> list[Path]:
     found: list[Path] = []
     for path in _edited_files(transcript):
         try:
-            top = toplevel(path.parent).resolve()
+            top = _checkout(path.parent)
+            if top is None:
+                continue  # outside any checkout: it names no worktree
+            top = top.resolve()
             if top not in changes:
                 base = _merge_base(top)
                 names = [] if base is None else _names(top, "diff", "--name-only", base) + untracked(top)
                 changes[top] = {os.path.normcase(name) for name in names}
             name = path.resolve().relative_to(top).as_posix()
-        except (subprocess.CalledProcessError, ValueError):
-            continue  # outside any checkout: it names no worktree
+        except ValueError:
+            continue  # not under that checkout
         except (subprocess.SubprocessError, OSError) as error:
             _note(error)
             continue

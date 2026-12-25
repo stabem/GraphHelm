@@ -1,0 +1,121 @@
+# GraphHelm on every pull request: `keel check`, then a replay of the approved journeys.
+# Copy to .github/workflows/graphhelm.yml in YOUR project. Guide: docs/install/CI.md in
+# https://github.com/stabem/GraphHelm
+name: graphhelm
+
+on:
+  pull_request:
+    # `edited`: the card is the pull request body, so a body edit is checked again.
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+env:
+  # The GraphHelm commit that is built and run. No published binary has `journey replay` yet.
+  GRAPHHELM_REV: 1c5e0193efea85d8223ef00ddf6623f7a19e0942
+  # Browser journeys only: a command that starts your app in the background and returns once it
+  # answers on the flow's `base` address. Leave empty for journeys made of commands.
+  APP_START: ""
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  graphhelm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/graphhelm
+          key: graphhelm-${{ runner.os }}-${{ runner.arch }}-${{ env.GRAPHHELM_REV }}
+
+      - name: Build GraphHelm
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal
+          git init -q "$RUNNER_TEMP/graphhelm-source"
+          git -C "$RUNNER_TEMP/graphhelm-source" fetch -q --depth 1 https://github.com/stabem/GraphHelm.git "$GRAPHHELM_REV"
+          git -C "$RUNNER_TEMP/graphhelm-source" checkout -q FETCH_HEAD
+          cargo +1.97.1 install --locked --path "$RUNNER_TEMP/graphhelm-source/apps/cli" --root "$HOME/graphhelm"
+
+      - name: Put GraphHelm on PATH
+        run: echo "$HOME/graphhelm/bin" >> "$GITHUB_PATH"
+
+      - name: Keel check
+        env:
+          # Untrusted text: it reaches the check through a file, never as shell text.
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          body="$RUNNER_TEMP/pr-body.md"
+          printf '%s' "$PR_BODY" | tr -d '\r' > "$body"
+          range="$BASE_SHA..$HEAD_SHA"
+          # Without a card the check only counts. Ask it what this change owes.
+          kind=$({ graphhelm --json keel check --diff "$range" || true; } |
+            python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["cardGuidance"]["kind"])')
+          if [ "$kind" != summary_only ] ||
+             grep -qE '^[[:space:]*#>-]*(Promise|Scope)' "$body" ||
+             git cat-file -e "$BASE_SHA:.graphhelm/keel-guard.json" 2>/dev/null; then
+            status=0
+            graphhelm --json keel check --diff "$range" --card "$body" || status=$?
+            if [ "$status" = 3 ]; then
+              echo "::error::Keel could not read the card. This change needs Promise:, Scope: and Proof: lines in the pull request body."
+            fi
+            exit "$status"
+          fi
+          echo "Docs-only change: no card is needed."
+          graphhelm --json keel check --diff "$range"
+
+      - id: journeys
+        name: List approved journeys
+        run: |
+          graphhelm --json journey flows --project . > "$RUNNER_TEMP/flows.json"
+          python3 -c '
+          import json, sys
+          flows = json.load(open(sys.argv[1], encoding="utf-8"))["data"]["flows"]
+          refused = ["%s (%s)" % (f["id"], f["status"]) for f in flows if f["status"] not in ("approved", "draft")]
+          if refused:
+              sys.exit("journey flows that cannot be replayed: " + ", ".join(refused))
+          for f in flows:
+              if f["status"] == "draft":
+                  print("::warning::journey not approved, so not replayed: " + f["id"], file=sys.stderr)
+              else:
+                  print(f["id"])
+          ' "$RUNNER_TEMP/flows.json" | tr -d '\r' > "$RUNNER_TEMP/approved-journeys"
+          count=$(grep -c . "$RUNNER_TEMP/approved-journeys" || true)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          if [ "$count" = 0 ]; then
+            echo "::notice::Nothing to replay: no approved journey. This run proves no journey."
+            echo "Nothing to replay: no approved journey. This run proves no journey." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Install the browser observer
+        if: steps.journeys.outputs.count != '0'
+        run: |
+          graphhelm setup --install-observer playwright --project . --home "$HOME"
+          cd .graphhelm/toolchain
+          npx playwright install-deps chromium
+
+      - name: Start the app
+        if: steps.journeys.outputs.count != '0' && env.APP_START != ''
+        run: bash -c "$APP_START"
+
+      - name: Replay approved journeys
+        if: steps.journeys.outputs.count != '0'
+        run: |
+          failed=0
+          while read -r id; do
+            echo "Replaying journey $id"
+            graphhelm --json journey replay "$id" --project . < /dev/null || failed=1
+          done < "$RUNNER_TEMP/approved-journeys"
+          exit "$failed"

@@ -1,0 +1,28 @@
+{
+  "promise": "In a project that names its merge command in .graphhelm/keel-guard.json, a Claude Code session is refused a raw merge it types and is told the command to use; when the merge lock is missing, crashes or times out, the merge call is refused and other shell commands run.",
+  "scopePaths": [
+    ".graphhelm/cards/issue-3165.json",
+    ".graphhelm/keel-guard.json",
+    "plugins/keel/hooks/hooks.json",
+    "plugins/keel/hooks/keel_agent_lock.py",
+    "plugins/keel/hooks/keel_protected_paths.py",
+    "plugins/keel/hooks/test_keel_merge_guard.py",
+    "plugins/keel/hooks/test_keel_agent_lock.py",
+    "plugins/graphhelm/hooks/hooks.json",
+    "plugins/graphhelm/hooks/keel_agent_lock.py",
+    "plugins/graphhelm/hooks/keel_protected_paths.py",
+    "plugins/keel/README.md",
+    "docs/process/DELIVERY.md",
+    "docs/DECISION_REGISTER.md",
+    "plugins/keel/.claude-plugin/plugin.json",
+    "plugins/keel/.codex-plugin/plugin.json",
+    "plugins/graphhelm/.claude-plugin/plugin.json",
+    "plugins/graphhelm/.codex-plugin/plugin.json",
+    "plugins/graphhelm/plugin.json",
+    "plugins/graphhelm-codex-hooks/.codex-plugin/plugin.json",
+    "tools/reached-tests/plugin-shipped-digests.json"
+  ],
+  "exportedSymbols": ["merge_command", "typed_merge"],
+  "proof": "python plugins/keel/hooks/test_keel_merge_guard.py runs the hook processes of both hooks.json files with real PreToolUse payloads, with the lock present, removed, raising and hanging; a claude -p run proves the host side of onFailure",
+  "journeys": []
+}

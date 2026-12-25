@@ -2,7 +2,7 @@
 
 Runs on the host's Stop event. It looks at the branch's change against its merge base with the
 default branch. A change in the "summary only" row of the Keel table (docs, or a few changed
-lines) passes. Anything larger needs a card at `.graphhelm/cards/issue-<N>.json` on an issue-<N> branch,
+lines and nothing `code_lines_changed` sizes above that without them: a move, a mode change) passes. Anything larger needs a card at `.graphhelm/cards/issue-<N>.json` on an issue-<N> branch,
 else `.graphhelm/keel-card.json`
 (`schemas/keel-card.schema.json`), and when the `graphhelm` CLI is on PATH the card must pass
 `graphhelm keel check`. The hook blocks once; when the host reports `stop_hook_active` it lets

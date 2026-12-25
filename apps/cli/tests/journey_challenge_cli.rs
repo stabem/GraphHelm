@@ -190,6 +190,29 @@ fn approval_needs_two_sessions_and_a_red_sabotage_run_of_this_content() {
 
     seed_sabotage(root, "checkout", digest(&second));
     assert!(approvable(root), "every record is there");
+
+    // A held record counts only while its description file is the one recorded.
+    let held_file = records(root, "journey-challenged-")
+        .into_iter()
+        .find(|file| std::fs::read_to_string(file).unwrap().contains("qa-two"))
+        .expect("qa-two's challenge file");
+    let recorded = std::fs::read_to_string(&held_file).unwrap();
+    std::fs::write(&held_file, recorded.replace("qa-two", "qa-six")).unwrap();
+    let (_, reply) = approve(root, &token, &[]);
+    assert_eq!(
+        codes(&reply),
+        ["flow.challenge_missing"],
+        "altered: {reply}"
+    );
+    std::fs::remove_file(&held_file).unwrap();
+    let (_, reply) = approve(root, &token, &[]);
+    assert_eq!(
+        codes(&reply),
+        ["flow.challenge_missing"],
+        "removed: {reply}"
+    );
+    std::fs::write(&held_file, recorded).unwrap();
+
     let (ok, reply) = approve(root, &token, &[]);
     assert!(ok, "{reply}");
     assert_eq!(reply["data"]["override"], Value::Null, "{reply}");

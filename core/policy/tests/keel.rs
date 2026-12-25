@@ -605,6 +605,56 @@ fn a_diff_without_a_file_header_is_a_finding_not_a_silent_zero() {
     );
 }
 
+/// Contract (#3176): a diff made only of renames and mode changes has no `+++` line and is still
+/// read, both sides of a rename included. Anything this reader cannot read whole stays refused.
+#[test]
+fn only_whole_rename_and_mode_blocks_are_read_without_a_file_header() {
+    let policy = shipped_policy();
+    let renamed = "diff --git a/src/a b.rs b/lib/c.rs\nsimilarity index 100%\nrename from src/a b.rs\nrename to lib/c.rs\n";
+    let mode = "diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n";
+    let both = "diff --git a/x.sh b/y.sh\nold mode 100644\nnew mode 100755\nsimilarity index 100%\nrename from x.sh\nrename to y.sh\n";
+    let all = [renamed, mode, both].concat();
+    for diff in [renamed, mode, both, &all, &all.replace('\n', "\r\n")] {
+        let c = classify_write(diff, &policy, None, Mode::Full);
+        assert!(!c.refused && c.findings.is_empty(), "{diff:?}: {c:?}");
+    }
+    let report = graphhelm_policy::keel::check(&all, Some((&card(&["src"]), 100)), &policy);
+    let outside: Vec<String> = scope_rules(&report).into_iter().map(|(p, _)| p).collect();
+    assert_eq!(outside, ["lib/c.rs", "run.sh", "x.sh", "y.sh"]);
+    assert!(report.refused);
+
+    let header = "diff --git a/run.sh b/run.sh\n";
+    let refused = [
+        header.to_owned(),
+        "not a diff\n".into(),
+        "rename from a\nrename to b\n".into(),
+        format!("{header}old mode 100644\n"),
+        format!("{header}new mode 100755\n"),
+        format!("{header}old mode 100644\nnew mode 10\n"),
+        format!("{mode}index 1111111..2222222\n"),
+        format!("{mode}trailing words\n"),
+        format!("words\n{mode}"),
+        format!("{mode}{header}"),
+        "diff --git a/a b/b\nsimilarity index 100%\nrename from a\n".into(),
+        "diff --git a/a b/bcd\nsimilarity index 100%\nrename from a\nrename to bc\n".into(),
+        "diff --git a/a b/b\nrename from a\nrename to b\n".into(),
+        "diff --git a/a b/b\nsimilarity index 90%\nrename from a\nrename to b\n".into(),
+        "diff --git a/a b/b\nold mode 100644\nnew mode 100755\n".into(),
+        "diff --git a/a b/b\nsimilarity index 100%\ncopy from a\ncopy to b\n".into(),
+        "diff --git a/i.png b/i.png\nindex 1111111..2222222 100644\nBinary files a/i.png and b/i.png differ\n".into(),
+        "diff --git \"a/q\\ty\" \"b/q\\ty\"\nold mode 100644\nnew mode 100755\n".into(),
+        "diff --git a/a b/\"q\\ty\"\nsimilarity index 100%\nrename from a\nrename to \"q\\ty\"\n".into(),
+        "diff --git a/src/../x b/src/../x\nold mode 100644\nnew mode 100755\n".into(),
+        "diff --git a//etc/x b//etc/x\nold mode 100644\nnew mode 100755\n".into(),
+        "diff --git a/a b/../b\nsimilarity index 100%\nrename from a\nrename to ../b\n".into(),
+    ];
+    for diff in &refused {
+        let c = classify_write(diff, &policy, None, Mode::Full);
+        assert_eq!(rules(&c), ["keel.diff.unparseable"], "{diff:?}");
+        assert!(c.refused, "{diff:?}");
+    }
+}
+
 #[test]
 fn shipped_counts_report_and_only_objective_contracts_refuse() {
     let policy = shipped_policy();

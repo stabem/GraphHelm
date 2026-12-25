@@ -80,7 +80,10 @@ fn sabotage(project: &Path, flow: &str) -> (i32, Value) {
 
 fn commit(project: &Path, message: &str) {
     git(project, &["add", "-A"]);
-    git(project, &["commit", "--quiet", "--no-verify", "-m", message]);
+    git(
+        project,
+        &["commit", "--quiet", "--no-verify", "-m", message],
+    );
 }
 
 fn codes(reply: &Value) -> Vec<&str> {
@@ -191,7 +194,10 @@ fn the_quickstart_example_validates_green_and_its_sabotage_is_caught() {
         assert!(!next.contains("keel test sabotage"), "{next}");
         let (code, report) = sabotage(root, "quickstart");
         assert_eq!(code, 2, "{report}");
-        assert_eq!(report["data"]["baselineCause"], "launcher_not_isolated", "{report}");
+        assert_eq!(
+            report["data"]["baselineCause"], "launcher_not_isolated",
+            "{report}"
+        );
         assert_eq!(
             report["data"]["baselineFailures"][0]["detail"], "preview.launcher_not_isolated",
             "{report}"
@@ -209,7 +215,11 @@ fn the_quickstart_example_validates_green_and_its_sabotage_is_caught() {
     let (_, report) = sabotage(root, "no-such-flow");
     assert!(said(&report).contains("does not exist"), "{report}");
     let later = root.join(".graphhelm/journeys/later.journey.yaml");
-    std::fs::copy(root.join(".graphhelm/journeys/quickstart.journey.yaml"), &later).unwrap();
+    std::fs::copy(
+        root.join(".graphhelm/journeys/quickstart.journey.yaml"),
+        &later,
+    )
+    .unwrap();
     let (_, report) = sabotage(root, "later");
     assert!(said(&report).contains("is not committed"), "{report}");
     std::fs::remove_file(&later).unwrap();

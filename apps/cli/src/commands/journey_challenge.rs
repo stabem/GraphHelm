@@ -268,7 +268,9 @@ pub(crate) fn gate(
         } else {
             (
                 "",
-                format!("{needs}; commit the flow, then run: graphhelm keel test sabotage --repo . --journey {flow} --patch <a patch that breaks the product>"),
+                format!(
+                    "{needs}; commit the flow, then run: graphhelm keel test sabotage --repo . --journey {flow} --patch <a patch that breaks the product>"
+                ),
             )
         };
         missing.push(("flow.sabotage_missing", pointer, next));

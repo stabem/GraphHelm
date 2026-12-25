@@ -2200,6 +2200,7 @@ fn a_catch_that_only_returns_nothing_is_refused_and_a_handled_one_is_not() {
         "/* The old form:\n  try { a(); } catch {\n  return null;\n  }\n*/\nrun();",
         "/* never closed\n  try { a(); } catch { return null; }",
         "class Pending { catch(onError) { return null; } }",
+        "/**\n * why\n * why\n * why\n * why\n * why\n * why\n * why\n * why\n * why\n * try { a(); } catch { return null; }\n */",
     ];
     let mut wrong = Vec::new();
     for (bodies, expected) in [(&refused[..], 1), (&passed[..], 0)] {

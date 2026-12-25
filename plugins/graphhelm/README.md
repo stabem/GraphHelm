@@ -377,6 +377,9 @@ observed lifecycle events; a missing stop never means the child is still working
 `TaskCreated` and `TaskCompleted` hooks separately record the bounded task subject, native task
 id, optional teammate name, and observed task phase. They do not link that task to a subagent id
 or certify that its output was accepted. Task descriptions and transcripts are not uploaded.
+A second `SubagentStop` hook, for a Keel author only, reads that author's transcript on this
+machine and sends it back once when its change has no card or fails `keel check`
+([when it lets the author finish](https://github.com/stabem/GraphHelm/blob/main/docs/keel/KEEL_CHECK.md#the-stop-gate)).
 The `UserPromptSubmit` hook (`hooks/prompt_hook.py`, #1921) is off unless `.graphhelm/team.json`
 sets `"recordOwnerPrompts": true`. Then each prompt in a title-bound lane session is recorded on
 the team execution as a candidate ask (`task.request_recorded`, requestId `candidate-…`, title

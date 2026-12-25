@@ -1,0 +1,19 @@
+{
+  "promise": "A keel-author subagent whose change `graphhelm keel check` refuses, or that has no card where one is needed, is sent back once with the reason before it can finish.",
+  "scopePaths": [
+    ".graphhelm/cards/issue-3166.json",
+    "plugins/graphhelm/hooks/keel_stop_hook.py",
+    "plugins/graphhelm/hooks/hooks.json",
+    "plugins/graphhelm/hooks/test_keel_stop_hook.py",
+    "plugins/graphhelm/README.md",
+    "docs/keel/KEEL_CHECK.md",
+    "plugins/graphhelm/plugin.json",
+    "plugins/graphhelm/.claude-plugin/plugin.json",
+    "plugins/graphhelm/.codex-plugin/plugin.json",
+    "plugins/graphhelm-codex-hooks/.codex-plugin/plugin.json",
+    "tools/reached-tests/plugin-shipped-digests.json"
+  ],
+  "exportedSymbols": ["author_worktrees", "evaluate_subagent"],
+  "proof": "python plugins/graphhelm/hooks/test_keel_stop_hook.py runs the command line hooks.json registers on SubagentStop, with SubagentStop payloads of the documented fields and hand-built transcripts in the observed line shape, against scratch git repositories",
+  "journeys": []
+}

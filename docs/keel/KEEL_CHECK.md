@@ -324,6 +324,37 @@ turn may not end until a card exists at `.graphhelm/keel-card.json` (ignored by 
 `graphhelm` CLI is on `PATH`, that card must also pass `keel check` on `<merge-base>..HEAD`. The
 hook blocks at most once in a row (`stop_hook_active`) and lets the turn end when it cannot run.
 
+`Stop` fires for the main agent only, so the plugin runs the same hook on `SubagentStop` for a Keel
+author (`keel:keel-author`, `graphhelm:keel-author`). No other subagent is matched. A refused author
+is sent back once with the reason; the next stop goes through.
+
+The payload's `cwd` may be the parent's checkout, so the gate does not take it for the author's
+worktree. It reads `agent_transcript_path` and judges each checkout where an `Edit`, `Write`,
+`MultiEdit` or `NotebookEdit` call changed a file outside docs that is part of that checkout's
+change. The size counted is that of the whole branch change, as on `Stop`.
+
+Each failure lets the author finish, because a subagent that cannot finish is worse than a missed
+check, and review and merge still follow:
+
+| Failure | What happens |
+|---|---|
+| No `graphhelm` on `PATH` | The check is skipped. A missing card still sends the author back, since that needs no program. |
+| `keel check` fails (exit other than 0 or 2) or passes its 60 s limit, or a `git` call fails | The author finishes. |
+| Payload not JSON, `stop_hook_active` or the transcript path absent | The author finishes. |
+| Transcript missing, unreadable or over 64 MiB | The author finishes. |
+| The hook crashes or cannot start, or passes the host's 80 s limit | The author finishes. |
+
+Limits:
+
+- An author that changes files only through a shell command is not seen.
+- A host that runs subagents with `SubagentHandback` (Claude Code auto mode) delivers the report
+  before `SubagentStop` fires. The author is still sent back, but its caller may already hold the
+  first report. No real host run of this gate has been observed.
+- It ships with the `graphhelm` plugin. The `keel` plugin alone has no Stop gate, for a subagent or
+  the main agent. Codex runs no hook from it.
+- The transcript line shape is observed on Claude Code, not documented. If it changes, the gate
+  finds no edit and the author finishes.
+
 ## The edit gate
 
 Before the Stop gate, `plugins/graphhelm/hooks/keel_pretool_hook.py` runs on `PreToolUse` for

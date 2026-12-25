@@ -1,0 +1,15 @@
+{
+  "promise": "After a merge, `workspace sweep --merged-branch` leaves the standing worktree of a scheduled job (locked with the reason `graphhelm standing worktree`) alone, ends ok with no extra flag, and still removes review checkouts detached at the same head.",
+  "scopePaths": [
+    ".graphhelm/cards/issue-3158.json",
+    "apps/cli/src/commands/workspace_merged.rs",
+    "apps/cli/tests/workspace_merged_cli.rs",
+    "tools/reached-tests/main_whole_run.py",
+    "tools/reached-tests/pr_mark.py",
+    "tools/reached-tests/register_pr_mark.ps1",
+    "tools/reached-tests/test_pr_mark.py"
+  ],
+  "proof": "cargo +1.97.1 test --locked -p graphhelm-cli --test cli -- --test-threads=2 workspace_merged ; python -B -m pytest -p no:cacheprovider -q tools/reached-tests/test_pr_mark.py tools/reached-tests/test_main_whole_run.py",
+  "exportedSymbols": ["keep_standing"],
+  "journeys": []
+}

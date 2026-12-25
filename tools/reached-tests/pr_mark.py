@@ -276,12 +276,17 @@ def checkout(args, work, number, sha):
         clear_left_locks(tree)
         if nightly.git(tree, "status", "--porcelain"):
             aside = work / f"tree-dirty-{time.time_ns()}"
+            lock = Path(nightly.git(tree, "rev-parse", "--path-format=absolute", "--git-dir")) / "locked"
+            if lock.is_file() and lock.read_text(encoding="utf-8").strip() == nightly.STANDING_LOCK:
+                # Set aside, it serves no pull request any more: unlocked, a cleanup may take it.
+                nightly.git(args.repo, "worktree", "unlock", str(tree))
             nightly.git(args.repo, "worktree", "move", str(tree), str(aside))
             print(f"pr_mark: an earlier run left the tree dirty; set aside as {aside.name}")
     if tree.exists():
         nightly.prepare_tree(args.repo, tree, sha)
     else:  # twice forced takes over this path's own stale record, locked or not; a prune drops others' too
-        nightly.git(args.repo, "worktree", "add", "--force", "--force", "--detach", str(tree), sha)
+        nightly.git(args.repo, "worktree", "add", "--force", "--force", "--lock", "--reason", nightly.STANDING_LOCK,
+                    "--detach", str(tree), sha)
     return tree
 
 
@@ -560,6 +565,9 @@ def main(argv=None):
     moved = False
     try:
         set_damaged_tree_aside(args.repo, work)
+        # Every pass, also one with nothing to mark: a tree made before this lock existed gets it here.
+        if (work / "tree").exists() and not damaged(work / "tree"):
+            nightly.keep_standing(args.repo, work / "tree")
         if args.follow_main and not os.environ.get("MAIN_WHOLE_RUN_REEXEC"):
             moved = follow_main(args)
         if not moved:

@@ -41,6 +41,9 @@ NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 HERE = Path(__file__).resolve().parent
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 SIGNAL_TYPE = "main.whole_run"
+# The lock reason of a worktree that serves every pull request. `workspace sweep --merged-branch` leaves a
+# detached worktree with exactly this reason alone (workspace_merged.rs STANDING_LOCK).
+STANDING_LOCK = "graphhelm standing worktree"
 
 
 class NightlyLock:
@@ -481,11 +484,22 @@ def git(repo, *args):
     return done.stdout.strip()
 
 
+def keep_standing(repo, tree, run_git=git):
+    """Lock `tree` with STANDING_LOCK. A tree already locked, or not a linked worktree, is left as it is."""
+    pointer = Path(tree) / ".git"
+    if not pointer.is_file():
+        return
+    named = pointer.read_text(encoding="utf-8", errors="replace")
+    if named.startswith("gitdir:") and not (Path(tree) / named[len("gitdir:"):].strip() / "locked").exists():
+        run_git(repo, "worktree", "lock", "--reason", STANDING_LOCK, str(tree))
+
+
 def prepare_tree(repo, tree, sha, run_git=git):
     """Put the dedicated worktree on `sha`, detached. A dirty tree is refused, never forced or cleaned."""
     if not Path(tree).exists():
-        run_git(repo, "worktree", "add", "--detach", str(tree), sha)
+        run_git(repo, "worktree", "add", "--lock", "--reason", STANDING_LOCK, "--detach", str(tree), sha)
         return
+    keep_standing(repo, tree, run_git)
     if run_git(tree, "status", "--porcelain"):
         raise RuntimeError(f"{tree} has uncommitted changes; refusing to touch it")
     run_git(tree, "checkout", "--detach", sha)

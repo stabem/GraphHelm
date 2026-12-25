@@ -7,7 +7,8 @@
 //! uncommitted work to `<leftovers>/<PR>/`, then `git worktree remove --force`.
 //!
 //! A worktree git reports as locked is never touched: a harness locks a live session's own
-//! worktree. It is listed under `held` with the lock reason, and the run is not ok (exit 3).
+//! worktree. It is listed under `held` with the lock reason, and the run is not ok (exit 3). A
+//! detached one locked as `STANDING_LOCK` is a scheduled job's, not the PR's: `kept`, and ok.
 //!
 //! One exception: a `--keep-worktree` (a lane's single reused review worktree) is kept and only
 //! moved off the PR to `--base`; its shared target is never named, so it is kept too. Nothing
@@ -24,6 +25,9 @@ use crate::output::Outcome;
 const COMMAND: &str = "workspace.sweep";
 /// A link scan that keeps finding links past this many is refused rather than looped on.
 const MAX_LINKS: usize = 4096;
+/// The lock reason of a worktree that serves every pull request: a scheduled job's own pass tree,
+/// left detached at the last head it worked on (`tools/reached-tests/main_whole_run.py`).
+const STANDING_LOCK: &str = "graphhelm standing worktree";
 
 pub(crate) struct Worktree {
     pub(crate) path: PathBuf,
@@ -295,6 +299,12 @@ pub(crate) fn run(args: &WorkspaceSweepArgs) -> Outcome {
     let mut held = Vec::new();
     for worktree in all.iter().skip(1).filter(|w| selected(w)) {
         if let Some(reason) = &worktree.locked {
+            // Detached at `--head` only because its job last worked there. It is not this
+            // PR's, so it stays and the cleanup is still complete. On the merged branch it is held.
+            if worktree.branch.is_none() && reason == STANDING_LOCK {
+                kept.push(json!({"path": show(&worktree.path), "kept": "standing_worktree"}));
+                continue;
+            }
             // #1459 item 17: a locked worktree may be a live session's; its processes are never
             // stopped and it is never removed. It is reported, and the cleanup is not ok.
             held.push(json!({"path": show(&worktree.path), "reason": reason,

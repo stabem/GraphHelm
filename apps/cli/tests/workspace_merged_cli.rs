@@ -291,3 +291,84 @@ fn workspace_merged_cleanup_holds_a_locked_live_session_worktree() {
         "an incomplete cleanup must exit non-zero: {out:?}"
     );
 }
+
+/// The scheduled marker keeps one worktree for every pull request and leaves it detached at
+/// the last head it marked, which right after a merge is the merged head. It says so with its lock
+/// reason (`tools/reached-tests/main_whole_run.py`), and the merge sweep leaves it alone and ends
+/// ok. A review checkout at the same head still goes, and the reason shields nothing on the branch.
+#[test]
+fn workspace_merged_cleanup_leaves_a_standing_worktree_and_removes_the_review_checkout() {
+    const REASON: &str = "graphhelm standing worktree";
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let base = PathBuf::from(s(&base).trim_start_matches("//?/"));
+    let repo = base.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main", "--object-format=sha1"]);
+    std::fs::write(repo.join("a.txt"), "a\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "init"]);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let standing = base.join("standing");
+    let review = base.join("review");
+    for tree in [&standing, &review] {
+        git(
+            &repo,
+            &["worktree", "add", "-q", "--detach", &s(tree), &head],
+        );
+    }
+    git(
+        &repo,
+        &["worktree", "lock", "--reason", REASON, &s(&standing)],
+    );
+
+    let sweep = |apply: bool| {
+        let mut command = graphhelm_process::command(assert_cmd::cargo::cargo_bin!("graphhelm"));
+        command
+            .args(["--json", "workspace", "sweep"])
+            .args(["--merged-branch", "issue-9-x", "--repo", &s(&repo)])
+            .args(["--pr", "9", "--head", &head, "--base", "main"])
+            .args(["--leftovers", &s(&base.join("leftovers"))]);
+        if apply {
+            command.arg("--apply");
+        }
+        let out = command.output().unwrap();
+        let reply: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        (out.status.code(), reply)
+    };
+    let paths = |rows: &Value| -> Vec<String> {
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["path"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    for apply in [false, true] {
+        let (code, reply) = sweep(apply);
+        assert_eq!(code, Some(0), "apply={apply}: {reply}");
+        assert_eq!(reply["data"]["ok"], true, "apply={apply}: {reply}");
+        assert_eq!(paths(&reply["data"]["removed"]), [s(&review)], "{reply}");
+        assert_eq!(paths(&reply["data"]["kept"]), [s(&standing)], "{reply}");
+        assert_eq!(reply["data"]["held"], serde_json::json!([]), "{reply}");
+        assert_eq!(review.is_dir(), !apply, "apply={apply}: {reply}");
+        assert!(standing.join("a.txt").is_file(), "apply={apply}: {reply}");
+    }
+    assert!(
+        worktree_paths(&repo).contains(&s(&standing)),
+        "the standing worktree was unregistered"
+    );
+    assert_eq!(git(&standing, &["rev-parse", "HEAD"]), head, "it was moved");
+
+    let author = base.join("author");
+    git(
+        &repo,
+        &["worktree", "add", "-q", "-b", "issue-9-x", &s(&author)],
+    );
+    git(
+        &repo,
+        &["worktree", "lock", "--reason", REASON, &s(&author)],
+    );
+    let (code, reply) = sweep(true);
+    assert_eq!(code, Some(3), "{reply}");
+    assert_eq!(paths(&reply["data"]["held"]), [s(&author)], "{reply}");
+}

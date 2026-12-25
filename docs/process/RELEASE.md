@@ -13,8 +13,9 @@ only place that says who cuts one, when and how (#2253).
 
 ## Versions between releases
 
-A plugin pull request that changes shipped files of a plugin release group bumps that group's
-version in every manifest of the group and records the new digest with
+A plugin pull request that changes shipped files of a plugin release group (each package under
+`extensions/builtin/` is one) bumps that group's version in every
+manifest of the group and records the new digest with
 `python tools/reached-tests/plugin_shipped_digest.py --write` (#3006, which reverses the earlier
 "no bump in a plugin pull request" rule: installed plugin caches are keyed by version, so changed
 content under an unchanged version never reached a host). `test_plugin_shipped_digest.py` fails
@@ -36,7 +37,7 @@ still regenerates extension digests and canonical goldens.
    event/schema/API change, or a removed surface). Same version for Cargo and the tag.
 5. Bump each plugin and builtin extension group whose shipped content changed since the tag:
    `python tools/reached-tests/plugin_version_guard.py --base <last tag> --write --release`, then
-   record the digests of the bumped plugin groups:
+   record the digests of the bumped groups:
    `python tools/reached-tests/plugin_shipped_digest.py --write`.
 6. Prove it: `python tools/reached-tests/plugin_version_guard.py --base <last tag> --head HEAD --release`
    passes (every changed group carries one agreeing, higher version), and

@@ -137,9 +137,9 @@ SHA-256, and installs the whole folder (the program needs `extensions/` beside i
 The hash shows that the download is whole. It comes from the same release as the archive, so it does
 not show who made the file: the archives are not signed.
 
-**If it fails**, it says why in one sentence, and a previous install keeps working. Until a release
-with these archives is published it reports that it could not download; build from source then, as
-below. On macOS and other systems it changes nothing: build from source.
+**If it fails**, it says why in one sentence, and a previous install keeps working. It needs release
+1.0.0 or later: the 0.1.x previews use other archive names. When it cannot download one, build from
+source, as below. On macOS and other systems it changes nothing: build from source.
 
 **Update** an install made this way by running the same command again. `graphhelm update` is for
 source builds: it builds from a clone with Cargo. On Windows, close agent sessions that use

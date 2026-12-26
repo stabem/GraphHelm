@@ -142,8 +142,7 @@ with these archives is published it reports that it could not download; build fr
 below. On macOS and other systems it changes nothing: build from source.
 
 **Known limit** ([#3188](https://github.com/stabem/GraphHelm/issues/3188)): a release archive cannot
-yet read its bundled packages, so `graphhelm skills sync` and installing packages with
-`graphhelm setup` need a source build.
+yet read its bundled packages, so `graphhelm skills sync` needs a source build.
 
 **Update** an install made this way by running the same command again. `graphhelm update` is for
 source builds: it builds from a clone with Cargo. On Windows, close agent sessions that use

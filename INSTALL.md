@@ -56,12 +56,12 @@ curl -fsSL https://raw.githubusercontent.com/stabem/GraphHelm/main/install/get.s
 ```
 
 Build from source instead when the command cannot download a release, on any other system, or when
-you will use `graphhelm setup` to install packages or `graphhelm skills sync`: a release archive
-cannot yet do those ([#3188](https://github.com/stabem/GraphHelm/issues/3188)).
+you will copy the Codex skills with `graphhelm skills sync` (step 5, without the plugin
+marketplace): a release archive cannot yet do that
+([#3188](https://github.com/stabem/GraphHelm/issues/3188)).
 
-Install from source so the binary includes the `register-mcp` and `graphhelm-block` setup
-decisions. `cargo install` puts it in `~/.cargo/bin`, a stable path that later registrations can
-point at.
+To build from source (`cargo install` puts the program in `~/.cargo/bin`, a stable path that later
+registrations can point at):
 
 ```sh
 cd <clone>

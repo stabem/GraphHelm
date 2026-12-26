@@ -13,7 +13,6 @@ import subprocess
 import tarfile
 import tempfile
 import threading
-import time
 import unittest
 import uuid
 import zipfile
@@ -32,14 +31,15 @@ class Releases:
 
     def __init__(self):
         self.pages, self.requests = {}, []
+        self.closed, self.released = threading.Event(), []
         owner = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 owner.requests.append(self.path)
                 page = owner.pages.get(self.path)
-                if page == "hang":
-                    time.sleep(8)
+                if page == "hang":  # says nothing until the case is over
+                    owner.released.append(owner.closed.wait(120))
                     return
                 if isinstance(page, tuple):
                     self.send_response(page[0])
@@ -67,6 +67,7 @@ class Releases:
         self.pages[f"/{at}/SHA256SUMS.txt"] = sums.encode()
 
     def close(self):
+        self.closed.set()
         self.server.shutdown()
         self.server.server_close()
 
@@ -199,10 +200,9 @@ class GetSh(Case):
         self.assertNotEqual(code, 0, out)
         self.assertIn("no such release is published", out)
         self.releases.pages[f"/latest/download/{self.NAME}"] = "hang"
-        started = time.monotonic()
         code, out = self.install(GRAPHHELM_DOWNLOAD_TIMEOUT="2")
         self.assertNotEqual(code, 0, out)
-        self.assertLess(time.monotonic() - started, 7)
+        self.assertEqual(self.releases.released, [], "the script waited for the server instead of its deadline")
         self.assertFalse(self.app.exists() or self.launcher.exists())
 
     def test_plain_http_is_refused_off_this_machine_and_as_a_redirect(self):
@@ -397,10 +397,9 @@ class GetPs1(Case):
         self.assertNotEqual(code, 0, out)
         self.assertIn("no such release is published", out)
         self.releases.pages[f"/latest/download/{self.NAME}"] = "hang"
-        started = time.monotonic()
         code, out = self.install(GRAPHHELM_DOWNLOAD_TIMEOUT="2")
         self.assertNotEqual(code, 0, out)
-        self.assertLess(time.monotonic() - started, 7.5)
+        self.assertEqual(self.releases.released, [], "the script waited for the server instead of its deadline")
         self.assertFalse(self.app.exists())
         self.assertIsNone(registry_values(self.key))
 

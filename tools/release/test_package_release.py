@@ -6,6 +6,7 @@ network, no process. The smoke test needs a real GraphHelm build and is exercise
 import contextlib
 import hashlib
 import io
+import json
 import sys
 import tarfile
 import tempfile
@@ -22,7 +23,8 @@ def fixture_repo(root: Path) -> Path:
     for path, text in {
         "LICENSE": "license\n",
         "extensions/builtin/pkg/extension.json": "{}\n",
-        "extensions/releases/adoption.json": '{"version": "1.0.0"}\n',
+        "extensions/releases/adoption.json":
+            '{"version": "1.0.0", "packages": [{"id": "pkg", "path": "../builtin/pkg"}]}\n',
     }.items():
         (repo / path).parent.mkdir(parents=True, exist_ok=True)
         (repo / path).write_text(text, encoding="utf-8")
@@ -70,9 +72,11 @@ class ReleaseArchive(unittest.TestCase):
         out = self.root / f"release-{target}"
         argv = ["--binary", str(binary), "--repo", str(self.repo), "--graph", str(binary),
                 "--target", target, "--out", str(out)]
-        original = pr.smoke
-        pr.smoke = lambda *_: ["smoke skipped in this unit test"]
-        self.addCleanup(setattr, pr, "smoke", original)
+        for seam, stub in (("smoke", lambda *_: ["smoke skipped in this unit test"]),
+                           ("package_report", lambda *_: {"id": "pkg", "version": "2.3.4",
+                                                          "packageDigest": "sha256:abc"})):
+            self.addCleanup(setattr, pr, seam, getattr(pr, seam, None))
+            setattr(pr, seam, stub)
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(pr.main(argv), 0)
         return out
@@ -90,6 +94,17 @@ class ReleaseArchive(unittest.TestCase):
                 self.assertNotEqual(
                     expected.split()[0], hashlib.sha256(b"fixture binary").hexdigest(),
                     "the checksum must cover the archive, not the binary")
+
+    def test_the_archived_bundle_pins_what_the_binary_reports_and_the_checkout_stays_unpinned(self):
+        """#3188: a packaged bundle without `version` and `digest` is refused by the binary."""
+        checked_in = self.repo / "extensions/releases/adoption.json"
+        before = checked_in.read_bytes()
+        out = self.run_main("windows-x86_64", "graphhelm.exe")
+        with zipfile.ZipFile(out / "graphhelm-windows-x86_64.zip") as zipped:
+            bundle = json.loads(zipped.read("graphhelm-windows-x86_64/extensions/releases/adoption.json"))
+        self.assertEqual(bundle, {"version": "1.0.0", "packages": [
+            {"id": "pkg", "path": "../builtin/pkg", "version": "2.3.4", "digest": "sha256:abc"}]})
+        self.assertEqual(checked_in.read_bytes(), before)
 
     def test_a_failed_run_leaves_no_output_directory_behind(self):
         out = self.root / "failed"

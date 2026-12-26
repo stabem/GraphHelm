@@ -11,9 +11,12 @@ adoption loader resolves next to the executable), LICENSE, README.md. Writes the
 `--out`, a one-line SHA256SUMS.txt (LF line ends, `<sha256>  <archive name>`, so `sha256sum -c`
 works on every platform); a release with several archives concatenates those lines into one
 file. Archive member times are not normalised, so a rebuild gives a different archive hash. The
-smoke test extracts into a fresh scratch directory and runs --version, --help,
-`extension validate` on each builtin package and an offline graph validation; any failure fails
-the run. Every child runs hidden (CREATE_NO_WINDOW on Windows).
+staged extensions/releases/adoption.json gets each package's `version` and `digest` as the packaged
+binary reports them (a packaged bundle without both is refused); the checked-in file is not
+written. The smoke test extracts into a fresh scratch directory and runs --version, --help,
+`extension validate` on each builtin package, an offline graph validation and a `skills sync`
+dry run into a scratch home (it reads the pinned bundle); any failure fails the run. Every child
+runs hidden (CREATE_NO_WINDOW on Windows).
 """
 import argparse
 import hashlib
@@ -52,6 +55,28 @@ def stage(binary: Path, repo: Path, root: Path) -> None:
     )
 
 
+def package_report(exe: Path, package: Path) -> dict:
+    """What the packaged binary's `extension validate` says about one package."""
+    done = subprocess.run([str(exe), "--json", "extension", "validate", str(package)],
+                          capture_output=True, text=True, timeout=120, creationflags=NO_WINDOW)
+    if done.returncode != 0:
+        raise SystemExit(f"PIN FAILED: extension validate {package.name} -> {done.returncode}\n"
+                         f"{done.stdout}{done.stderr}")
+    return json.loads(done.stdout)["data"]
+
+
+def pin_packages(root: Path, exe: Path) -> None:
+    """Writes `version` and `digest` into the STAGED release bundle, one pair per package."""
+    manifest = root / "extensions" / "releases" / "adoption.json"
+    release = json.loads(manifest.read_text(encoding="utf-8"))
+    for entry in release["packages"]:
+        report = package_report(exe, Path(os.path.normpath(manifest.parent / entry["path"])))
+        if report["id"] != entry["id"]:
+            raise SystemExit(f"PIN FAILED: {entry['path']} holds {report['id']}, not {entry['id']}")
+        entry.update(version=report["version"], digest=report["packageDigest"])
+    manifest.write_bytes((json.dumps(release, indent=2) + "\n").encode("utf-8"))
+
+
 def archive(root: Path, out: Path, target: str) -> Path:
     name = f"graphhelm-{target}"
     if target.startswith("windows"):
@@ -86,6 +111,8 @@ def smoke(path: Path, example_graph: Path) -> list[str]:
             exe.chmod(0o755)
         work = scratch / "work"
         work.mkdir()
+        home = work / "home"
+        home.mkdir()
         # A graph from the release head's own examples, copied OUT of the tree: offline validation.
         graph = work / example_graph.name
         shutil.copy2(example_graph, graph)
@@ -95,6 +122,8 @@ def smoke(path: Path, example_graph: Path) -> list[str]:
             *([str(exe), "--json", "extension", "validate", str(pkg)]
               for pkg in sorted((root / "extensions" / "builtin").iterdir()) if pkg.is_dir()),
             [str(exe), "--json", "graph", "validate", str(graph)],
+            [str(exe), "--json", "skills", "sync", "--host", "codex", "--home", str(home),
+             "--dry-run"],
         ]
         lines = []
         for argv in steps:
@@ -140,6 +169,7 @@ def main(argv=None) -> int:
         staging = Path(tempfile.mkdtemp(prefix="graphhelm-stage-", dir=args.out.parent))
         try:
             stage(args.binary, args.repo, staging / "root")
+            pin_packages(staging / "root", (staging / "root" / args.binary.name).resolve())
             path = archive(staging / "root", args.out, args.target)
         finally:
             shutil.rmtree(staging, ignore_errors=True)

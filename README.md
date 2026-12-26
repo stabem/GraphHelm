@@ -6,7 +6,7 @@
 
 Instead of trusting an agent that says "done", you replay the user flows the change affects, in a real browser or against your API and command line, and see what happened at each step.
 
-> **Experimental and unfinished.** There is no stable release. Setup is for developers, and commands and interfaces still change. See [what works today](#what-works-today).
+> **Early and unfinished.** The first stable release is [1.0.0](https://github.com/stabem/GraphHelm/releases/tag/v1.0.0). Setup is for developers, and parts of it still change. See [what works today](#what-works-today).
 
 ![GraphHelm Studio: a three-step checkout run whose last step failed, with that page before and after the change side by side](docs/assets/studio-proof.png)
 
@@ -75,7 +75,7 @@ To write and run your first journey, follow the [journeys guide](docs/guides/jou
 
 Good to know:
 
-- The published binaries ([0.1.1 preview](https://github.com/stabem/GraphHelm/releases/tag/v0.1.1), Windows and Ubuntu 24.04 on x86-64) are older than `main`. Build from source to match this page.
+- [One command](INSTALL.md#2-build-and-install-the-cli-to-a-stable-path) installs the published [1.0.0](https://github.com/stabem/GraphHelm/releases/tag/v1.0.0) command line tool on Windows and Ubuntu 24.04, x86-64. The agent plugin and the Studio are separate steps. On macOS, or to match a newer `main`, build from source.
 - GraphHelm runs locally, but the agents and model providers you connect may receive your project's data.
 - The local event history is not encrypted on disk.
 - There is no hosted CI; checks run locally and are listed in each pull request.
@@ -90,7 +90,7 @@ Good to know:
 - **Use GraphHelm when** you need to see that your user flows still work, or to follow several agents.
 - **Use both:** prove the rule, then replay the flow. This is our reading; we have not tested them together.
 
-The table comes from both projects' documentation (PDD Kit [0.0.18][p-release], read 2026-12-24). We did not test its rows.
+The table comes from both projects' documentation (PDD Kit [0.0.18][p-release], read 2026-12-24). We did not test its rows, except GraphHelm's installer.
 
 | Topic | PDD Kit | GraphHelm | Goes further |
 | --- | --- | --- | --- |
@@ -102,8 +102,8 @@ The table comes from both projects' documentation (PDD Kit [0.0.18][p-release], 
 | History and resume | [Specs, proofs and reports in the repository][p-report]; [local progress file][p-progress] | [Append-only event history][g-events]; [an earlier run shown next to the new one][g-history] | GraphHelm |
 | Review and merge | [Adversary agents attack the proof][p-adversaries]; [a proof check in CI can block a change][p-ci] | [One independent review][g-review] per pull request; [merge pinned to the reviewed commit][g-merge]; [no hosted CI](#what-works-today) | GraphHelm on process, PDD Kit on CI |
 | Agent hosts | [Ten][p-hosts] | [Claude Code and Codex](#what-works-today) | PDD Kit |
-| Setup | [One-line installer][p-install] | [Command line tool, local server, plugin][g-install] | PDD Kit |
-| Maturity | [Research prototype][p-status] | [Experimental, unfinished](#what-works-today) | Neither: both are early |
+| Setup | [One-line installer][p-install] for macOS, Linux and Windows; also sets up your agents | [One-line installer][g-observed] for the command line tool, run on Windows and in an Ubuntu container; [plugin and Studio are separate steps][g-install]; macOS builds from source | PDD Kit |
+| Maturity | [Research prototype][p-status] | [First stable release, unfinished](#what-works-today) | Neither: both are early |
 
 **What we measured.** [JPD](docs/jpd/README.md) is GraphHelm's journey method. We ran two small rounds of Rust tasks with the rules fixed in advance: one run per task, one model, nobody answering questions. No difference shown.
 
@@ -132,6 +132,7 @@ The table comes from both projects' documentation (PDD Kit [0.0.18][p-release], 
 [g-review]: keel/KEEL_REVIEW.md
 [g-merge]: keel/KEEL_MERGE.md
 [g-install]: INSTALL.md
+[g-observed]: https://github.com/stabem/GraphHelm/issues/2301#issuecomment-8096744103
 
 ## How the code is organised
 

@@ -51,7 +51,11 @@ still regenerates extension digests and canonical goldens.
    `SHA256SUMS.txt`, built with Rust 1.97.1 and `--locked --release` and smoke-tested from a
    scratch directory outside the tree by
    [`tools/release/package_release.py`](../../tools/release/package_release.py):
-   - Windows: `cargo +1.97.1 build --locked --release -p graphhelm-cli --bin graphhelm`, then
+   - Windows: from a checkout outside your user folder, set `RUSTFLAGS` to
+     `--remap-path-prefix=<user folder>\.cargo=/cargo --remap-path-prefix=<user folder>\.rustup=/rustup`
+     (without it the program carries your user-folder path), run
+     `cargo +1.97.1 build --locked --release -p graphhelm-cli --bin graphhelm`, check that the
+     program does not contain that path, then run
      `python tools/release/package_release.py --binary <target>/release/graphhelm.exe --repo .
      --graph examples/graphs/provider-less-demo.yaml --target windows-x86_64 --out <new dir>`.
    - Ubuntu: [`tools/release/build_ubuntu.sh`](../../tools/release/build_ubuntu.sh) in an

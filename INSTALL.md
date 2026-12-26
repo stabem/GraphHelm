@@ -55,10 +55,7 @@ irm https://raw.githubusercontent.com/stabem/GraphHelm/main/install/get.ps1 | ie
 curl -fsSL https://raw.githubusercontent.com/stabem/GraphHelm/main/install/get.sh | sh
 ```
 
-Build from source instead when the command cannot download a release, on any other system, or when
-you will copy the Codex skills with `graphhelm skills sync` (step 5, without the plugin
-marketplace): a release archive cannot yet do that
-([#3188](https://github.com/stabem/GraphHelm/issues/3188)).
+Build from source instead when the command cannot download a release, or on any other system.
 
 To build from source (`cargo install` puts the program in `~/.cargo/bin`, a stable path that later
 registrations can point at):

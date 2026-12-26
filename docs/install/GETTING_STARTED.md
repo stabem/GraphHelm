@@ -141,9 +141,6 @@ not show who made the file: the archives are not signed.
 with these archives is published it reports that it could not download; build from source then, as
 below. On macOS and other systems it changes nothing: build from source.
 
-**Known limit** ([#3188](https://github.com/stabem/GraphHelm/issues/3188)): a release archive cannot
-yet read its bundled packages, so `graphhelm skills sync` needs a source build.
-
 **Update** an install made this way by running the same command again. `graphhelm update` is for
 source builds: it builds from a clone with Cargo. On Windows, close agent sessions that use
 GraphHelm first.

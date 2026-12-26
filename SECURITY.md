@@ -1,9 +1,10 @@
 # Security policy
 
-GraphHelm is experimental software. Treat the current `main` branch as the supported development
-version. There is no separate stable release line or guaranteed security support period yet.
-Older commits and prerelease tags are not maintained as separate security branches; a fix may be
-available only on a newer `main` commit.
+GraphHelm is early software. The first stable release is
+[1.0.0](https://github.com/stabem/GraphHelm/releases/tag/v1.0.0). Security fixes land on `main`,
+so treat the current `main` branch as the supported version. There is no guaranteed security support
+period yet. Releases, older commits and prerelease tags are not maintained as separate security
+branches; a fix may be available only on a newer `main` commit.
 
 ## Reporting a vulnerability
 

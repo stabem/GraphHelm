@@ -2,7 +2,7 @@
 
 The longer version of the [repository README](../../README.md): how a change moves from a request
 to evidence, what each Studio view shows, what a journey run can and cannot tell you, and how runs
-are compared. GraphHelm is experimental; the README lists
+are compared. GraphHelm is early and unfinished; the README lists
 [what works today](../../README.md#what-works-today).
 
 ## How a change flows

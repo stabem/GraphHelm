@@ -1,6 +1,6 @@
 # Get help with GraphHelm
 
-GraphHelm is experimental and has no paid support or guaranteed response time. The fastest route is to name the exact commit, command or journey, platform, and sanitized result.
+GraphHelm is early software and has no paid support or guaranteed response time. The fastest route is to name the exact commit, command or journey, platform, and sanitized result.
 
 | Need | Route |
 | --- | --- |

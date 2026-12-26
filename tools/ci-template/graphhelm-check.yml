@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 env:
-  # The GraphHelm commit that is built and run. No published binary has `journey replay` yet.
+  # The GraphHelm commit that is built and run. This file does not download a published binary.
   GRAPHHELM_REV: 1c5e0193efea85d8223ef00ddf6623f7a19e0942
   # Browser journeys only: a command that starts your app in the background and returns once it
   # answers on the flow's `base` address. Leave empty for journeys made of commands.

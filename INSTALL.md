@@ -29,7 +29,7 @@ Ask the user for `<project>` if it is not obvious. Never print the contents of `
 Install what is missing. The commands are in
 [`docs/install/GETTING_STARTED.md`](docs/install/GETTING_STARTED.md#prerequisites).
 
-- Rust `1.97.1` with `rustfmt` and `clippy` (the pinned toolchain).
+- Rust `1.97.1` with `rustfmt` and `clippy` (the pinned toolchain), only to build from source.
 - git.
 - Claude Code (`claude`) and/or Codex (`codex`), whichever agent the user runs.
 - Node 22+ and npm, only if the user wants the Studio (optional, not needed below).
@@ -43,6 +43,21 @@ claude --version    # and/or: codex --version
 ```
 
 ## 2. Build and install the CLI to a stable path
+
+Without Rust, one command installs the published program on Windows x86_64 or Ubuntu
+24.04-compatible Linux x86_64 ([what it does](docs/install/GETTING_STARTED.md#1-build-or-install-the-binary)):
+
+```powershell
+irm https://raw.githubusercontent.com/stabem/GraphHelm/main/install/get.ps1 | iex
+```
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/stabem/GraphHelm/main/install/get.sh | sh
+```
+
+Build from source instead when the command cannot download a release, on any other system, or when
+you will use `graphhelm setup` to install packages or `graphhelm skills sync`: a release archive
+cannot yet do those ([#3188](https://github.com/stabem/GraphHelm/issues/3188)).
 
 Install from source so the binary includes the `register-mcp` and `graphhelm-block` setup
 decisions. `cargo install` puts it in `~/.cargo/bin`, a stable path that later registrations can
@@ -62,7 +77,7 @@ cargo +1.97.1 install --locked --path apps/cli
 ```
 
 **Verify:** `graphhelm --version` prints `graphhelm <version>`, and the path it runs from is in
-`~/.cargo/bin` (`command -v graphhelm`, or `(Get-Command graphhelm).Source` on Windows).
+`~/.cargo/bin` (source build), `~/.local/bin` or `%LOCALAPPDATA%\Programs\GraphHelm` (one command) (`command -v graphhelm`, or `(Get-Command graphhelm).Source` on Windows).
 
 ## 3. Provision the project: keys, keyring, token
 

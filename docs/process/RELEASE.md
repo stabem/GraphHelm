@@ -71,6 +71,12 @@ still regenerates extension digests and canonical goldens.
    [`docs/releases/WINDOWS_BINARY.md`](../releases/WINDOWS_BINARY.md) stays for local review.
    A package is not a published or installed release.
 
+10. Publish the GitHub release for the tag as a normal release, **not** a pre-release: the
+    one-command installers ([`install/get.sh`](../../install/get.sh),
+    [`install/get.ps1`](../../install/get.ps1)) download from `releases/latest`, which skips
+    pre-releases. Attach exactly `graphhelm-windows-x86_64.zip`,
+    `graphhelm-ubuntu-24.04-x86_64.tar.gz` and the one `SHA256SUMS.txt` (no version in the names).
+
 ## Proof of a release
 
 - `git rev-parse v<version>^{commit}` equals the merge sha.

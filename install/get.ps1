@@ -101,8 +101,16 @@ function Install-GraphHelm {
     $name = "$stem.zip"
     $parent = Split-Path -Parent $InstallDir
     [void][IO.Directory]::CreateDirectory($parent)
+    # An interrupted run leaves its work folder behind. Its `old` may be the only copy of an
+    # install, so it stays while there is none.
+    foreach ($left in Get-ChildItem -LiteralPath $parent -Directory -Force) {
+        if ($left.Name -cnotmatch '^\.gh-get-[0-9a-f]{8}$' -or ($left.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
+        if ((Test-Path -LiteralPath (Join-Path $left.FullName 'old')) -and -not (Test-Path -LiteralPath $InstallDir)) { continue }
+        try { [IO.Directory]::Delete($left.FullName, $true) }
+        catch { Write-Host "Temporary files were left in $($left.FullName)." }
+    }
     # A short name: the new files are unpacked here, and Windows paths have a length limit.
-    $work = Join-Path $parent ('.gh-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $work = Join-Path $parent ('.gh-get-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
     [void][IO.Directory]::CreateDirectory($work)
     $old = Join-Path $work 'old'
     $new = Join-Path $work 'new'
@@ -148,9 +156,17 @@ function Install-GraphHelm {
         [IO.File]::WriteAllText((Join-Path $new '.graphhelm-install'), '')
 
         if (Test-Path -LiteralPath $InstallDir) {
-            # Windows refuses to move a folder whose program is running; nothing has changed yet.
+            # Windows does move a folder whose program is running, so the move cannot tell: a
+            # running program is one that cannot be opened for writing. Nothing has changed yet.
+            $inUse = "$failed the installed GraphHelm is running or in use; stop it (agent sessions too) and run this command again."
+            $program = Join-Path $InstallDir 'graphhelm.exe'
+            if ([IO.File]::Exists($program)) {
+                try { [IO.File]::Open($program, 'Open', 'ReadWrite', 'ReadWrite, Delete').Close() }
+                catch { throw $inUse }
+            }
+            # Any other open file in the folder makes the move itself fail.
             try { [IO.Directory]::Move($InstallDir, $old) }
-            catch { throw "$failed the installed GraphHelm is in use; close every program using it (agent sessions too) and run this again." }
+            catch { throw $inUse }
         }
         # A virus scanner can hold a file it has just seen, so the move gets a few tries.
         for ($try = 1; ; $try++) {

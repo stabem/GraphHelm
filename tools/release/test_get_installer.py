@@ -242,6 +242,28 @@ class GetSh(Case):
         done = self.shell('PATH="$PATH:$HOME/.local/bin"; export PATH; sh', self.SCRIPT)
         self.assertIn(b"comes earlier on PATH", done.stdout, done.stderr)
 
+    def test_with_profile_editing_off_no_new_terminal_is_promised(self):
+        self.shim("graphhelm", "echo other")
+        self.releases.publish(self.NAME, self.archive())
+        code, out = self.install(GRAPHHELM_NO_MODIFY_PATH="1")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("a new one runs", out)
+        self.assertIn('export PATH="', out)
+        self.assertFalse((self.home / ".profile").exists())
+
+    def test_only_our_own_leftovers_are_removed_and_never_the_only_copy(self):
+        self.releases.publish(self.NAME, self.archive())
+        parent = self.app.parent
+        ours, only_copy = parent / ".graphhelm-get.a1B2c3", parent / ".graphhelm-get.d4E5f6"
+        other = parent / ".graphhelm-get.not-ours"
+        for folder in (ours / "new", only_copy / "old", other):
+            folder.mkdir(parents=True)
+        code, out = self.install()
+        self.assertEqual(code, 0, out)
+        self.assertEqual([ours.exists(), only_copy.exists()], [False, True])
+        self.assertEqual(self.install()[0], 0)
+        self.assertEqual([only_copy.exists(), other.exists()], [False, True])
+
     def test_files_this_installer_did_not_write_are_never_replaced(self):
         self.releases.publish(self.NAME, self.archive())
         for foreign, message in ((self.app / "notes.txt", "did not put there"),
@@ -333,7 +355,7 @@ class GetPs1(Case):
         return (self.app / MARK).read_text()
 
     def leftovers(self):
-        return [p.name for p in self.app.parent.glob(".gh-*")]
+        return [p.name for p in self.app.parent.glob(".gh-get-*")]
 
     def test_iex_installs_keeps_the_path_as_it_was_and_a_second_run_upgrades_without_a_duplicate(self):
         for kind in (winreg.REG_EXPAND_SZ, winreg.REG_SZ):
@@ -382,15 +404,47 @@ class GetPs1(Case):
                 self.assertEqual(self.leftovers(), [])
                 self.assertEqual(list(self.home.rglob("escaped")), [])
 
-    def test_a_program_in_use_is_left_as_it_is(self):
+    def test_a_running_program_is_left_as_it_is(self):
         self.releases.publish(self.NAME, self.archive("one"))
         self.assertEqual(self.install()[0], 0)
         self.releases.publish(self.NAME, self.archive("two"))
-        with (self.app / "graphhelm.exe").open("rb"):
+        self.releases.pages["/running"] = "hang"
+        # The stand-in is curl, so it keeps running for as long as the server says nothing.
+        running = subprocess.Popen([str(self.app / "graphhelm.exe"), "-s", "--max-time", "100",
+                                    f"{self.releases.url}/running"],
+                                   env=self.environment(), creationflags=NO_WINDOW)
+        self.addCleanup(running.wait, 30)
+        self.addCleanup(running.kill)
+        code, out = self.install()
+        self.assertIsNone(running.poll(), "the program stopped, so this run proves nothing")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("is running or in use", out)
+        self.assertEqual((self.installed_mark(), self.leftovers()), ("one", []))
+
+    def test_a_held_file_elsewhere_in_the_install_also_refuses(self):
+        self.releases.publish(self.NAME, self.archive("one"))
+        self.assertEqual(self.install()[0], 0)
+        self.releases.publish(self.NAME, self.archive("two"))
+        with (self.app / MARK).open("rb"):
             code, out = self.install()
         self.assertNotEqual(code, 0, out)
-        self.assertIn("in use", out)
+        self.assertIn("is running or in use", out)
         self.assertEqual((self.installed_mark(), self.leftovers()), ("one", []))
+
+    def test_only_our_own_leftovers_are_removed_and_never_the_only_copy(self):
+        self.releases.publish(self.NAME, self.archive())
+        parent = self.app.parent
+        ours, only_copy = parent / ".gh-get-0a1b2c3d", parent / ".gh-get-4e5f6a7b"
+        others = [parent / ".gh-get-notours", parent / ".gh-0a1b2c3d"]
+        for folder in (ours / "new", only_copy / "old", *others):
+            folder.mkdir(parents=True)
+        code, out = self.install()
+        self.assertEqual(code, 0, out)
+        # There was no install when this run started, so `old` may be all that is left of one.
+        self.assertEqual([ours.exists(), only_copy.exists()], [False, True])
+        self.assertEqual(self.install()[0], 0)
+        self.assertFalse(only_copy.exists())
+        self.assertEqual([folder.exists() for folder in others], [True, True])
 
     def test_a_missing_release_and_a_silent_server_fail_and_install_nothing(self):
         code, out = self.install()

@@ -70,7 +70,6 @@ set_path() {
         say "Another graphhelm comes earlier on PATH and is the one that runs: $first"
       return 0 ;;
   esac
-  [ -z "$first" ] || say "This terminal still runs $first; a new one runs $launcher."
   line='case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac # added by the GraphHelm installer'
   if [ "${GRAPHHELM_NO_MODIFY_PATH:-}" != 1 ]; then
     login=$HOME/.profile
@@ -81,10 +80,12 @@ set_path() {
       */sh | */dash) add_line "$HOME/.profile" && added=1 ;;
     esac
     if [ -n "${added:-}" ]; then
+      [ -z "$first" ] || say "This terminal still runs $first; a new one runs $launcher."
       say "Open a new terminal to use graphhelm."
       return 0
     fi
   fi
+  [ -z "$first" ] || say "graphhelm still runs $first."
   say "Add this line to your shell profile: export PATH=\"$bin:\$PATH\""
 }
 
@@ -127,6 +128,13 @@ main() {
   name=$stem.tar.gz
 
   mkdir -p "$(dirname "$dir")"
+  # An interrupted run leaves its work folder behind. Its `old` may be the only copy of an
+  # install, so it stays while there is none.
+  for left in "$(dirname "$dir")"/.graphhelm-get.[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9]; do
+    [ -d "$left" ] && [ ! -L "$left" ] || continue
+    [ ! -e "$left/old" ] || [ -e "$dir" ] || continue
+    rm -rf "$left" || say "Temporary files were left in $left."
+  done
   work=$(mktemp -d "$(dirname "$dir")/.graphhelm-get.XXXXXX")
   finished=
   placed=

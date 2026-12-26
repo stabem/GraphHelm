@@ -1,0 +1,13 @@
+{
+  "promise": "One command downloads the published graphhelm archive, checks its SHA-256, installs it for the current user and leaves graphhelm --version working in a new terminal, with no Rust, no admin and no manual step; on any other system it changes nothing and says what is supported and how to build from source.",
+  "scopePaths": [
+    ".graphhelm/cards/issue-3187.json",
+    "install/get.sh",
+    "install/get.ps1",
+    "tools/release/test_get_installer.py",
+    "docs/process/RELEASE.md",
+    "docs/install/GETTING_STARTED.md",
+    "INSTALL.md"
+  ],
+  "proof": "python tools/release/test_get_installer.py"
+}

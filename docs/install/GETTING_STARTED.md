@@ -52,7 +52,7 @@ a recipe, not part of the historical executed transcripts cited above.
 
 | | Needed for | Check |
 |---|---|---|
-| Rust `1.97.1` (pinned) with `rustfmt` and `clippy` | building the binary | `cargo +1.97.1 --version` |
+| Rust `1.97.1` (pinned) with `rustfmt` and `clippy` | building the binary (not needed with the one-command install in section 1) | `cargo +1.97.1 --version` |
 | Visual Studio C++ build tools and a Windows SDK (Windows MSVC only) | linking the Windows binary | `where.exe link.exe` |
 | git | the clone, and `init`'s `.gitignore` step | `git --version` |
 | curl (Linux/macOS) | the health and `401` checks in section 3; a bare Ubuntu image does not have it (`sudo apt-get install --yes curl`) | `curl --version` |
@@ -109,49 +109,63 @@ winget install --id OpenJS.NodeJS.LTS --exact --source winget --accept-source-ag
 
 ## 1. Build or install the binary
 
-When 1.0.0 is published, its [release page](https://github.com/stabem/GraphHelm/releases) will list
-Windows and Ubuntu x86-64 CLI archives, avoiding the Rust build. Download the matching archive and
-`SHA256SUMS.txt` from that release. If 1.0.0 is not listed yet, use the source-build steps below. The asset names are `graphhelm-windows-x86_64.zip` and
-`graphhelm-ubuntu-24.04-x86_64.tar.gz`.
+One command installs the published program for your user, with no Rust and no administrator rights.
+It works on Windows x86_64 and on Ubuntu 24.04-compatible Linux x86_64.
 
-On Windows, compare the archive digest with its line in `SHA256SUMS.txt`, then extract and add the
-binary directory to this shell's `PATH`:
+Windows (PowerShell):
 
 ```powershell
-$expected = ((Get-Content .\SHA256SUMS.txt | Where-Object { $_ -match 'graphhelm-windows-x86_64\.zip$' }) -split '\s+')[0]
-$actual = (Get-FileHash .\graphhelm-windows-x86_64.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($actual -ne $expected) { throw "SHA-256 mismatch" }
-Expand-Archive .\graphhelm-windows-x86_64.zip -DestinationPath "$HOME\graphhelm-1.0.0"
-$env:Path = "$HOME\graphhelm-1.0.0\graphhelm-windows-x86_64;$env:Path"
-graphhelm --version
+irm https://raw.githubusercontent.com/stabem/GraphHelm/main/install/get.ps1 | iex
 ```
 
-On Ubuntu, check and extract the archive, then add its binary directory to `PATH`:
+Linux:
 
 ```bash
-sha256sum -c --ignore-missing SHA256SUMS.txt
-mkdir -p "$HOME/.local/graphhelm-1.0.0"
-tar -xzf graphhelm-ubuntu-24.04-x86_64.tar.gz -C "$HOME/.local/graphhelm-1.0.0"
-export PATH="$HOME/.local/graphhelm-1.0.0/graphhelm-ubuntu-24.04-x86_64:$PATH"
-echo 'export PATH="$HOME/.local/graphhelm-1.0.0/graphhelm-ubuntu-24.04-x86_64:$PATH"' >> "$HOME/.profile"
-graphhelm --version
+curl -fsSL https://raw.githubusercontent.com/stabem/GraphHelm/main/install/get.sh | sh
 ```
 
-On Linux, `SHA256SUMS.txt` lists both archives, so `--ignore-missing` skips the one you did not
-download. You still need the repository for this guide's example graphs, Studio, and installation
-assets. On macOS or another platform, build from source using the commands below.
+(`wget -qO-` works in place of `curl -fsSL`.) Then open a new terminal and run `graphhelm --version`.
+
+**What it does.** It downloads the release archive and its `SHA256SUMS.txt` over HTTPS, checks the
+SHA-256, and installs the whole folder (the program needs `extensions/` beside it):
+
+| | Program folder | How it is found |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%\Programs\GraphHelm` | the folder is added to your user `Path` |
+| Linux | `~/.local/share/graphhelm` | `~/.local/bin/graphhelm`; if that folder is not on `PATH`, one marked line goes into your shell profile |
+
+The hash shows that the download is whole. It comes from the same release as the archive, so it does
+not show who made the file: the archives are not signed.
+
+**If it fails**, it says why in one sentence, and a previous install keeps working. Until a release
+with these archives is published it reports that it could not download; build from source then, as
+below. On macOS and other systems it changes nothing: build from source.
+
+**Update** an install made this way by running the same command again. `graphhelm update` is for
+source builds: it builds from a clone with Cargo. On Windows, close agent sessions that use
+GraphHelm first.
+
+**Options.** Set `GRAPHHELM_VERSION` (a release tag), `GRAPHHELM_INSTALL_DIR` or
+`GRAPHHELM_NO_MODIFY_PATH=1` before the command. In PowerShell a downloaded `get.ps1` also takes
+`-Version`, `-InstallDir` and `-NoModifyPath`. In the Linux pipe, set a variable after the `|`:
+`curl ... | GRAPHHELM_NO_MODIFY_PATH=1 sh`.
+
+To remove it, delete the program folder, then the `Path` entry (Windows) or
+`~/.local/bin/graphhelm` and the marked profile line (Linux).
+
+You still need the repository for this guide's example graphs, Studio, and installation assets.
 
 Clone over HTTPS using the command below; a read-only clone needs no GitHub account. SSH cloning
 requires an authenticated key. Contributors need a GitHub account to open issues and pull requests.
-Archive users also need the source clone for the example graphs, Studio, and installation assets;
-they can skip the build command and use the binary extracted above.
+If you used the one-command install, you also need this clone for the example graphs, Studio, and
+installation assets; skip the build command.
 
 ```sh
 git clone https://github.com/stabem/GraphHelm.git
 cd GraphHelm
 ```
 
-To build the CLI from source instead of using an archive:
+To build the CLI from source instead:
 
 ```sh
 cargo +1.97.1 install --locked --path apps/cli
@@ -325,7 +339,8 @@ cd C:\path\to\your-project
 graphhelm studio start
 ```
 
-To update the CLI, run `graphhelm update`. It builds from GraphHelm's private install clone and
+To update a CLI built from source, run `graphhelm update` (a one-command install updates by running
+that command again, section 1). It builds from GraphHelm's private install clone and
 uses a separate build directory. The first update builds from scratch. To use your own clone, pass
 `--source <clone>` or set `GRAPHHELM_SOURCE`; it is fast-forwarded only when clean and on `main`.
 `--keep-local` builds that clone as it is. On Windows, the running executable is restored if the

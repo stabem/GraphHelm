@@ -1001,7 +1001,9 @@ class LaneStopTests(unittest.TestCase):
     def test_a_laneless_scheduled_run_makes_the_board_follow_github(self):
         """#1628: the hidden scheduled run (`--lane graphhelm --adopt-opened`, no lane stopping)
         records, on the disposable Runtime, a merged PR, a closed PR and the forgotten pr_opened
-        of an open PR whose `Closes #N` names an open claim. gh is the fixture; admission is real."""
+        of an open PR whose `Closes #N` names an open claim. gh is the fixture; admission is real.
+        #3199: a PR from another repository, or one whose origin gh did not state, names the same
+        claim first and is never adopted."""
         now = "2026-10-10T00:00:00Z"
         token = self.lane_credential("codex-4")
 
@@ -1025,12 +1027,23 @@ class LaneStopTests(unittest.TestCase):
         states = {9001: {"state": "MERGED", "mergedAt": now, "mergeCommit": {"oid": "a" * 40},
                          "closingIssuesReferences": [{"number": 766}]},
                   9002: {"state": "CLOSED", "mergedAt": None, "body": ""}}
-        open_prs = [{"number": 9003, "headRefOid": "c" * 40, "closingIssuesReferences": [{"number": 768}]},
-                    {"number": 9004, "headRefOid": "d" * 40, "closingIssuesReferences": [{"number": 999}]}]
+        open_prs = [{"number": 8001, "headRefOid": "e" * 40, "closingIssuesReferences": [{"number": 768}],
+                     "isCrossRepository": True},
+                    {"number": 8002, "headRefOid": "f" * 40, "closingIssuesReferences": [{"number": 768}]},
+                    {"number": 9003, "headRefOid": "c" * 40, "closingIssuesReferences": [{"number": 768}],
+                     "isCrossRepository": False},
+                    {"number": 9004, "headRefOid": "d" * 40, "closingIssuesReferences": [{"number": 999}],
+                     "isCrossRepository": False}]
+
+        def gh(argv, **_):  # like the real one, it answers only the fields asked for
+            self.assertEqual(argv[:3], ["gh", "pr", "list"])
+            asked = argv[argv.index("--json") + 1].split(",")
+            rows = [{name: row[name] for name in asked if name in row} for row in open_prs]
+            return subprocess.CompletedProcess(argv, 0, json.dumps(rows), "")
         args = type("Args", (), {"execution": "lane-test", "url": self.url,
                     "token_file": self.env["GRAPHHELM_TOKEN_FILE"], "repo": "stabem/GraphHelm",
                     "lane": "graphhelm", "adopt_opened": True})()
-        with mock.patch.object(tasks_reconcile, "github", side_effect=lambda pr, repo: states[pr]),              mock.patch.object(tasks_reconcile, "github_issue", return_value={"state": "OPEN", "assignees": []}),              mock.patch.object(tasks_reconcile, "github_open_prs", return_value=open_prs):
+        with mock.patch.object(tasks_reconcile, "github", side_effect=lambda pr, repo: states[pr]),              mock.patch.object(tasks_reconcile, "github_issue", return_value={"state": "OPEN", "assignees": []}),              mock.patch.object(tasks_reconcile.subprocess, "run", side_effect=gh):
             result = tasks_reconcile.reconcile(args)
         self.assertEqual((result["merged"], result["closed"], result["adopted"]),
                          ([9001], [9002], {"opened": [9003], "refused": []}))

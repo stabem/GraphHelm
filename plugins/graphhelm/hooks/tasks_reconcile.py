@@ -10,7 +10,8 @@ It also runs with no lane at all (#1628): a hidden scheduled task calls it every
 As `graphhelm` it records merges and closes of every lane's PR, and `--adopt-opened` records the
 `task.pr_opened` a lane forgot for an open PR whose `Closes #N` names that lane's open claim (signed
 with that lane's own credential file; a lane without one is reported, never impersonated with the
-shared token). `--log` appends the reply to a file, for `pythonw` which has no console.
+shared token). A PR from another repository is never adopted (#3199): anyone can write `Closes
+#N` there. `--log` appends the reply to a file, for `pythonw` which has no console.
 
 A write the Runtime answers with an HTTP error costs that record, not the run (#3027): the reply
 lists it under `refused` (kind, taskId, pr, status, code) and the run exits 1 when any is listed.
@@ -279,9 +280,9 @@ def post(base, token, execution, pr, task_id, repo, sha, closes):
 
 
 def github_open_prs(repo):
-    """#1628: the repository's open PRs with their head and the issues their body closes."""
+    """#1628: the repository's open PRs: head, the issues the body closes, and whether it is a fork's."""
     result = subprocess.run(["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "200",
-                             "--json", "number,headRefOid,closingIssuesReferences"],
+                             "--json", "number,headRefOid,closingIssuesReferences,isCrossRepository"],
                             capture_output=True, text=True, encoding="utf-8", timeout=10, check=True, creationflags=NO_WINDOW)
     return json.loads(result.stdout)
 
@@ -304,10 +305,13 @@ def lane_credential(token_file, lane):
 
 def adopt_opened(base, token_file, execution, repo, unopened, prs, report=None):
     """#1628: for each open claim with no `task.pr_opened` (`unopened`: taskId -> lane), the open PR
-    whose `Closes #N` names its issue is recorded as opened, as the claim's lane. Returns
+    whose `Closes #N` names its issue is recorded as opened, as the claim's lane. #3199: only a PR
+    that gh says comes from a branch of this repository, since lanes push nowhere else. Returns
     {"opened": [pr...], "refused": [{"pr", "taskId", "message"}...]}."""
     out = {"opened": [], "refused": []}
     for pr in sorted(prs, key=lambda item: item.get("number", 0)):
+        if pr.get("isCrossRepository") is not False:
+            continue
         number, sha = pr.get("number"), pr.get("headRefOid")
         if type(number) is not int or number < 1 or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha):
             continue

@@ -91,16 +91,20 @@ WRAPPERS = {
     "sudo": frozenset({"-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt", "-C", "--close-from",
                        "-D", "--chdir", "-R", "--chroot", "-T", "--command-timeout", "-U", "--other-user",
                        "-r", "--role", "-t", "--type"}),
-    "env": frozenset({"-u", "--unset", "-C", "--chdir"}),
+    "env": frozenset({"-u", "--unset", "-C", "--chdir", "-a", "--argv0"}),
     "nice": frozenset({"-n", "--adjustment"}),
-    "xargs": frozenset({"-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "-L", "--max-lines", "-n", "--max-args",
-                        "-P", "--max-procs", "-s", "--max-chars"}),
+    "xargs": frozenset({"-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "-L", "-n", "--max-args", "-P", "--max-procs",
+                        "-s", "--max-chars", "--process-slot-var", "-J", "-R", "-S"}),
     "exec": frozenset({"-a"}),
     "time": frozenset({"-f", "--format", "-o", "--output"}),
 }
 HEREDOC = re.compile(r"(?<!<)<<(?![<=])-?\s*[\w\\]")
 ARITHMETIC = re.compile(r"\(\((?:[^()\n]|\([^()\n]*\))*\)\)")  # `(( mask = 1<<3 ))`: a shift, no heredoc
-PS_COMMENT = re.compile(r"(?<![^\s;|&({])(?<!`[\s;|&({])<#")  # inside a word, `a<#` opens no comment
+# Where a PowerShell word ends without a blank: a quoted word or a closed `{...}`; at the start of a command also
+# a variable, its `=`, or a number. A `#` or `<#` there opens a comment; inside a word (`a#`, `a<#`) it does not.
+PS_WORD_END = re.compile(r"""(?:(?:^|(?<!`)[\s;|&(){},]|\$[\w:]+=)(?:"[^"]*"|'[^']*')|\s\}|(?<!\$)\{[^{}]*\}
+                             |(?:^|(?<!`)[\n;|&({])[ \t]*(?:\$[\w:]+(?:[ \t]*[-+*/]?=)?|\d+))$""", re.VERBOSE)
+PS_LOOK_BACK = 200, 40  # characters: to where a quoted word or a block starts, and a variable or a number
 SEPARATORS = re.compile(r"[;|&\n(){}`]+")
 SKIPPED_WORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "command", "nohup"})
 GIT_OPTIONS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace",
@@ -109,6 +113,23 @@ GIT_OPTIONS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--n
 
 def is_keel_agent(agent_type):
     return isinstance(agent_type, str) and agent_type in KEEL_AGENTS
+
+
+def _in_ps_word(text, i, escaped):
+    """True when position `i` of a PowerShell text is inside a word; `escaped` as in `code_text`."""
+    if i == 0 or i == escaped or text[i - 1] in " \t\r\n;|&(){,":
+        return i > 0 and i == escaped
+    back = PS_LOOK_BACK[text[i - 1] not in "\"'}"]
+    return not PS_WORD_END.search(text, max(0, i - back), i)
+
+
+def _escaped_end(text, i, escaped, powershell):
+    """Where the escaped character at `i` ends, or -1 when the pair is only white space: a line that goes on,
+    or in PowerShell a backtick and a blank outside a word."""
+    after = text[i + 1]
+    blank = after in "\r\n" or (powershell and after in " \t" and not text[i - 1:i].isdigit()
+                               and not _in_ps_word(text, i, escaped))
+    return -1 if blank else i + 2
 
 
 def code_text(command, tool):
@@ -132,9 +153,8 @@ def code_text(command, tool):
             continue
         if ch == escape and top in ("code", "dq", "sub", "bt") and i + 1 < n:
             out.append(" " if top != "dq" else "")
+            escaped = _escaped_end(command, i, escaped, tool == "PowerShell")
             i += 2
-            if command[i - 1] not in "\r\n":
-                escaped = i
             continue
         if top == "arith":
             if ch == "(":
@@ -164,10 +184,11 @@ def code_text(command, tool):
             i += 1
             continue
         # code-like: "code", "sub", "bt"
-        if ch == "<" and tool == "PowerShell" and PS_COMMENT.match(command, i):
+        if tool == "PowerShell" and command.startswith("<#", i) and not _in_ps_word(command, i, escaped):
             i = _comment_end(command, i)
             continue
-        if ch == "#" and i != escaped and (not out or out[-1] in " \t\n;|&(") and command[i - 1:i] != "$":
+        if ch == "#" and (not _in_ps_word(command, i, escaped) if tool == "PowerShell" else i != escaped and (
+                not out or out[-1] in " \t\n;|&(") and command[i - 1:i] != "$"):
             while i < n and command[i] != "\n":
                 i += 1
             continue
@@ -225,7 +246,8 @@ def _comment_end(text, i):
 def _takes_next(option, with_value):
     """True when `option` takes the next word as its value: `-n`, `-En`, `--signal`, but not `-n5`."""
     if option.startswith("--"):
-        return option in with_value
+        # A long option may be cut short: `--adj 5`.
+        return len(option) > 2 and any(name.startswith(option) for name in with_value)
     at = next((at for at, letter in enumerate(option) if "-" + letter in with_value), 0)
     return 0 < at == len(option) - 1
 
@@ -360,18 +382,14 @@ def _scan(text, i, closer, level, powershell, found, mark):
                 word.append(ch)
             i += 1
         elif ch == escape and after:
-            if mark:
-                if not quote:
-                    end_word()  # as `code_text` reads an escaped character
-            elif after in "\r\n":
+            escaped = _escaped_end(text, i, escaped, powershell)
+            if escaped < 0 and not (mark and quote):
                 end_word()
-            elif quote and not powershell and after not in '$"\\`':
-                word.append(ch + after)  # a backslash stays inside double quotes: a Windows path
-            else:
-                word.append(after)
+            elif not quote:
+                word.append(mark if mark and after.isspace() else after)
+            elif not mark:  # a backslash stays inside double quotes: a Windows path
+                word.append(after if powershell or after in '$"\\`' else ch + after)
             i += 2
-            if after not in "\r\n":
-                escaped = i
         elif ch == closer and not quote:
             break
         elif ch == "$" and after == "(" and deeper and text[i + 2:i + 3] == "(" and _arithmetic_end(text, i):
@@ -405,9 +423,9 @@ def _scan(text, i, closer, level, powershell, found, mark):
         elif ch in " \t\r":
             end_word()
             i += 1
-        elif ch == "<" and powershell and PS_COMMENT.match(text, i):
+        elif powershell and text.startswith("<#", i) and not _in_ps_word(text, i, escaped):
             i = _comment_end(text, i)
-        elif ch == "#" and i != escaped and not word and not quoted:
+        elif ch == "#" and not (_in_ps_word(text, i, escaped) if powershell else word or quoted):
             end = text.find("\n", i)
             i = end if end >= 0 else n
         elif ch == "<" and after == "<" and not powershell and text[i - 1:i] != "<" and HEREDOC_OPEN.match(text, i):

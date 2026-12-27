@@ -226,6 +226,14 @@ AS_THE_SHELL_READS = (
     ("Bash", "nice -n5 sleep 1", "sleep", False),
     ("Bash", "time -f %e -p sleep 1", "sleep", False),
     ("Bash", "ls | xargs -0 -n 1 git stash push", "stash", False),
+    # An option with an optional value takes none from the next word; an escaped value is still a value.
+    ("Bash", "ls | xargs --max-lines git stash", "stash", False),
+    ("Bash", "ls | xargs --process-slot-var S git stash", "stash", False),
+    ("Bash", "ls | xargs -d \\n git stash", "stash", False),
+    ("Bash", "ls | xargs -d \\; git stash", "stash", False),
+    ("Bash", "nice -n \\5 sleep 1", "sleep", False),
+    ("Bash", "nice --adj 5 sleep 1", "sleep", False),
+    ("Bash", "env -a x git stash", "stash", False),
     ("Bash", "command -v sleep git", None, False),  # looks the names up, runs nothing
     ("Bash", "sudo -E gh pr merge 5", "merge", True),
     ("Bash", "env -i gh pr merge 5", "merge", True),
@@ -243,6 +251,19 @@ AS_THE_SHELL_READS = (
     ("PowerShell", "<# don't #>\ngh pr merge 5", "merge", True),
     ("PowerShell", "echo a<# ; git stash #>", "stash", False),
     ("PowerShell", "echo a` <# ; git stash #>", "stash", False),
+    # In PowerShell a backtick and a blank outside a word is white space, so a comment may follow it.
+    ("PowerShell", "Get-Item a ` # don't\ngit stash", "stash", False),
+    ("PowerShell", "Get-Item a ` # don't\nStart-Sleep 5", "sleep", False),
+    ("PowerShell", "Get-Item a ` # git stash", None, False),
+    ("PowerShell", "Get-Item a ` <# don't #>\ngh pr merge 5", "merge", True),
+    ("PowerShell", "echo a` # ; git stash", "stash", False),
+    ("PowerShell", "echo 1` <# \ngit stash", "stash", False),
+    # There a comment also follows a quoted word, a closed block or a variable that starts the command.
+    ("PowerShell", "echo \"q\"# don't\ngit stash", "stash", False),
+    ("PowerShell", "echo a\"q\"# ; git stash", "stash", False),
+    ("PowerShell", "$v=<# don't #>1\ngit stash", "stash", False),
+    ("PowerShell", "echo $v# ; git stash", "stash", False),
+    ("PowerShell", "if ($a) {ls}# don't\ngit stash", "stash", False),
     # A `#` inside a word, also after an escaped character, starts no comment.
     ("Bash", "# git stash; sleep 5", None, False),
     ("Bash", "# don't\ngit stash", "stash", False),
@@ -296,7 +317,7 @@ class KeelAgentLock(unittest.TestCase):
         self.assertEqual(lock.refusal("git stash \x000\x00", "Bash")[0], "stash")
         self.assertTrue(lock.typed_merge("echo \x001\x00; gh pr merge 5", "Bash"))
         for tool, text in (("Bash", "x <<w\n" * 30000), ("PowerShell", "x @'\n" * 30000), ("Bash", "$(" * 50000),
-                           ("PowerShell", " <#" * 50000), ("Bash", "((" * 50000),
+                           ("PowerShell", " <#" * 50000), ("PowerShell", "a#" * 90000), ("Bash", "((" * 50000),
                            ("Bash", "((" + "(a)" * 50000), ("Bash", "$((" * 50000), ("Bash", "$(('('))" * 22000)):
             with self.subTest(text=text[:10]):  # quadratic reading would not end within the runner's time limit
                 self.assertFalse(lock.typed_merge(text, tool))

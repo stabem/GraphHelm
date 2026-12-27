@@ -85,17 +85,51 @@ MESSAGES = {
 ROLE_PATTERN = "(?:(?:keel|graphhelm):)?(?:" + "|".join(ROLE_NAMES) + ")"
 SESSION_LINE = re.compile(r"Session:[ \t]*([^\n`]*)")
 PLACEHOLDER = re.compile(r"<[^>\n]*>")  # `<your session name>` where the name goes
-TIMEOUT_OPTIONS_WITH_VALUE = frozenset({"-s", "--signal", "-k", "--kill-after"})
+# The commands that run another command, each with its options that take the next word as their value.
+WRAPPERS = {
+    "timeout": frozenset({"-s", "--signal", "-k", "--kill-after"}),
+    "sudo": frozenset({"-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt", "-C", "--close-from",
+                       "-D", "--chdir", "-R", "--chroot", "-T", "--command-timeout", "-U", "--other-user",
+                       "-r", "--role", "-t", "--type"}),
+    "env": frozenset({"-u", "--unset", "-C", "--chdir", "-a", "--argv0"}),
+    "nice": frozenset({"-n", "--adjustment"}),
+    "xargs": frozenset({"-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "-L", "-n", "--max-args", "-P", "--max-procs",
+                        "-s", "--max-chars", "--process-slot-var", "-J", "-R", "-S"}),
+    "exec": frozenset({"-a"}),
+    "time": frozenset({"-f", "--format", "-o", "--output"}),
+}
 HEREDOC = re.compile(r"(?<!<)<<(?![<=])-?\s*[\w\\]")
+ARITHMETIC = re.compile(r"\(\((?:[^()\n]|\([^()\n]*\))*\)\)")  # `(( mask = 1<<3 ))`: a shift, no heredoc
+# Where a PowerShell word ends without a blank: a quoted word or a closed `{...}`; at the start of a command also
+# a variable, its `=`, or a number. A `#` or `<#` there opens a comment; inside a word (`a#`, `a<#`) it does not.
+PS_WORD_END = re.compile(r"""(?:(?:^|(?<!`)[\s;|&(){},]|\$[\w:]+=)(?:"[^"]*"|'[^']*')|\s\}|(?<!\$)\{[^{}]*\}
+                             |(?:^|(?<!`)[\n;|&({])[ \t]*(?:\$[\w:]+(?:[ \t]*[-+*/]?=)?|\d+))$""", re.VERBOSE)
+PS_LOOK_BACK = 200, 40  # characters: to where a quoted word or a block starts, and a variable or a number
 SEPARATORS = re.compile(r"[;|&\n(){}`]+")
-SKIPPED_WORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "time", "command",
-                           "exec", "nohup", "sudo", "env", "nice", "xargs"})
+SKIPPED_WORDS = frozenset({"then", "do", "else", "elif", "if", "while", "until", "!", "command", "nohup"})
 GIT_OPTIONS_WITH_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree", "--namespace",
                                     "--super-prefix", "--config-env", "--attr-source", "--exec-path"})
 
 
 def is_keel_agent(agent_type):
     return isinstance(agent_type, str) and agent_type in KEEL_AGENTS
+
+
+def _in_ps_word(text, i, escaped):
+    """True when position `i` of a PowerShell text is inside a word; `escaped` as in `code_text`."""
+    if i == 0 or i == escaped or text[i - 1] in " \t\r\n;|&(){,":
+        return i > 0 and i == escaped
+    back = PS_LOOK_BACK[text[i - 1] not in "\"'}"]
+    return not PS_WORD_END.search(text, max(0, i - back), i)
+
+
+def _escaped_end(text, i, escaped, powershell):
+    """Where the escaped character at `i` ends, or -1 when the pair is only white space: a line that goes on,
+    or in PowerShell a backtick and a blank outside a word."""
+    after = text[i + 1]
+    blank = after in "\r\n" or (powershell and after in " \t" and not text[i - 1:i].isdigit()
+                               and not _in_ps_word(text, i, escaped))
+    return -1 if blank else i + 2
 
 
 def code_text(command, tool):
@@ -108,7 +142,7 @@ def code_text(command, tool):
     out = []
     stack = ["code"]  # "code", "dq", "sq", "sub", "bt", "arith"
     depth = [0]
-    i, n = 0, len(command)
+    i, n, escaped = 0, len(command), -1  # `escaped`: where reading goes on after an escaped character
     while i < n:
         ch = command[i]
         top = stack[-1]
@@ -119,6 +153,7 @@ def code_text(command, tool):
             continue
         if ch == escape and top in ("code", "dq", "sub", "bt") and i + 1 < n:
             out.append(" " if top != "dq" else "")
+            escaped = _escaped_end(command, i, escaped, tool == "PowerShell")
             i += 2
             continue
         if top == "arith":
@@ -149,7 +184,11 @@ def code_text(command, tool):
             i += 1
             continue
         # code-like: "code", "sub", "bt"
-        if ch == "#" and (not out or out[-1] in " \t\n;|&(") and command[i - 1:i] != "$":
+        if tool == "PowerShell" and command.startswith("<#", i) and not _in_ps_word(command, i, escaped):
+            i = _comment_end(command, i)
+            continue
+        if ch == "#" and (not _in_ps_word(command, i, escaped) if tool == "PowerShell" else i != escaped and (
+                not out or out[-1] in " \t\n;|&(") and command[i - 1:i] != "$"):
             while i < n and command[i] != "\n":
                 i += 1
             continue
@@ -193,17 +232,38 @@ def code_text(command, tool):
     return "".join(out)
 
 
+def _without_shifts(text):
+    """The text with the `<<` of each arithmetic command blanked, so it opens no heredoc."""
+    return ARITHMETIC.sub(lambda found: found[0].replace("<<", "  "), text)
+
+
+def _comment_end(text, i):
+    """The index after the PowerShell block comment at `i`; one without an end runs nothing after it."""
+    end = text.find("#>", i + 2)
+    return end + 2 if end >= 0 else len(text)
+
+
+def _takes_next(option, with_value):
+    """True when `option` takes the next word as its value: `-n`, `-En`, `--signal`, but not `-n5`."""
+    if option.startswith("--"):
+        # A long option may be cut short: `--adj 5`.
+        return len(option) > 2 and any(name.startswith(option) for name in with_value)
+    at = next((at for at, letter in enumerate(option) if "-" + letter in with_value), 0)
+    return 0 < at == len(option) - 1
+
+
 def _without_prefix(words):
-    """The words from the command word on: keywords, assignments and `timeout` are dropped."""
+    """The words from the command word on: keywords, assignments and wrappers with their options are dropped."""
     words = list(words)
     while words:
+        wrapper = _base(words[0]).removesuffix(".exe")
         if words[0] in SKIPPED_WORDS or re.fullmatch(r"[A-Za-z_]\w*=.*", words[0], re.DOTALL):
             words.pop(0)
-        elif _base(words[0]) in ("timeout", "timeout.exe"):
+        elif wrapper in WRAPPERS:
             words.pop(0)
             while words and words[0].startswith("-"):
-                del words[:2 if words[0] in TIMEOUT_OPTIONS_WITH_VALUE else 1]
-            if words:
+                del words[:2 if _takes_next(words[0], WRAPPERS[wrapper]) else 1]
+            if wrapper == "timeout" and words:
                 words.pop(0)  # the duration
         else:
             break
@@ -297,7 +357,7 @@ def _scan(text, i, closer, level, powershell, found, mark):
     escape = "`" if powershell else "\\"
     words, word, heredocs = [], [], []
     quote, quoted, braces = "", False, 0
-    n = len(text)
+    n, escaped = len(text), -1  # `escaped`: where reading goes on after an escaped character
 
     def end_word():
         nonlocal quoted, braces
@@ -322,15 +382,13 @@ def _scan(text, i, closer, level, powershell, found, mark):
                 word.append(ch)
             i += 1
         elif ch == escape and after:
-            if mark:
-                if not quote:
-                    end_word()  # as `code_text` reads an escaped character
-            elif after in "\r\n":
+            escaped = _escaped_end(text, i, escaped, powershell)
+            if escaped < 0 and not (mark and quote):
                 end_word()
-            elif quote and not powershell and after not in '$"\\`':
-                word.append(ch + after)  # a backslash stays inside double quotes: a Windows path
-            else:
-                word.append(after)
+            elif not quote:
+                word.append(mark if mark and after.isspace() else after)
+            elif not mark:  # a backslash stays inside double quotes: a Windows path
+                word.append(after if powershell or after in '$"\\`' else ch + after)
             i += 2
         elif ch == closer and not quote:
             break
@@ -365,7 +423,9 @@ def _scan(text, i, closer, level, powershell, found, mark):
         elif ch in " \t\r":
             end_word()
             i += 1
-        elif ch == "#" and not word and not quoted:
+        elif powershell and text.startswith("<#", i) and not _in_ps_word(text, i, escaped):
+            i = _comment_end(text, i)
+        elif ch == "#" and not (_in_ps_word(text, i, escaped) if powershell else word or quoted):
             end = text.find("\n", i)
             i = end if end >= 0 else n
         elif ch == "<" and after == "<" and not powershell and text[i - 1:i] != "<" and HEREDOC_OPEN.match(text, i):
@@ -403,7 +463,8 @@ def _commands(command, tool, mark=""):
     """The simple commands of a line as word lists, without what stands before the command word."""
     found = []
     if len(command) <= MAX_READ:
-        _scan(command, 0, "", 0, tool == "PowerShell", found, mark)
+        powershell = tool == "PowerShell"
+        _scan(command if powershell else _without_shifts(command), 0, "", 0, powershell, found, mark)
     return [words for words in map(_without_prefix, found) if words]
 
 
@@ -444,7 +505,7 @@ def refusal(command, tool="Bash", may_merge=True):
     code = code_text(command, tool)
     if not may_merge and (RAW_MERGE.search(command) or typed_merge(command, tool)):
         return "merge", MESSAGES["merge"]
-    if tool == "Bash" and HEREDOC.search(code):
+    if tool == "Bash" and HEREDOC.search(_without_shifts(code)):
         return "heredoc", MESSAGES["heredoc"]
     # Two readings, so neither can lose a refusal: the segments of the line, then the parsed commands, which
     # also see into substitutions. Both take a quoted span as `Q`.
@@ -488,7 +549,7 @@ def edit_refusal(tool_input, cwd=None):
     path = tool_input.get("file_path") or tool_input.get("notebook_path")
     if not isinstance(path, str):
         return None
-    norm = "/" + path.replace("\\", "/").lstrip("/")
+    norm = "/" + path.replace("\\", "/").lstrip("/").lower()  # Windows opens the file in any letter case
     if not any("/" + d in norm for d in PROOF_DIRS):
         return None
     target = Path(path.replace("\\", "/"))

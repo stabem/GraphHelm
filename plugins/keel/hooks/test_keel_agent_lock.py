@@ -213,9 +213,67 @@ ADDED = {
     "sleep": ('echo $(sleep 5)', 'timeout $(echo 5) sleep 9', 'echo "$(sleep 5)"',),
     "merge": ('gh -R $(x) pr merge 5',),
 }
+# (tool, command, the rule for an agent that may not merge, `typed_merge`), each as the shell reads it.
+AS_THE_SHELL_READS = (
+    # A wrapper's options, with or without a value, stand before the command it runs.
+    ("Bash", "sudo -E git stash", "stash", False),
+    ("Bash", "sudo -nu root git stash", "stash", False),
+    ("Bash", "sudo -uroot git stash", "stash", False),
+    ("Bash", "sudo --user root git stash", "stash", False),
+    ("Bash", "sudo -u git stash", None, False),  # runs `stash` as the user git
+    ("Bash", "/usr/bin/env -u A B=1 git stash", "stash", False),
+    ("Bash", "nice -n 5 sleep 1", "sleep", False),
+    ("Bash", "nice -n5 sleep 1", "sleep", False),
+    ("Bash", "time -f %e -p sleep 1", "sleep", False),
+    ("Bash", "ls | xargs -0 -n 1 git stash push", "stash", False),
+    ("Bash", "command -v sleep git", None, False),  # looks the names up, runs nothing
+    ("Bash", "sudo -E gh pr merge 5", "merge", True),
+    ("Bash", "env -i gh pr merge 5", "merge", True),
+    # A shift is no heredoc, and what stands after it is still read.
+    ("Bash", "(( mask = 1<<3 ))", None, False),
+    ("Bash", "(( mask = (a + 1)<<n ))\necho \"$(git stash)\"", "stash", False),
+    ("Bash", "((cat <<EOF\nx\nEOF\n); ls)", "heredoc", False),
+    ("Bash", "x=$(<<EOF cat\nx\nEOF\n)", "heredoc", False),
+    ("Bash", "true;((cat <<EOF\nx\nEOF\n); ls)", "heredoc", False),
+    ("Bash", "echo $((1+2)); cat <<EOF\nx\nEOF", "heredoc", False),
+    ("Bash", 'echo "$(echo ((1)); cat <<EOF\nx\nEOF)"', "heredoc", False),
+    # A PowerShell block comment runs nothing and hides nothing; inside a word it is no comment.
+    ("PowerShell", "<#\nStart-Sleep 5\n#>\ngit status", None, False),
+    ("PowerShell", "<# don't #>\ngit stash", "stash", False),
+    ("PowerShell", "<# don't #>\ngh pr merge 5", "merge", True),
+    ("PowerShell", "echo a<# ; git stash #>", "stash", False),
+    ("PowerShell", "echo a` <# ; git stash #>", "stash", False),
+    # A `#` inside a word, also after an escaped character, starts no comment.
+    ("Bash", "# git stash; sleep 5", None, False),
+    ("Bash", "# don't\ngit stash", "stash", False),
+    ("Bash", "echo a#b; gh pr merge 5 --squash", "merge", True),
+    ("Bash", "echo \\a#b; git stash", "stash", False),
+    ("Bash", "echo a\\ #b; gh pr merge 5", "merge", True),
+    ("Bash", "echo a \\\n# don't\ngit stash", "stash", False),
+    # Quotes, escapes and here-strings end where the shell ends them.
+    ("Bash", 'echo "x\\"y"; cat <<EOF\nx\nEOF', "heredoc", False),
+    ("Bash", 'echo "a $(echo "$(sleep 5)") b"', "sleep", False),
+    ("Bash", 'echo \\a"b <<EOF"', None, False),
+    ("Bash", "echo @'\nx'y; gh pr merge 5", "merge", True),
+    ("PowerShell", '$r = @"\nsay "hi\n"@\ngit stash', "stash", False),
+    ("PowerShell", '$r = @"\na "b\n"@\ngh pr merge 5', "merge", True),
+    ("PowerShell", "$(( << cmd\nsleep 5", "sleep", False),
+    # `gh` options that take a value, and a shell told to run a merge.
+    ("Bash", "gh --preview x pr merge 5", "merge", True),
+    ("Bash", "gh api graphql --field query='mutation{mergePullRequest(input:{})}'", "merge", True),
+    ("Bash", "cmd /q /c gh pr merge 5", "merge", True),
+    ("Bash", "gh pr", None, False),
+)
 
 
 class KeelAgentLock(unittest.TestCase):
+    def test_a_command_is_read_as_the_shell_reads_it(self):
+        for tool, command, rule, merges in AS_THE_SHELL_READS:
+            with self.subTest(tool=tool, command=command):
+                found = lock.refusal(command, tool, may_merge=False)
+                self.assertEqual(found and found[0], rule)
+                self.assertIs(lock.typed_merge(command, tool), merges)
+
     def test_no_refusal_is_lost_against_main(self):
         for command, before, after in COMPARED:
             found = [lock.refusal(variant(command), "Bash", may_merge=False) for variant in VARIANTS]
@@ -238,7 +296,8 @@ class KeelAgentLock(unittest.TestCase):
         self.assertEqual(lock.refusal("git stash \x000\x00", "Bash")[0], "stash")
         self.assertTrue(lock.typed_merge("echo \x001\x00; gh pr merge 5", "Bash"))
         for tool, text in (("Bash", "x <<w\n" * 30000), ("PowerShell", "x @'\n" * 30000), ("Bash", "$(" * 50000),
-                           ("Bash", "$((" * 50000), ("Bash", "$(('('))" * 22000)):
+                           ("PowerShell", " <#" * 50000), ("Bash", "((" * 50000),
+                           ("Bash", "((" + "(a)" * 50000), ("Bash", "$((" * 50000), ("Bash", "$(('('))" * 22000)):
             with self.subTest(text=text[:10]):  # quadratic reading would not end within the runner's time limit
                 self.assertFalse(lock.typed_merge(text, tool))
                 lock.refusal(text, tool)
@@ -332,6 +391,8 @@ class KeelAgentLock(unittest.TestCase):
             (jdir / "draft.journey.yaml").write_text("id: d\nstatus: draft\n", encoding="utf-8")
             approved = [".graphhelm/journeys/ok.journey.yaml", ".graphhelm/journeys/ok.json",
                         str(jdir / "ok.journey.yaml")]
+            if os.name == "nt":  # the same file on a disk that ignores letter case
+                approved.append(".GraphHelm/Journeys/ok.journey.yaml")
             open_ = [".graphhelm/journeys/draft.journey.yaml", ".graphhelm/journeys/new.journey.yaml",
                      ".graphhelm/journeys/new.json", "core/graph/src/lib.rs"]
             for tool, key in (("Edit", "file_path"), ("Write", "file_path"), ("MultiEdit", "file_path"),

@@ -1111,7 +1111,9 @@ fn named_file_identity(root: &File, _path: &Path, name: &str) -> Result<FileIden
         return Err(KeyError::Integrity);
     }
     Ok(FileIdentity {
-        first: stat.st_dev,
+        // `dev_t` is `i32` on macOS and `u64` on Linux.
+        #[allow(clippy::unnecessary_cast)]
+        first: stat.st_dev as u64,
         second: stat.st_ino,
     })
 }

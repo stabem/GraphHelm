@@ -6603,7 +6603,9 @@ fn named_file_identity(
         return Err(EventRepositoryError::Integrity);
     }
     Ok(FileIdentity {
-        device: stat.st_dev,
+        // `dev_t` is `i32` on macOS and `u64` on Linux.
+        #[allow(clippy::unnecessary_cast)]
+        device: stat.st_dev as u64,
         file: stat.st_ino,
     })
 }
@@ -6840,7 +6842,9 @@ fn named_child_identity(
         return Err(EventRepositoryError::UnsupportedFormat);
     }
     Ok(FileIdentity {
-        device: stat.st_dev,
+        // `dev_t` is `i32` on macOS and `u64` on Linux.
+        #[allow(clippy::unnecessary_cast)]
+        device: stat.st_dev as u64,
         file: stat.st_ino,
     })
 }

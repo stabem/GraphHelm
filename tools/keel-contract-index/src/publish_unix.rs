@@ -22,7 +22,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const STAGE_MODE: libc::mode_t = 0o700;
-const FILE_MODE: libc::mode_t = 0o600;
+// `openat` takes the mode as a variadic argument, and `mode_t` is only 16 bits wide on macOS.
+const FILE_MODE: libc::c_uint = 0o600;
 const MAX_ANCESTRY_DEPTH: usize = 256;
 static NEXT_STAGE: AtomicU64 = AtomicU64::new(0);
 

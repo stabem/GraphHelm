@@ -30,27 +30,16 @@ impl Root {
             rename_no_replace(&guard, &self.file, to)?;
             guard.sync_all().map_err(|error| failed_io(&error))?;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             use std::os::fd::AsRawFd;
             let old = std::ffi::CString::new(from).map_err(|_| failed())?;
             let new = std::ffi::CString::new(to).map_err(|_| failed())?;
-            // SAFETY: live retained directory and bounded, NUL-terminated relative names.
-            if unsafe {
-                libc::renameat2(
-                    self.file.as_raw_fd(),
-                    old.as_ptr(),
-                    self.file.as_raw_fd(),
-                    new.as_ptr(),
-                    libc::RENAME_NOREPLACE,
-                )
-            } != 0
-            {
-                return Err(failed_io(&std::io::Error::last_os_error()));
-            }
+            let directory = self.file.as_raw_fd();
+            rename_with_flags(directory, &old, directory, &new, RENAME_NO_REPLACE)?;
             self.file.sync_all().map_err(|error| failed_io(&error))?;
         }
-        #[cfg(not(any(windows, target_os = "linux")))]
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
         return Err(failed());
         if crate::apply::digest(&self.source(to)?.read()?) != expected {
             return Err(failed());
@@ -155,7 +144,8 @@ impl Source {
 }
 impl Prepared {
     /// The caller must durably journal `record` before this method. The observer persists the
-    /// Windows detached phase before no-replace publication. Linux performs one atomic exchange.
+    /// Windows detached phase before no-replace publication. Linux and macOS perform one
+    /// atomic exchange.
     pub fn publish(
         mut self,
         boundary: &mut dyn FnMut(PublicationBoundary) -> Result<(), AdoptionError>,
@@ -172,26 +162,21 @@ impl Prepared {
             return Err(failed());
         }
         boundary(PublicationBoundary::Validated)?;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             use std::os::fd::AsRawFd;
             let target =
                 std::ffi::CString::new(self.source.name.as_str()).map_err(|_| unsafe_path())?;
             let candidate = c"candidate";
-            // RENAME_EXCHANGE never destroys the displaced destination. The private directory
+            // The exchange never destroys the displaced destination. The private directory
             // now contains that exact inode, including writes through pre-existing descriptors.
-            if unsafe {
-                libc::renameat2(
-                    self.directory.as_raw_fd(),
-                    candidate.as_ptr(),
-                    self.source.parent.as_raw_fd(),
-                    target.as_ptr(),
-                    libc::RENAME_EXCHANGE,
-                )
-            } != 0
-            {
-                return Err(failed_io(&std::io::Error::last_os_error()));
-            }
+            rename_with_flags(
+                self.directory.as_raw_fd(),
+                candidate,
+                self.source.parent.as_raw_fd(),
+                &target,
+                RENAME_EXCHANGE,
+            )?;
             self.source
                 .parent
                 .sync_all()
@@ -304,8 +289,46 @@ impl Prepared {
         Ok((pins, source, directory))
     }
 }
-fn displaced(directory: &File) -> Result<Option<File>, AdoptionError> {
+#[cfg(target_os = "linux")]
+const RENAME_NO_REPLACE: libc::c_uint = libc::RENAME_NOREPLACE;
+#[cfg(target_os = "linux")]
+const RENAME_EXCHANGE: libc::c_uint = libc::RENAME_EXCHANGE;
+#[cfg(target_os = "macos")]
+const RENAME_NO_REPLACE: libc::c_uint = libc::RENAME_EXCL;
+#[cfg(target_os = "macos")]
+const RENAME_EXCHANGE: libc::c_uint = libc::RENAME_SWAP;
+
+/// One atomic rename relative to retained directories. A filesystem without the requested
+/// guarantee refuses the call, and the refusal is returned: there is no plain-rename fallback.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn rename_with_flags(
+    from_directory: libc::c_int,
+    from: &std::ffi::CStr,
+    to_directory: libc::c_int,
+    to: &std::ffi::CStr,
+    flags: libc::c_uint,
+) -> Result<(), AdoptionError> {
     #[cfg(target_os = "linux")]
+    use libc::renameat2 as rename;
+    #[cfg(target_os = "macos")]
+    use libc::renameatx_np as rename;
+    // SAFETY: the callers retain both directories, and both names are NUL-terminated.
+    if unsafe {
+        rename(
+            from_directory,
+            from.as_ptr(),
+            to_directory,
+            to.as_ptr(),
+            flags,
+        )
+    } != 0
+    {
+        return Err(failed_io(&std::io::Error::last_os_error()));
+    }
+    Ok(())
+}
+fn displaced(directory: &File) -> Result<Option<File>, AdoptionError> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         open_child(directory, "candidate")
     }
@@ -339,7 +362,7 @@ impl GuardRecord {
             return Ok(());
         };
         let found = identity(&displaced)?;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if found == self.candidate_identity {
             if crate::apply::digest(&read_file(&displaced, 1024 * 1024)?) != self.replacement_digest
                 || access(&displaced)? != *candidate_metadata

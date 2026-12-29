@@ -10,10 +10,14 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 mod guarded;
 pub(crate) use guarded::{GuardRecord, PublicationBoundary};
+#[cfg(target_os = "macos")]
+mod security_macos;
 #[cfg(target_os = "linux")]
 mod security_unix;
 #[cfg(windows)]
 mod security_windows;
+#[cfg(target_os = "macos")]
+pub(crate) use security_macos::MacSecurity as Access;
 #[cfg(target_os = "linux")]
 pub(crate) use security_unix::UnixSecurity as Access;
 #[cfg(windows)]
@@ -570,7 +574,7 @@ pub(crate) fn access(file: &File) -> Result<Access, AdoptionError> {
     {
         Access::read(file)
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         Access::from_file(file)
     }

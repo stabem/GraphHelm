@@ -140,8 +140,8 @@ pub enum ProcessTreeError {
     ChildNotSuspended,
 }
 
-/// Output returned by [`run_bounded`] when the contained process completed and cleanup was
-/// observed.
+/// Whether the command succeeded, its stdout and its stderr. [`run_bounded`] returns it when the
+/// tree is gone; [`run_for_answer`] says what it means there.
 pub type BoundedOutput = (bool, String, String);
 
 /// Run a command with one execution deadline and bounded process-tree cleanup.
@@ -149,9 +149,56 @@ pub type BoundedOutput = (bool, String, String);
 /// The execution deadline covers leader observation and both output streams. Cleanup has its own
 /// bounded observer because terminating a Windows job is asynchronous. A cleanup bound is reported
 /// as an error rather than being mistaken for a contained timeout.
+///
+/// `Ok` means the tree is gone, so on a Unix without a subtree sweep (macOS) this always errors.
+/// A caller that only reads the command's answer uses [`run_for_answer`].
 pub fn run_bounded(
+    command: std::process::Command,
+    timeout: std::time::Duration,
+) -> Result<Option<BoundedOutput>, String> {
+    run_until(command, timeout, CleanupNeeded::TreeGone)
+}
+
+/// [`run_bounded`], for a read-only command whose answer is all the caller needs.
+///
+/// The one difference is on a Unix without a subtree sweep (macOS). When the command exited by
+/// itself, both its outputs were read to the end and its process group was signalled, the answer
+/// is returned. **That does not say the tree is gone:** a descendant that left the group may still
+/// be running, and nothing here can see it. A passed deadline and a command killed by a signal
+/// stay errors there. Linux and Windows never report [`TerminationOutcome::SweepUnavailable`], so
+/// there the two functions are the same.
+///
+/// Do not use it before deleting or replacing what a surviving descendant could still hold.
+pub fn run_for_answer(
+    command: std::process::Command,
+    timeout: std::time::Duration,
+) -> Result<Option<BoundedOutput>, String> {
+    run_until(command, timeout, CleanupNeeded::Answer)
+}
+
+/// What a caller needs to be true before it may use a finished command's output.
+#[derive(Clone, Copy)]
+enum CleanupNeeded {
+    TreeGone,
+    Answer,
+}
+
+impl CleanupNeeded {
+    /// `status` is that of a leader that finished before anything here signalled it.
+    fn is_met(self, outcome: &TerminationOutcome, status: std::process::ExitStatus) -> bool {
+        match (self, outcome) {
+            (_, TerminationOutcome::Complete) => true,
+            // No exit code means a signal ended the leader, so its output may be cut short.
+            (Self::Answer, TerminationOutcome::SweepUnavailable) => status.code().is_some(),
+            _ => false,
+        }
+    }
+}
+
+fn run_until(
     mut command: std::process::Command,
     timeout: std::time::Duration,
+    needed: CleanupNeeded,
 ) -> Result<Option<BoundedOutput>, String> {
     configure(&mut command);
     let program = command.get_program().to_string_lossy().into_owned();
@@ -201,8 +248,13 @@ pub fn run_bounded(
                 let out = read_to_deadline(&readers[0]);
                 let err = out.as_ref().and_then(|_| read_to_deadline(&readers[1]));
                 if let (Some(out), Some(err)) = (out, err) {
-                    let succeeded = cleanup_bounded(&mut child, &mut group, true)?;
-                    return Ok(Some((succeeded, out, err)));
+                    let leader_already_exited = true;
+                    let (status, outcome) =
+                        kill_and_reap(&mut child, &mut group, leader_already_exited)?;
+                    if !needed.is_met(&outcome, status) {
+                        return Err(inconclusive(&outcome));
+                    }
+                    return Ok(Some((status.success(), out, err)));
                 }
                 cleanup_bounded(&mut child, &mut group, true)?;
                 return Ok(None);
@@ -231,14 +283,26 @@ fn cleanup_bounded(
     child: &mut std::process::Child,
     group: &mut ProcessGroup,
     leader_already_exited: bool,
-) -> Result<bool, String> {
+) -> Result<(), String> {
+    match kill_and_reap(child, group, leader_already_exited)? {
+        (_, TerminationOutcome::Complete) => Ok(()),
+        (_, other) => Err(inconclusive(&other)),
+    }
+}
+
+fn inconclusive(outcome: &TerminationOutcome) -> String {
+    format!("process-tree cleanup inconclusive: {outcome:?}")
+}
+
+fn kill_and_reap(
+    child: &mut std::process::Child,
+    group: &mut ProcessGroup,
+    leader_already_exited: bool,
+) -> Result<(std::process::ExitStatus, TerminationOutcome), String> {
     let outcome = terminate_with_allowance(child.id(), *group, CLEANUP_FINISHING);
     close(group);
-    let succeeded = reap_bounded(child, leader_already_exited)?;
-    match outcome {
-        TerminationOutcome::Complete => Ok(succeeded),
-        other => Err(format!("process-tree cleanup inconclusive: {other:?}")),
-    }
+    let status = reap_bounded(child, leader_already_exited)?;
+    Ok((status, outcome))
 }
 
 // A local reap allowance, separate from execution and tree termination. The staged #549
@@ -252,14 +316,13 @@ const REAP_CEILING: std::time::Duration = std::time::Duration::from_secs(5);
 fn reap_bounded(
     child: &mut std::process::Child,
     leader_already_exited: bool,
-) -> Result<bool, String> {
+) -> Result<std::process::ExitStatus, String> {
     #[cfg(not(windows))]
     let _ = leader_already_exited;
     #[cfg(windows)]
     if leader_already_exited {
         return child
             .wait()
-            .map(|status| status.success())
             .map_err(|error| format!("reaping cargo failed: {error}"));
     }
     let deadline = std::time::Instant::now() + REAP_CEILING;
@@ -268,12 +331,10 @@ fn reap_bounded(
             #[cfg(unix)]
             return child
                 .wait()
-                .map(|status| status.success())
                 .map_err(|error| format!("reaping cargo failed: {error}"));
             #[cfg(windows)]
             return child
                 .wait()
-                .map(|status| status.success())
                 .map_err(|error| format!("reaping cargo failed: {error}"));
         }
         if std::time::Instant::now() >= deadline {
@@ -2473,7 +2534,7 @@ mod tests {
                 .unwrap();
             let started = Instant::now();
             child.stdin.take().unwrap().write_all(&[1]).unwrap();
-            let result = super::reap_bounded(&mut child, false);
+            let result = super::reap_bounded(&mut child, false).map(|status| status.success());
             let elapsed = started.elapsed();
             // Always clean up before asserting, including on the old implementation's RED.
             let _ = child.kill();

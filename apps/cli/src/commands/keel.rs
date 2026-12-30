@@ -386,7 +386,7 @@ pub(super) fn check(
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
-        match graphhelm_process_tree::run_bounded(show, Duration::from_secs(10)) {
+        match graphhelm_process_tree::run_for_answer(show, Duration::from_secs(10)) {
             Ok(Some((true, text, _))) => Some(text),
             _ => None,
         }

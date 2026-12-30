@@ -192,8 +192,8 @@ fn blobs(repo: &Path, ids: &BTreeSet<String>, deadline: Instant) -> Result<Blobs
 }
 
 /// What one `git cat-file --batch` answers to `asked`, one object name a line. Its output comes
-/// through a pipe of this function's own: `run_bounded` gives text decoded lossily, which loses the
-/// byte counts.
+/// through a pipe of this function's own: `run_for_answer` gives text decoded lossily, which loses
+/// the byte counts.
 pub(super) fn batch(repo: &Path, asked: String, deadline: Instant) -> Result<Vec<u8>, String> {
     let pipe = || std::io::pipe().map_err(|error| format!("no pipe to git: {error}"));
     let (request_end, mut request) = pipe()?;
@@ -207,7 +207,7 @@ pub(super) fn batch(repo: &Path, asked: String, deadline: Instant) -> Result<Vec
     });
     let mut command = git(repo, &["cat-file", "--batch"]);
     command.stdin(request_end).stdout(answer_end);
-    // `run_bounded` drops the command, and with it this process's ends, before it returns.
+    // `run_for_answer` drops the command, and with it this process's ends, before it returns.
     run(command, "cat-file", deadline)?;
     receiver
         .recv_timeout(time_left(deadline)?)
@@ -252,7 +252,7 @@ fn git(repo: &Path, args: &[&str]) -> Command {
 
 /// Runs one git command in what is left of the rule's time and gives its piped output.
 fn run(command: Command, name: &str, deadline: Instant) -> Result<String, String> {
-    match graphhelm_process_tree::run_bounded(command, time_left(deadline)?) {
+    match graphhelm_process_tree::run_for_answer(command, time_left(deadline)?) {
         Ok(Some((true, text, _))) => Ok(text),
         Ok(Some((false, _, _))) => Err(format!("git {name} failed")),
         Ok(None) => Err(format!("git {name} timed out")),
